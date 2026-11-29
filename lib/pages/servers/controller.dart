@@ -31,6 +31,7 @@ import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/connect/raw/editor.dart';
+import 'package:onexray/service/shared/ping/batch.dart';
 import 'package:onexray/service/shared/ping/service.dart';
 import 'package:onexray/service/servers/subscription/service.dart';
 import 'package:onexray/service/servers/subscription/failure.dart';
@@ -531,6 +532,27 @@ class ServersController extends PageCubit<ServersPageState>
         );
       }
     });
+  }
+
+  Future<PingBatchResult?> testWarm(
+    BuildContext context,
+    CoreConfigData row,
+  ) async {
+    if (!canTest(row)) return null;
+    try {
+      if (!await _confirmManualTest(context) ||
+          !context.mounted ||
+          !_testPageVisible(context)) {
+        return null;
+      }
+      return await _ping.pingWarm(
+        row,
+        isCancelled: () => !_testPageVisible(context),
+      );
+    } catch (error) {
+      if (failureCancelled(error) || !context.mounted) return null;
+      return PingBatchResult.failed(failureDetails(error));
+    }
   }
 
   bool _testPageVisible(BuildContext context) =>

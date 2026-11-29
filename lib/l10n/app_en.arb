@@ -2852,6 +2852,14 @@
   "pingVpnWarning": "Test requests may pass through the current VPN connection, so latency results may be inaccurate. We recommend disconnecting the VPN before testing.",
   "@pingVpnWarning": {"description": "Node latency test setting or VPN accuracy reminder."},
   "pingContinueTest": "Continue test",
+  "pingWarmTest": "Warm connection test",
+  "pingWarmDuration": "{latency} ms",
+  "@pingWarmDuration": {
+    "placeholders": {
+      "latency": { "type": "int" }
+    }
+  },
+  "pingWarmConnectionClosed": "Test connection could not be reused",
   "@pingContinueTest": {"description": "Node latency test setting or VPN accuracy reminder."},
   "providerConfigurationTitle": "Provider configuration",
   "providerConfigurationsTitle": "Provider configurations",

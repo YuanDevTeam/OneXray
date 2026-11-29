@@ -21,7 +21,10 @@ class PingService {
 
   factory PingService() => _singleton;
 
-  PingService._internal() : _databaseOverride = null, _batchOverride = null;
+  PingService._internal()
+    : _databaseOverride = null,
+      _batchOverride = null,
+      _warmOverride = null;
 
   PingService.forTesting({
     required AppDatabase database,
@@ -31,8 +34,10 @@ class PingService {
       PingState,
     )
     runBatch,
+    Future<PingBatchResult> Function(PingBatchSource, PingState)? runWarm,
   }) : _databaseOverride = database,
-       _batchOverride = runBatch {
+       _batchOverride = runBatch,
+       _warmOverride = runWarm {
     _automaticEnabled = automaticEnabled;
   }
 
@@ -42,6 +47,8 @@ class PingService {
     PingState,
   )?
   _batchOverride;
+  final Future<PingBatchResult> Function(PingBatchSource, PingState)?
+  _warmOverride;
 
   AppDatabase get _database => _databaseOverride ?? AppDatabase();
 
@@ -113,6 +120,47 @@ class PingService {
     });
   }
 
+  /// Measures an already-established probe connection without saving the result.
+  Future<PingBatchResult> pingWarm(
+    CoreConfigData row, {
+    bool Function()? isCancelled,
+  }) => _enqueuePing(() async {
+    void requireActiveTask() {
+      if (_pingQueue.isPaused || (isCancelled?.call() ?? false)) {
+        throw const AppFailure(FailureCategory.conflict, 'cancelled');
+      }
+    }
+
+    final db = _database;
+    Future<void> requireCurrentNode() async {
+      final current = await db.coreConfigDao.searchActiveOutboundRow(row.id);
+      requireActiveTask();
+      if (row.id <= DBConstants.defaultId ||
+          current == null ||
+          current.type != row.type ||
+          current.subId != row.subId ||
+          current.data != row.data) {
+        throw const AppFailure(FailureCategory.conflict, 'changed');
+      }
+    }
+
+    requireActiveTask();
+    final pingState = PingState();
+    await pingState.readFromPreferences();
+    await requireCurrentNode();
+    final source = _makePingSource(row);
+    if (source == null) {
+      return PingBatchResult.failed('Invalid node configuration');
+    }
+
+    final runWarm = _warmOverride;
+    final result = runWarm == null
+        ? (await PingBatchRunner.run([source], pingState, warm: true)).single
+        : await runWarm(source, pingState);
+    await requireCurrentNode();
+    return result;
+  });
+
   void schedulePingSubscription(int subId) {
     schedulePingSubscriptions([subId]);
   }
@@ -136,15 +184,20 @@ class PingService {
     }
   }
 
-  Future<void> _enqueuePing(Future<void> Function() task) {
+  Future<T> _enqueuePing<T>(Future<T> Function() task) {
     _startPinging();
     final next = _pingQueue.run(task).whenComplete(_stopPinging);
     unawaited(
-      next.catchError((Object error, StackTrace stackTrace) {
-        if (!_pingQueue.isPaused) {
-          ygLogger('Queued ping failed: ${failureDetails(error)}\n$stackTrace');
-        }
-      }),
+      next.then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stackTrace) {
+          if (!_pingQueue.isPaused && !failureCancelled(error)) {
+            ygLogger(
+              'Queued ping failed: ${failureDetails(error)}\n$stackTrace',
+            );
+          }
+        },
+      ),
     );
     return next;
   }

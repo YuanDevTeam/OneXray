@@ -154,8 +154,9 @@ class PingBatchRequest {
   List<PingBatchItemRequest>? configs;
   int? timeout;
   String? url;
+  bool? warm;
 
-  PingBatchRequest(this.configs, this.timeout, this.url);
+  PingBatchRequest(this.configs, this.timeout, this.url, {this.warm});
 
   factory PingBatchRequest.fromJson(Map<String, dynamic> json) =>
       _$PingBatchRequestFromJson(json);
