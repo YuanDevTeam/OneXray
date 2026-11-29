@@ -374,6 +374,8 @@
   "prototypeGetReadyToConnect": "Подготовьте подключение",
   "prototypeSetupOnce": "Настройте один раз, затем подключайтесь с главного экрана.",
   "prototypeLocalConfigurationReady": "Локальная конфигурация и данные маршрутизации готовы",
+  "setupStorageUnavailable": "Не удалось открыть данные приложения",
+  "setupOpenDataFolder": "Открыть папку данных",
   "prototypeVpnPermission": "Разрешение VPN",
   "prototypeAllowAddVpn": "Разрешите OneXray добавить конфигурацию VPN.",
   "prototypeAuthorized": "Разрешено",

@@ -5,10 +5,12 @@ import 'package:go_router/go_router.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/launch/setup/selectors.dart';
 import 'package:onexray/pages/main/url.dart';
+import 'package:onexray/pages/shared/alert.dart';
 import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/service/launch/setup.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
 import 'package:onexray/service/shared/failure.dart';
+import 'package:onexray/service/shared/menu/window/service.dart';
 
 enum SetupAction {
   acceptPrivacy,
@@ -20,6 +22,8 @@ enum SetupAction {
   useProxy,
   finish,
   retry,
+  openDataFolder,
+  quit,
 }
 
 class SetupPageState {
@@ -107,7 +111,9 @@ class SetupController extends PageCubit<SetupPageState> {
       showWelcome();
       return;
     }
-    emit(state.copyWith(activeAction: action));
+    if (action != SetupAction.openDataFolder && action != SetupAction.quit) {
+      emit(state.copyWith(activeAction: action));
+    }
     switch (action) {
       case SetupAction.acceptPrivacy:
         unawaited(acceptPrivacy());
@@ -123,6 +129,23 @@ class SetupController extends PageCubit<SetupPageState> {
         unawaited(finish());
       case SetupAction.retry:
         unawaited(retry());
+      case SetupAction.openDataFolder:
+        unawaited(_openDataFolder(context));
+      case SetupAction.quit:
+        unawaited(WindowService().quit());
+    }
+  }
+
+  Future<void> _openDataFolder(BuildContext context) async {
+    try {
+      await service.openDataFolder();
+    } catch (_) {
+      if (context.mounted) {
+        ContextAlert.showToast(
+          context,
+          AppLocalizations.of(context)!.prototypeTemporarilyUnavailable,
+        );
+      }
     }
   }
 
@@ -195,6 +218,11 @@ class SetupController extends PageCubit<SetupPageState> {
   String failureText(AppLocalizations l10n) =>
       switch (state.failure?.component) {
         'interface' => l10n.prototypeChooseInterfaceNotice,
+        'database' => appFailureMessage(
+          l10n,
+          state.failure,
+          operation: l10n.setupStorageUnavailable,
+        ),
         _ => appFailureMessage(l10n, state.failure),
       };
 

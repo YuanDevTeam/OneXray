@@ -390,6 +390,47 @@ void main() {
     );
   }
 
+  for (final removedColumns in [
+    ['count'],
+    ['count', 'expanded'],
+  ]) {
+    test(
+      'schema 2 upgrades with retired columns absent: $removedColumns',
+      () async {
+        final file = await _legacyDatabase(2);
+        final legacy = sqlite.sqlite3.open(file.path);
+        try {
+          for (final column in removedColumns) {
+            legacy.execute('ALTER TABLE subscription DROP COLUMN $column');
+          }
+        } finally {
+          legacy.close();
+        }
+        final before = _snapshotFile(file, hasAgeKeys: true);
+
+        final database = AppDatabase.forTesting(NativeDatabase(file));
+        try {
+          expect((await database.subscriptionDao.allRows).single.id, 7);
+          final columns = await database
+              .customSelect('PRAGMA table_info(subscription)')
+              .get();
+          expect(
+            columns.map((row) => row.read<String>('name')),
+            isNot(anyElement(isIn(['count', 'expanded']))),
+          );
+          expect(
+            (await database.customSelect('PRAGMA user_version').getSingle())
+                .read<int>('user_version'),
+            10,
+          );
+        } finally {
+          await database.close();
+        }
+        expect(_snapshotFile(file, hasAgeKeys: true), _afterUpgrade(before));
+      },
+    );
+  }
+
   test(
     'missing subscription cache and GeoData do not block upgrading',
     () async {

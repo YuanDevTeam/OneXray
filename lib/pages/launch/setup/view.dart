@@ -22,6 +22,7 @@ class SetupView extends StatelessWidget {
     required this.state,
     required this.requiresInterface,
     this.supportsProxy = false,
+    this.desktop = false,
     this.failureText,
     required this.onAction,
   });
@@ -29,8 +30,10 @@ class SetupView extends StatelessWidget {
   final SetupPageState state;
   final bool requiresInterface;
   final bool supportsProxy;
+  final bool desktop;
   final String? failureText;
   final ValueChanged<SetupAction> onAction;
+  bool get _storageBlocked => state.failure?.component == 'database';
   bool get _requiresInterface =>
       requiresInterface &&
       !(supportsProxy && state.captureMode == CaptureMode.proxy);
@@ -112,7 +115,7 @@ class SetupView extends StatelessWidget {
                     ),
                   ),
                 ),
-              ] else
+              ] else if (!_storageBlocked)
                 ..._configuration(context),
             ],
           ),
@@ -197,15 +200,27 @@ class SetupView extends StatelessWidget {
     if (failureText != null) ...[
       SetupError(text: failureText!),
       if (state.failure?.component != 'region')
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton(
-            onPressed: _action(SetupAction.retry),
-            child: ButtonProgress(
-              busy: state.activeAction == SetupAction.retry,
-              child: Text(AppLocalizations.of(context)!.prototypeRetry),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton(
+              onPressed: _action(SetupAction.retry),
+              child: ButtonProgress(
+                busy: state.activeAction == SetupAction.retry,
+                child: Text(AppLocalizations.of(context)!.prototypeRetry),
+              ),
             ),
-          ),
+            if (_storageBlocked && desktop) ...[
+              TextButton(
+                onPressed: _action(SetupAction.openDataFolder),
+                child: Text(AppLocalizations.of(context)!.setupOpenDataFolder),
+              ),
+              TextButton(
+                onPressed: _action(SetupAction.quit),
+                child: Text(AppLocalizations.of(context)!.menuBarQuitApp),
+              ),
+            ],
+          ],
         ),
     ],
   ];

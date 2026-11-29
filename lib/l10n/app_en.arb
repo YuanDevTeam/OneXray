@@ -530,6 +530,8 @@
     "description": "Approved prototype copy: Set up once, then connect from Home."
   },
   "prototypeLocalConfigurationReady": "Local configuration and routing data are ready",
+  "setupStorageUnavailable": "Could not open app data",
+  "setupOpenDataFolder": "Open data folder",
   "@prototypeLocalConfigurationReady": {
     "description": "Approved prototype copy: Local configuration and routing data are ready"
   },

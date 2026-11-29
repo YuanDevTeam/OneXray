@@ -86,6 +86,7 @@ final class TrayService {
 
   //==========================
   var _initialized = false;
+  bool get isInitialized => _initialized;
   ConnectionPhase? _lastPhase;
   bool? _lastCanDisconnect;
   String? _trayIcon;

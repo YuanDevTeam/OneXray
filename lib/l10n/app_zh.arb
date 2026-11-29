@@ -374,6 +374,8 @@
   "prototypeGetReadyToConnect": "先为连接做好准备",
   "prototypeSetupOnce": "设置一次，以后打开即可使用。",
   "prototypeLocalConfigurationReady": "本地配置与路由数据已准备",
+  "setupStorageUnavailable": "无法打开应用数据",
+  "setupOpenDataFolder": "打开数据目录",
   "prototypeVpnPermission": "VPN 权限",
   "prototypeAllowAddVpn": "允许 OneXray 添加 VPN 配置。",
   "prototypeAuthorized": "已授权",

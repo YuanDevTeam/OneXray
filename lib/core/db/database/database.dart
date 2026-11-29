@@ -90,8 +90,17 @@ class AppDatabase extends _$AppDatabase {
           await migrator.addColumn(subscription, subscription.ageSecretKey);
           await migrator.addColumn(subscription, subscription.agePublicKey);
         }
-        await migrator.dropColumn(subscription, 'count');
-        await migrator.dropColumn(subscription, 'expanded');
+        final subscriptionColumns = {
+          for (final row in await customSelect(
+            'PRAGMA table_info(subscription)',
+          ).get())
+            row.read<String>('name'),
+        };
+        for (final name in ['count', 'expanded']) {
+          if (subscriptionColumns.contains(name)) {
+            await migrator.dropColumn(subscription, name);
+          }
+        }
         await migrator.addColumn(coreConfig, coreConfig.favorite);
         await migrator.createTable(routingProfile);
         await migrator.createTable(connectionConfig);

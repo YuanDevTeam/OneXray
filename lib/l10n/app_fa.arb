@@ -374,6 +374,8 @@
     "prototypeGetReadyToConnect": "برای اتصال آماده شوید",
     "prototypeSetupOnce": "یک بار راه‌اندازی کنید، سپس از صفحهٔ اصلی متصل شوید.",
     "prototypeLocalConfigurationReady": "پیکربندی محلی و داده‌های مسیریابی آماده‌اند",
+    "setupStorageUnavailable": "داده‌های برنامه باز نشد",
+    "setupOpenDataFolder": "باز کردن پوشهٔ داده‌ها",
     "prototypeVpnPermission": "مجوز VPN",
     "prototypeAllowAddVpn": "اجازه دادن به OneXray برای افزودن پیکربندی VPN.",
     "prototypeAuthorized": "مجوز داده شده",

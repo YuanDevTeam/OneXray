@@ -78,7 +78,12 @@ final class AppStartupService {
 
     if (AppPlatform.isDesktop) {
       try {
-        await TrayService().refreshTrayManager();
+        final tray = TrayService();
+        if (!tray.isInitialized) {
+          throw StateError('Tray is unavailable');
+        }
+        await tray.refreshTrayManager();
+        WindowService().enableCloseToTray();
       } catch (error, stackTrace) {
         ygLogger("initialize startup tray failed: $error\n$stackTrace");
         await showMainWindow();
