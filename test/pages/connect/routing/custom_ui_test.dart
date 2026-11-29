@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/native.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, TextInputAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/db/database/database.dart';
@@ -177,6 +179,76 @@ void main() {
       expect(original.domain, ['geosite:CN']);
       expect(tester.takeException(), isNull);
     },
+  );
+
+  testWidgets(
+    'rule suggestions accept mouse clicks and keyboard selection',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final controller = CustomRoutingRuleController(
+        loadIndex: () async => const RoutingGeodataIndex(
+          domainFiles: {
+            'geosite.dat': ['CN', 'CN@ads'],
+          },
+          ipFiles: {
+            'geoip.dat': ['cn', 'cn@ads'],
+          },
+        ),
+      );
+      addTearDown(controller.close);
+      await tester.pumpWidget(
+        _app(
+          Scaffold(
+            body: SingleChildScrollView(
+              child: CustomRoutingRuleForm(controller: controller),
+            ),
+          ),
+          mobile: false,
+        ),
+      );
+
+      for (final (label, entry, option) in [
+        ('Websites and domains', controller.domains.single, 'geosite:CN'),
+        ('IP addresses or ranges', controller.ips.single, 'geoip:cn'),
+      ]) {
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.enterText(_input(entry.text), 'cn');
+        await tester.pumpAndSettle();
+
+        final suggestion = find.text(option);
+        final mouse = await tester.startGesture(
+          tester.getCenter(suggestion),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        expect(entry.focus.hasFocus, isTrue);
+        expect(suggestion, findsOneWidget);
+        await mouse.up();
+        await tester.pumpAndSettle();
+
+        expect(entry.text.text, option);
+        expect(find.text('$option@ads'), findsNothing);
+      }
+      expect(controller.draftRule.domain, ['geosite:CN']);
+      expect(controller.draftRule.ip, ['geoip:cn']);
+
+      await tester.enterText(_input(controller.domains.single.text), 'cn');
+      await tester.pumpAndSettle();
+      expect(find.text('geosite:CN@ads'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(controller.draftRule.domain, ['geosite:CN@ads']);
+      expect(controller.draftRule.ip, ['geoip:cn']);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+    }),
   );
 
   for (final locale in const [

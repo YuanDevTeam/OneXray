@@ -311,6 +311,7 @@ class CustomRoutingRuleForm extends StatelessWidget {
                               context,
                               controller: text,
                               focus: focus,
+                              groupId: entry,
                               hint: domain
                                   ? l.prototypeDomainGeositeRule
                                   : l.prototypeIpCidrGeoipRule,
@@ -319,53 +320,59 @@ class CustomRoutingRuleForm extends StatelessWidget {
                           ),
                       optionsViewBuilder: (context, select, options) => Align(
                         alignment: AlignmentDirectional.topStart,
-                        child: Material(
-                          elevation: 4,
-                          color: ColorManager.palette(context).card,
-                          clipBehavior: Clip.antiAlias,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              AppRadii.control,
+                        child: TextFieldTapRegion(
+                          groupId: entry,
+                          child: Material(
+                            elevation: 4,
+                            color: ColorManager.palette(context).card,
+                            clipBehavior: Clip.antiAlias,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.control,
+                              ),
+                              side: BorderSide(
+                                color: ColorManager.palette(context).border,
+                              ),
                             ),
-                            side: BorderSide(
-                              color: ColorManager.palette(context).border,
-                            ),
-                          ),
-                          child: SizedBox(
-                            width: constraints.maxWidth,
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 240),
-                              child: ListView(
-                                padding: EdgeInsets.zero,
-                                shrinkWrap: true,
-                                children: [
-                                  for (final (index, option) in options.indexed)
-                                    InkWell(
-                                      onTap: () => select(option),
-                                      child: ColoredBox(
-                                        color:
-                                            AutocompleteHighlightedOption.of(
-                                                  context,
-                                                ) ==
-                                                index
-                                            ? ColorManager.palette(context)
-                                                  .selectedSurface
-                                            : ColorManager.palette(context)
-                                                  .card,
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 8,
-                                          ),
-                                          child: Text(
-                                            option,
-                                            textDirection: TextDirection.ltr,
-                                            style: AppTypography.routingInput,
+                            child: SizedBox(
+                              width: constraints.maxWidth,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 240,
+                                ),
+                                child: ListView(
+                                  padding: EdgeInsets.zero,
+                                  shrinkWrap: true,
+                                  children: [
+                                    for (final (index, option)
+                                        in options.indexed)
+                                      InkWell(
+                                        onTap: () => select(option),
+                                        child: ColoredBox(
+                                          color:
+                                              AutocompleteHighlightedOption.of(
+                                                    context,
+                                                  ) ==
+                                                  index
+                                              ? ColorManager.palette(context)
+                                                    .selectedSurface
+                                              : ColorManager.palette(context)
+                                                    .card,
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 8,
+                                            ),
+                                            child: Text(
+                                              option,
+                                              textDirection: TextDirection.ltr,
+                                              style: AppTypography.routingInput,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -526,12 +533,14 @@ class CustomRoutingRuleForm extends StatelessWidget {
     required TextEditingController controller,
     required String hint,
     FocusNode? focus,
+    Object? groupId,
     ValueChanged<String>? onSubmitted,
   }) => Directionality(
     textDirection: TextDirection.ltr,
     child: ShadInput(
       controller: controller,
       focusNode: focus,
+      groupId: groupId,
       constraints: const BoxConstraints(minHeight: 40),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       style: AppTypography.rowValue,
