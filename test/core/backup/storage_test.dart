@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icloud_storage_plus/icloud_storage.dart';
@@ -8,6 +9,20 @@ import 'package:onexray/core/backup/storage.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/tools/atomic_file.dart';
 import 'package:saf_stream/saf_stream_platform_interface.dart';
+
+class _DirectoryPicker extends FilePickerPlatform {
+  Uri? selection;
+
+  @override
+  Future<Uri?> pickDirectory({
+    String? dialogTitle,
+    String? initialDirectory,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async => selection;
+}
 
 class PullStorage extends SafStreamPlatform {
   final List<Uint8List> chunks;
@@ -224,6 +239,28 @@ void main() {
         storage.hasContents(target),
         throwsA(isA<ICloudOperationException>()),
       );
+    },
+  );
+
+  test(
+    'Windows directory picker keeps the backup identifier as a path',
+    () async {
+      final original = FilePickerPlatform.instance;
+      final picker = _DirectoryPicker();
+      FilePickerPlatform.instance = picker;
+      addTearDown(() => FilePickerPlatform.instance = original);
+      final storage = PlatformBackupStorage(platform: TargetPlatform.windows);
+      expect(await storage.select(create: false), isNull);
+
+      for (final directory in [
+        r'C:\Users\用户\OneDrive 100%',
+        r'\\server\share\OneDrive 100%',
+      ]) {
+        picker.selection = Uri.directory(directory, windows: true);
+        final target = (await storage.select(create: true))!;
+        expect(target.identifier, directory);
+        expect(target.label, '$directory\\$backupFileName');
+      }
     },
   );
 

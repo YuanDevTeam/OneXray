@@ -59,10 +59,10 @@ class PlatformBackupStorage implements BackupStorage {
       );
     }
     if (_platform == TargetPlatform.windows) {
-      final directory = await FilePicker.getDirectoryPath();
-      return directory == null
-          ? null
-          : BackupTarget(directory, p.join(directory, backupFileName));
+      final uri = await FilePicker.pickDirectory();
+      if (uri == null) return null;
+      final directory = p.windows.normalize(uri.toFilePath(windows: true));
+      return BackupTarget(directory, p.windows.join(directory, backupFileName));
     }
     if (!_apple && _platform != TargetPlatform.android) {
       throw UnsupportedError('Backup storage is not supported');
