@@ -37,6 +37,18 @@ void main() {
     });
   });
 
+  test('warm ping batch request round-trips the explicit option', () {
+    final request = PingBatchRequest(
+      [],
+      5,
+      'https://cp.cloudflare.com/',
+      warm: true,
+    );
+
+    expect(request.toJson()['warm'], isTrue);
+    expect(PingBatchRequest.fromJson(request.toJson()).warm, isTrue);
+  });
+
   test('ping batch response keeps per-item failure data', () {
     final response = PingBatchResponse.fromJson({
       'results': [

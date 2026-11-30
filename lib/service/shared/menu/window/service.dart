@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:macos_window_utils/macos_window_utils.dart';
 import 'package:onexray/core/constants/preferences.dart';
 import 'package:onexray/core/desktop_window/native_window.dart';
@@ -21,6 +22,7 @@ final class WindowService {
         AppPlatform.isDesktop,
         AppPlatform.isMacOS,
         AppPlatform.isLinux,
+        _requestAppExit,
       );
 
   WindowService._(
@@ -29,6 +31,7 @@ final class WindowService {
     this._isDesktop,
     this._isMacOS,
     this._isLinux,
+    this._requestExit,
   );
 
   @visibleForTesting
@@ -38,19 +41,29 @@ final class WindowService {
     bool isDesktop = true,
     bool isMacOS = true,
     bool isLinux = false,
-  }) : this._(readWindow, setDockIconVisible, isDesktop, isMacOS, isLinux);
+    Future<void> Function()? requestExit,
+  }) : this._(
+         readWindow,
+         setDockIconVisible,
+         isDesktop,
+         isMacOS,
+         isLinux,
+         requestExit ?? _requestAppExit,
+       );
 
   final Window? Function() _readWindow;
   final bool Function(bool) _setDockIconVisible;
   final bool _isDesktop;
   final bool _isMacOS;
   final bool _isLinux;
+  final Future<void> Function() _requestExit;
   Window? _window;
   ListenerId? _listenerId;
   final _titlebarHeight = ValueNotifier<double?>(null);
 
   //==========================
   var _initialized = false;
+  var _closeToTray = false;
   var _hasSidebarMaterial = false;
   Brightness? _brightness;
 
@@ -113,14 +126,28 @@ final class WindowService {
   void _listen() {
     _listenerId ??= _target.addListener((event) async {
       if (event is WindowCloseRequestedEvent) {
-        event.request.cancel();
-        await hide();
+        if (_closeToTray) {
+          event.request.cancel();
+          await hide();
+        } else if (_isMacOS) {
+          // Closing the last window on macOS leaves the process alive.
+          event.request.cancel();
+          await quit();
+        }
       } else if (event is WindowResizedEvent ||
           event is WindowEnteredFullScreenEvent ||
           event is WindowExitedFullScreenEvent) {
         await refreshTitlebarHeight();
       }
     });
+  }
+
+  void enableCloseToTray() => _closeToTray = true;
+
+  Future<void> quit() => _requestExit();
+
+  static Future<void> _requestAppExit() async {
+    await ServicesBinding.instance.exitApplication(AppExitType.cancelable);
   }
 
   /// Receives the resolved Flutter brightness, including system-theme changes.
@@ -183,5 +210,6 @@ final class WindowService {
       _listenerId = null;
     }
     _initialized = false;
+    _closeToTray = false;
   }
 }

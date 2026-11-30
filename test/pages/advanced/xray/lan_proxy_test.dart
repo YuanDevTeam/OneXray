@@ -7,6 +7,7 @@ import 'package:onexray/pages/advanced/xray/controller.dart';
 import 'package:onexray/pages/advanced/xray/lan_proxy/controller.dart';
 import 'package:onexray/pages/advanced/xray/lan_proxy/page.dart';
 import 'package:onexray/pages/advanced/xray/page.dart';
+import 'package:onexray/pages/shared/widgets/app_switch.dart';
 import 'package:onexray/pages/shared/widgets/page_action_bar.dart';
 import 'package:onexray/pages/theme/theme.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
@@ -175,6 +176,71 @@ void main() {
     expect(find.textContaining('Policy storage unavailable'), findsOneWidget);
     expect(service.saves, 0);
     expect(service.configuration.policy.lanProxyPort, 11024);
+    expect(tester.takeException(), isNull);
+    await tester.runAsync(controller.close);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('proxy authentication validates and saves without reconnecting', (
+    tester,
+  ) async {
+    coordinator.state.value = const ConnectionView(
+      phase: ConnectionPhase.connected,
+    );
+    final controller = LanProxyController(
+      draft: await service.load(),
+      service: service,
+    );
+    registerCleanup(tester, controller.close);
+    await tester.pumpWidget(
+      _app(LanProxyPage(createController: () => controller)),
+    );
+    await tester.pumpAndSettle();
+    final l = AppLocalizations.of(tester.element(find.byType(LanProxyPage)))!;
+    final switchControl = find.descendant(
+      of: find.byKey(const ValueKey('lan-proxy-authentication')),
+      matching: find.byType(AppSwitch),
+    );
+    expect(find.text(l.lanProxySecurityHint), findsOneWidget);
+    await tester.ensureVisible(switchControl);
+    await tester.tap(switchControl);
+    await tester.pumpAndSettle();
+    expect(find.text(l.lanProxySecurityHint), findsNothing);
+    final username = find.descendant(
+      of: find.byKey(const ValueKey('lan-proxy-username')),
+      matching: find.byType(TextField),
+    );
+    final password = find.descendant(
+      of: find.byKey(const ValueKey('lan-proxy-password')),
+      matching: find.byType(TextField),
+    );
+    expect(tester.widget<TextField>(password).obscureText, isTrue);
+    final save = find.text(l.prototypeSave);
+
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text(l.lanProxyUsernameInvalid), findsOneWidget);
+    expect(controller.usernameFocusNode.hasFocus, isTrue);
+    expect(service.saves, 0);
+
+    await tester.enterText(username, 'operator');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text(l.lanProxyUsernameInvalid), findsNothing);
+    expect(find.text(l.lanProxyPasswordInvalid), findsOneWidget);
+    expect(controller.passwordFocusNode.hasFocus, isTrue);
+    expect(service.saves, 0);
+
+    await tester.enterText(password, 'test-password');
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(service.saves, 1);
+    expect(service.configuration.policy.lanProxyAuthEnabled, isTrue);
+    expect(service.configuration.policy.lanProxyUsername, 'operator');
+    expect(service.configuration.policy.lanProxyPassword, 'test-password');
+    expect(coordinator.state.value.phase, ConnectionPhase.connected);
     expect(tester.takeException(), isNull);
     await tester.runAsync(controller.close);
     await tester.pumpWidget(const SizedBox());

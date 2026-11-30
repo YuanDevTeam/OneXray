@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:onexray/core/db/database/constants.dart';
+import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/servers/controller.dart';
 import 'package:onexray/pages/servers/resource_json.dart';
@@ -16,6 +18,7 @@ import 'package:onexray/pages/theme/font.dart';
 import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/service/servers/subscription/user_info.dart';
 import 'package:onexray/service/servers/catalog.dart';
+import 'package:onexray/service/shared/ping/batch.dart';
 import 'package:onexray/pages/main/navigation.dart';
 
 class ServerResourceParams {
@@ -185,11 +188,17 @@ class ServerResourcePage extends StatelessWidget {
                                 ),
                               ),
                       ),
-                      if (!raw && !provider)
+                      if (!raw && !provider) ...[
                         SettingRow(
                           title: l.prototypeSpeedTest,
                           subtitle: controller.health(l, row),
                         ),
+                        _WarmPingRow(
+                          row: row,
+                          controller: controller,
+                          enabled: !busy && controller.canTest(row),
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 20),
@@ -280,6 +289,71 @@ class ServerResourcePage extends StatelessWidget {
       );
     },
   );
+}
+
+class _WarmPingRow extends StatefulWidget {
+  const _WarmPingRow({
+    required this.row,
+    required this.controller,
+    required this.enabled,
+  });
+
+  final CoreConfigData row;
+  final ServersController controller;
+  final bool enabled;
+
+  (int, int, String?) get target => (row.id, row.subId, row.data);
+
+  @override
+  State<_WarmPingRow> createState() => _WarmPingRowState();
+}
+
+class _WarmPingRowState extends State<_WarmPingRow> {
+  bool _testing = false;
+  PingBatchResult? _result;
+
+  @override
+  void didUpdateWidget(covariant _WarmPingRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.target != oldWidget.target) _result = null;
+  }
+
+  Future<void> _test() async {
+    if (_testing || !widget.enabled) return;
+    final target = widget.target;
+    setState(() => _testing = true);
+    final result = await widget.controller.testWarm(context, widget.row);
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      if (result != null && target == widget.target) _result = result;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    return SettingRow(
+      title: l.pingWarmTest,
+      subtitle: switch (_result) {
+        null => l.prototypeNotTested,
+        PingBatchResult(success: true, :final delay) => l.pingWarmDuration(
+          delay,
+        ),
+        PingBatchResult(delay: PingDelayConstants.timeout) =>
+          l.prototypeTimeout,
+        PingBatchResult(:final error)
+            when error.contains('kept-alive connection') =>
+          l.pingWarmConnectionClosed,
+        _ => l.resultFailed,
+      },
+      trailing: _testing
+          ? const ButtonProgressIndicator()
+          : const Icon(LucideIcons.activity, size: 17),
+      onTap: widget.enabled && !_testing ? _test : null,
+      enabled: widget.enabled,
+    );
+  }
 }
 
 class ServerSourcePage extends StatelessWidget {

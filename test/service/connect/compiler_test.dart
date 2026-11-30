@@ -10,6 +10,7 @@ import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/connect/routing/region_catalog.dart';
 import 'package:onexray/service/connect/routing/custom/state.dart';
 import 'package:onexray/service/connect/routing/custom/advanced.dart';
+import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
 import 'package:onexray/service/shared/xray/provider_geodata.dart';
 import 'package:onexray/service/shared/xray/runtime_inbounds.dart';
 import 'package:onexray/service/shared/xray/remnawave.dart';
@@ -41,6 +42,7 @@ RuntimeOptions options({
   String tunDnsIpv6Address = '2001:4860:4860::8888',
   bool lanProxyEnabled = false,
   int lanProxyPort = defaultLanProxyPort,
+  LanProxyCredentials? lanProxyCredentials,
   bool apnsProxyPreset = false,
 }) => RuntimeOptions(
   platform: platform,
@@ -54,6 +56,7 @@ RuntimeOptions options({
   tunDnsIpv6Address: tunDnsIpv6Address,
   lanProxyEnabled: lanProxyEnabled,
   lanProxyPort: lanProxyPort,
+  lanProxyCredentials: lanProxyCredentials,
   apnsProxyPreset: apnsProxyPreset,
 );
 
@@ -604,21 +607,24 @@ void main() {
               _ => TrafficMode.smart,
             },
           );
-          Map<String, dynamic> compile(bool enabled) =>
-              ConnectionCompiler.compile(
-                settings: settings,
-                entries: [node(1)],
-                custom: kind == 'advanced'
-                    ? advanced
-                    : RoutingProfileState(name: 'Custom'),
-                regions: catalog,
-                options: options(
-                  platform: platform,
-                  windowsMode: WindowsMode.msix,
-                  interfaceName: 'Ethernet',
-                  lanProxyEnabled: enabled,
-                ),
-              ).config;
+          Map<String, dynamic> compile(
+            bool enabled, {
+            LanProxyCredentials? credentials,
+          }) => ConnectionCompiler.compile(
+            settings: settings,
+            entries: [node(1)],
+            custom: kind == 'advanced'
+                ? advanced
+                : RoutingProfileState(name: 'Custom'),
+            regions: catalog,
+            options: options(
+              platform: platform,
+              windowsMode: WindowsMode.msix,
+              interfaceName: 'Ethernet',
+              lanProxyEnabled: enabled,
+              lanProxyCredentials: credentials,
+            ),
+          ).config;
           final disabled = compile(false);
           final shared = compile(true);
           final inbounds = shared['inbounds'] as List;
@@ -641,6 +647,21 @@ void main() {
           expect(shared['routing'], disabled['routing']);
           expect(shared['outbounds'], disabled['outbounds']);
           expect(shared['metrics']['listen'], '127.0.0.1:18186');
+          const credentials = (username: 'lan-user', password: 'lan-password');
+          final authenticated = compile(true, credentials: credentials);
+          final authenticatedInbounds = authenticated['inbounds'] as List;
+          expect(authenticatedInbounds.last, {
+            ...(inbounds.last as Map<String, dynamic>),
+            'settings': {
+              'auth': 'password',
+              'udp': true,
+              'accounts': [
+                {'user': 'lan-user', 'pass': 'lan-password'},
+              ],
+            },
+          });
+          expect(authenticatedInbounds.first, inbounds.first);
+          expect(compile(false, credentials: credentials), disabled);
           if (platform == ConnectionPlatform.windows) {
             expect(inbounds.first['listen'], '127.0.0.1');
             expect(inbounds.first['port'], '18187');
@@ -680,7 +701,10 @@ void main() {
         entries: [],
         raw: raw,
         regions: catalog,
-        options: options(lanProxyEnabled: enabled),
+        options: options(
+          lanProxyEnabled: enabled,
+          lanProxyCredentials: (username: 'lan-user', password: 'lan-password'),
+        ),
       );
       final disabled = compile(false).config;
       expect(disabled['inbounds'].last, inbound);

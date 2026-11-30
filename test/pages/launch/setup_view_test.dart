@@ -290,4 +290,40 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('desktop database failure exposes recovery actions', (
+    tester,
+  ) async {
+    _size(tester, false);
+    final actions = <SetupAction>[];
+    await tester.pumpWidget(
+      _app(
+        SetupView(
+          state: const SetupPageState(
+            step: SetupStep.configuration,
+            busy: false,
+            failure: SetupFailure('database'),
+          ),
+          failureText: 'Could not open app data',
+          requiresInterface: true,
+          desktop: true,
+          onAction: actions.add,
+        ),
+        mobile: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not open app data'), findsOneWidget);
+    expect(find.text('Choose your country or region'), findsNothing);
+    for (final label in ['Retry', 'Open data folder', 'Quit']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+    }
+    expect(actions, [
+      SetupAction.retry,
+      SetupAction.openDataFolder,
+      SetupAction.quit,
+    ]);
+  });
 }

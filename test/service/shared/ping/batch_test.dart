@@ -16,7 +16,7 @@ void main() {
     expect(results, isEmpty);
   });
 
-  test('native request contains only the delay test configuration', () async {
+  test('native request adds warm only for an explicit warm test', () async {
     const channel = BasicMessageChannel<Object?>(
       'dev.flutter.pigeon.onexray.BridgeHostApi.invoke',
       BridgeHostApi.pigeonChannelCodec,
@@ -53,6 +53,7 @@ void main() {
       ..customUrl = 'https://example.com/ping';
 
     final first = await PingBatchRunner.run(sources, state);
+    final warm = await PingBatchRunner.run(sources, state, warm: true);
 
     final expected = {
       'configs': [
@@ -62,7 +63,11 @@ void main() {
       'timeout': 8,
       'url': 'https://example.com/ping',
     };
-    expect(payloads, [expected]);
+    expect(payloads, [
+      expected,
+      {...expected, 'warm': true},
+    ]);
     expect(first.map((result) => result.delay), [0, 20]);
+    expect(warm.map((result) => result.delay), [0, 20]);
   }, skip: !(Platform.isMacOS || Platform.isIOS || Platform.isAndroid));
 }

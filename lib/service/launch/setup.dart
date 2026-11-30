@@ -12,6 +12,7 @@ import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/launch/storage_preparation.dart';
 import 'package:onexray/service/connect/routing/custom/geodata_suggestions.dart';
 import 'package:onexray/service/advanced/tunnel/interface.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 enum SetupStep { welcome, configuration, complete }
 
@@ -71,10 +72,22 @@ class SetupService {
     }
     final prepare = _prepareLocal;
     if (prepare != null) return prepare();
-    final databaseWasMissing = await StoragePreparation.ensureReady();
+    final bool databaseWasMissing;
+    try {
+      databaseWasMissing = await StoragePreparation.ensureReady();
+    } catch (error) {
+      throw SetupFailure('database', cause: error);
+    }
     await GeoDataService().ensureInstalled(
       resetOrphanedFiles: databaseWasMissing,
     );
+  }
+
+  Future<void> openDataFolder() async {
+    final file = await AppDatabase.databaseFile;
+    if (!await launchUrl(Uri.directory(file.parent.path))) {
+      throw const SetupFailure('dataFolder');
+    }
   }
 
   Future<ConnectionConfiguration> configuration() async =>

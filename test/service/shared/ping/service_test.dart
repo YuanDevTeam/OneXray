@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/constants/preferences.dart';
 import 'package:onexray/core/db/database/constants.dart';
 import 'package:onexray/core/db/database/database.dart';
+import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
@@ -61,6 +62,110 @@ void main() {
     expect((await db.coreConfigDao.searchRow(node))!.delay, 0);
     expect(AppEventBus.instance.state.pingFailures.containsKey(node), isFalse);
   });
+
+  test(
+    'warm measurement queues behind cold tests and keeps saved results',
+    () async {
+      final coldId = await db.coreConfigDao.insertRow(_node('Cold'));
+      final warmId = await db.coreConfigDao.insertRow(
+        _node('Warm').copyWith(delay: const Value(75)),
+      );
+      final warmRow = (await db.coreConfigDao.searchRow(warmId))!;
+      final coldStarted = Completer<void>();
+      final releaseCold = Completer<void>();
+      const oldDiagnostic = PingBatchResult(
+        false,
+        10000,
+        'Regular test failure',
+      );
+      AppEventBus.instance.updatePingResults({warmId: oldDiagnostic});
+      var warmCalls = 0;
+      final service = PingService.forTesting(
+        database: db,
+        runBatch: (sources, _) async {
+          coldStarted.complete();
+          await releaseCold.future;
+          return _successes(sources.length);
+        },
+        runWarm: (source, state) async {
+          warmCalls++;
+          expect(jsonDecode(source.xrayJson)['outbounds'][0]['tag'], 'Warm');
+          expect(state.timeout, 8);
+          expect(state.realUrl, 'https://example.com/probe');
+          return const PingBatchResult(true, 12, '');
+        },
+      );
+
+      final cold = service.pingConfigIds([coldId]);
+      addTearDown(() async {
+        if (!releaseCold.isCompleted) releaseCold.complete();
+        await cold;
+      });
+      await coldStarted.future.timeout(const Duration(seconds: 5));
+      final warm = service.pingWarm(warmRow);
+      expect(warmCalls, 0);
+      await (PingState()
+            ..timeout = 8
+            ..url = PingUrl.custom
+            ..customUrl = 'https://example.com/probe')
+          .saveToPreferences();
+      expect(warmCalls, 0);
+
+      releaseCold.complete();
+      await cold;
+      final result = await warm;
+      expect(result.success, isTrue);
+      expect(result.delay, 12);
+      expect(warmCalls, 1);
+      expect((await db.coreConfigDao.searchRow(warmId))!.delay, 75);
+      expect(AppEventBus.instance.state.pingFailures[warmId], oldDiagnostic);
+      expect(service.isPinging, isFalse);
+    },
+  );
+
+  test(
+    'warm measurement rejects an edited node before and after native work',
+    () async {
+      final id = await db.coreConfigDao.insertRow(_node('Original'));
+      final row = (await db.coreConfigDao.searchRow(id))!;
+      final started = Completer<void>();
+      final release = Completer<void>();
+      var calls = 0;
+      final service = PingService.forTesting(
+        database: db,
+        runBatch: (_, _) async => throw StateError('Unexpected cold probe'),
+        runWarm: (_, _) async {
+          calls++;
+          started.complete();
+          await release.future;
+          return const PingBatchResult(true, 7, '');
+        },
+      );
+      final changed = throwsA(
+        isA<AppFailure>().having((e) => e.code, 'code', 'changed'),
+      );
+      final warming = expectLater(service.pingWarm(row), changed);
+      addTearDown(() async {
+        if (!release.isCompleted) release.complete();
+        await warming;
+      });
+
+      await started.future.timeout(const Duration(seconds: 5));
+      await db
+          .update(db.coreConfig)
+          .replace(_node('Edited').copyWith(id: Value(id)));
+      release.complete();
+      await warming;
+      await expectLater(service.pingWarm(row), changed);
+
+      expect(calls, 1);
+      expect(
+        (await db.coreConfigDao.searchRow(id))!.delay,
+        PingDelayConstants.unknown,
+      );
+      expect(AppEventBus.instance.state.pingFailures, isEmpty);
+    },
+  );
 
   test(
     'a task keeps its timeout across batches and later tasks reread it',

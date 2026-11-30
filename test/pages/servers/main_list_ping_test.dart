@@ -13,6 +13,7 @@ import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/servers/controller.dart';
+import 'package:onexray/pages/servers/details.dart';
 import 'package:onexray/pages/servers/view.dart';
 import 'package:onexray/pages/theme/theme.dart';
 import 'package:onexray/service/connect/coordinator.dart';
@@ -45,6 +46,8 @@ void main() {
   late Map<String, int> idsByTag;
   late Completer<void> firstEntered;
   late Completer<List<PingBatchResult>> firstResults;
+  late Completer<void> warmEntered;
+  late Completer<PingBatchResult> warmResult;
   late List<List<int>> batches;
 
   setUp(() async {
@@ -129,10 +132,16 @@ void main() {
     );
     firstEntered = Completer<void>();
     firstResults = Completer<List<PingBatchResult>>();
+    warmEntered = Completer<void>();
+    warmResult = Completer<PingBatchResult>();
     batches = [];
     final ping = PingService.forTesting(
       database: db,
       automaticEnabled: false,
+      runWarm: (_, _) {
+        warmEntered.complete();
+        return warmResult.future;
+      },
       runBatch: (sources, _) async {
         batches.add([
           for (final source in sources)
@@ -218,6 +227,30 @@ void main() {
   }
 
   final testAction = find.byKey(const ValueKey('server-test-visible'));
+
+  testWidgets('node details show a separate warm result', (tester) async {
+    final l = await open(tester, 1160);
+    await tester.ensureVisible(find.text('Target 0'));
+    await tester.tap(find.text('Target 0'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ServerResourcePage), findsOneWidget);
+    final warm = find.text(l.pingWarmTest);
+    await tester.ensureVisible(warm);
+    await tester.runAsync(() async {
+      await tester.tap(warm);
+      await warmEntered.future.timeout(const Duration(seconds: 5));
+      final idle = AppEventBus.instance.stream.firstWhere(
+        (state) => !state.pinging,
+      );
+      warmResult.complete(const PingBatchResult(true, 27, ''));
+      await idle.timeout(const Duration(seconds: 5));
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text(l.pingWarmDuration(27)), findsOneWidget);
+    expect(find.text(l.prototypeNotTested), findsOneWidget);
+    expect(batches, isEmpty);
+  });
 
   Future<void> filterSource(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey(('server-source-filter', -1))));

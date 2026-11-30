@@ -134,6 +134,7 @@ class XrayRuntimeController extends PageCubit<XrayRuntimePageState> {
   String get level => log['level'] as String? ?? 'warning';
   bool get connected => state.connection.phase == ConnectionPhase.connected;
   bool get lanProxyEnabled => base?.policy.lanProxyEnabled ?? false;
+  bool get lanProxyAuthEnabled => base?.policy.lanProxyAuthEnabled ?? false;
   String speedSummary(AppLocalizations l) =>
       '${l.prototypeSeconds(state.pingTimeout.round())} · ${state.pingUrl == PingUrl.custom ? l.prototypeCustomUrl : state.pingUrl.name}';
   String statusLabel(AppLocalizations l) => switch (state.connection.phase) {

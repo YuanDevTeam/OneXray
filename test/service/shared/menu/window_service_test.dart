@@ -120,8 +120,10 @@ void main() {
       final window = TestWindow();
       final dockVisibility = <bool>[];
       var allowDockChange = true;
+      var quitRequested = false;
       final service = WindowService.forTesting(
         readWindow: () => window,
+        requestExit: () async => quitRequested = true,
         setDockIconVisible: (visible) {
           dockVisibility.add(visible);
           return allowDockChange;
@@ -175,12 +177,23 @@ void main() {
         ],
       );
 
-      final request = CloseRequest();
       window.calls.clear();
+      final startupRequest = CloseRequest();
+      await window.listener!(
+        native.WindowCloseRequestedEvent(windowId: 1, request: startupRequest),
+      );
+      expect(startupRequest.cancelled, isTrue);
+      expect(quitRequested, isTrue);
+      expect(window.calls, isEmpty);
+
+      service.enableCloseToTray();
+      quitRequested = false;
+      final request = CloseRequest();
       await window.listener!(
         native.WindowCloseRequestedEvent(windowId: 1, request: request),
       );
       expect(request.cancelled, isTrue);
+      expect(quitRequested, isFalse);
       expect(window.calls, ['hide']);
       window.calls.clear();
       window.isMinimized = true;
@@ -248,6 +261,7 @@ void main() {
     expect(window.isVisible, isTrue);
     expect(window.isFocused, isTrue);
 
+    service.enableCloseToTray();
     final request = CloseRequest();
     await window.listener!(
       native.WindowCloseRequestedEvent(windowId: 1, request: request),
@@ -288,6 +302,14 @@ void main() {
     expect(service.hasSidebarMaterial, isFalse);
     expect(window.isVisible, isFalse);
     expect(window.isFocused, isFalse);
+
+    final setupClose = CloseRequest();
+    window.calls.clear();
+    await window.listener!(
+      native.WindowCloseRequestedEvent(windowId: 1, request: setupClose),
+    );
+    expect(setupClose.cancelled, isFalse);
+    expect(window.calls, isEmpty);
   });
 
   test(

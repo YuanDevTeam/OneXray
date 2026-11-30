@@ -40,8 +40,9 @@ class PingBatchRunner {
 
   static Future<List<PingBatchResult>> run(
     List<PingBatchSource> sources,
-    PingState pingState,
-  ) async {
+    PingState pingState, {
+    bool warm = false,
+  }) async {
     if (sources.isEmpty) {
       return const [];
     }
@@ -64,6 +65,7 @@ class PingBatchRunner {
           .toList(growable: false),
       pingState.timeout.toInt(),
       pingState.realUrl,
+      warm: warm ? true : null,
     );
     final PingBatchResponse? response;
     try {

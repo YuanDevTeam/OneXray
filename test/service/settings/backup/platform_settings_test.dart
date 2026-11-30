@@ -240,6 +240,38 @@ void main() {
       'net.example.missing',
     ]);
   });
+
+  test('authenticated LAN sharing keeps credentials and enablement local', () {
+    const settings = BackupPlatformSettings(ConnectionPlatform.android);
+    final protected = PlatformPolicy.fromJson({
+      'lanProxy': {
+        'enabled': true,
+        'port': 18080,
+        'authEnabled': true,
+        'username': 'source-account',
+        'password': 'source-password',
+      },
+    });
+    final captured = settings.capture(protected);
+    expect(captured['android']['lanProxy'], {'port': 18080});
+    final restored = settings.restore(_document(captured), original);
+    expect(restored.lanProxyEnabled, isFalse);
+    expect(restored.lanProxyPort, 18080);
+    final target = PlatformPolicy.fromJson({
+      'lanProxy': {
+        'authEnabled': true,
+        'username': 'target-account',
+        'password': 'target-password',
+      },
+    });
+    final foreignCredentials = _document({
+      'android': {'lanProxy': protected.toJson()['lanProxy']},
+    });
+    final updated = settings.restore(foreignCredentials, target);
+    expect(updated.lanProxyAuthEnabled, isTrue);
+    expect(updated.lanProxyUsername, 'target-account');
+    expect(updated.lanProxyPassword, 'target-password');
+  });
 }
 
 BackupDocument _document(Map<String, dynamic>? platformSettings) =>

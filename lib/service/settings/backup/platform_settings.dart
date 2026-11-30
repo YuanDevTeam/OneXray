@@ -9,9 +9,15 @@ final class BackupPlatformSettings {
 
   final ConnectionPlatform platform;
 
-  Map<String, dynamic> capture(PlatformPolicy policy) => {
-    platform.name: _project(policy.toJson(), _schema),
-  };
+  Map<String, dynamic> capture(PlatformPolicy policy) {
+    final portable = _project(policy.toJson(), _schema);
+    // The destination has its own credentials. Restoring this setting must
+    // never turn a protected listener into an unauthenticated one.
+    if (policy.lanProxyAuthEnabled) {
+      (portable['lanProxy'] as Map<String, dynamic>).remove('enabled');
+    }
+    return {platform.name: portable};
+  }
 
   void validate(BackupDocument document) {
     final selected = _read(document);
@@ -31,6 +37,10 @@ final class BackupPlatformSettings {
       ..remove('autoSetSystemProxy')
       ..remove('proxyPort');
     (schema['apple'] as Map<String, dynamic>).remove('apnsProxyPreset');
+    (schema['lanProxy'] as Map<String, dynamic>)
+      ..remove('authEnabled')
+      ..remove('username')
+      ..remove('password');
     final section = switch (platform) {
       ConnectionPlatform.android => 'android',
       ConnectionPlatform.ios || ConnectionPlatform.macos => 'apple',

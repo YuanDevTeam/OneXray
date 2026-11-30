@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:onexray/core/tools/platform.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/launch/setup/controller.dart';
 import 'package:onexray/pages/launch/setup/view.dart';
@@ -31,6 +32,7 @@ class SetupPage extends StatelessWidget {
               controller.service.requiresInterface &&
               state.captureMode != CaptureMode.proxy,
           supportsProxy: controller.service.supportsProxy,
+          desktop: AppPlatform.isDesktop,
           failureText: state.failure == null
               ? null
               : controller.failureText(AppLocalizations.of(context)!),
