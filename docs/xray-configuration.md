@@ -361,49 +361,36 @@ Android VPN 的 :native、Apple 真机 extension 和桌面 session Core 与 UI �
 
 ## 局域网代理共享
 
-Device platform policy stores the sharing switch and port, defaulting to disabled and `11024`.
-The separate Authentication section holds an optional username and password. Authentication defaults
-to off, including for existing settings. These settings stay outside Smart/Custom routes and Raw source.
-On the next App-compiled start or restart, enabled sharing adds one `app-lan-proxy` SOCKS inbound to
-normal and custom routing, including advanced templates. It listens on `0.0.0.0` and supports UDP.
-With authentication enabled, Xray requires the same credentials for SOCKS5 and HTTP at that port.
-The listening address is fixed. The port supports HTTP, including CONNECT, and SOCKS5;
-UDP uses SOCKS5 UDP ASSOCIATE. Core allocates UDP relay ports dynamically, so allowing only
-`11024/UDP` does not guarantee UDP connectivity.
+共享开关和端口保存在设备的平台策略中。共享默认关闭，端口默认为 `11024`。
+「认证」区块独立设置用户名和密码。认证默认关闭，旧配置缺少该设置时也按关闭处理。
+这些设置独立于智能路由、自定义路由和 Raw 原文。
+开启共享后，App 下次启动或重连时会为普通和自定义路由（含高级模板）编译一个 `app-lan-proxy` SOCKS 入站，
+固定监听 `0.0.0.0`。HTTP（含 CONNECT）和 SOCKS5 共用端口，开启认证时使用同一组用户名和密码。
+UDP 使用 SOCKS5 UDP ASSOCIATE。Core 动态分配 UDP 中继端口，仅放行 `11024/UDP` 无法保证 UDP 连通。
 
-Clients explicitly configure the device's network address and sharing port. With authentication off,
-other apps can probe the listener, use it, and infer VPN use from the resulting traffic. Authentication
-requires credentials to use this listener. The address and port remain discoverable.
-Use sharing on trusted networks because HTTP and SOCKS5 authentication do not encrypt the local transport.
-Authentication settings remain on the device. Backups can retain the sharing port but never enable sharing
-on the destination based on a source configuration that required authentication.
-The generated runtime JSON includes any credentials passed to Xray.
-The App HTTP API and metrics remain loopback-only. Shared traffic follows the compiled routing;
-the App does not force proxying or rewrite user `inboundTag`. Rules limited to `tunIn` do not match
-the shared inbound. Managed sniffing includes FakeDNS restoration when required.
+客户端需填写共享设备的网络地址和端口。认证关闭时，其他应用可探测并使用共享代理，并据此推断 VPN 使用情况。
+认证开启后，使用代理需要凭据，监听地址和端口仍可被探测。HTTP 和 SOCKS5 的认证不会加密本地传输，请在可信网络中使用共享。
+认证开关和凭据留在本机。源设备开启认证时，备份中的共享设置只包含端口，恢复时沿用目标设备自己的共享开关。
+传给 Xray 的凭据会包含在生成的运行 JSON 中。
+App 的 HTTP API 和 metrics 仅在 loopback 监听。共享流量按编译后的路由转发，未强制设为走代理，用户的 `inboundTag` 保持原值。
+仅匹配 `tunIn` 的规则不覆盖共享入站。托管嗅探按需还原 FakeDNS 域名。
 
-Saving the sharing switch, port or credentials only persists policy. It does not prompt for a restart, start/stop VPN,
-modify the current runtime, invalidate/rewrite `run/start.json`, change Apple's provider request
-or on-demand rules, or create a saved-start protection marker. The change takes effect only when
-an App start/restart compiles fresh input. Widget, Tile, Android automation and Apple on-demand
-starts keep the last generated configuration until that happens, including its sharing setting.
-Turning sharing off in settings therefore does not close an existing listener. Stopping VPN closes
-that running listener but leaves the saved input unchanged; a background start can still reuse it.
-Other platform-policy changes retain their existing reconnect behavior.
+保存共享开关、端口或凭据仅写入平台策略。当前 VPN 和监听器继续按已加载的配置运行，
+`run/start.json`、Apple Provider 请求及按需规则继续使用已生成的内容。保存时无重连提示，也不写入后台启动保护标记。
+App 下次编译新配置启动或重连时才应用改动。此前，Widget、Tile、Android 自动化和 Apple 按需启动沿用上次生成的配置及其共享设置。
+关闭共享开关后，当前监听器继续运行至 VPN 停止。停止只关闭本次运行的监听器，后续后台启动仍可复用已保存的输入。
+其他平台策略继续沿用各自的重连规则。
 
-Complete Raw JSON and provider configurations are unaffected by managed sharing. In these modes, saving sharing settings only
-stores them for other modes; no inbound is added and no sharing-specific tag/port conflict is imposed.
-Inactive advanced-template conflicts are not checked when a provider configuration is selected or running.
-The configured sharing port is `1024–65535`. In applicable modes, enabling sharing checks the saved
-HTTP API port and the selected advanced template's inbound ports/tags; user inbounds are not silently
-replaced. HTTP API port edits also avoid enabled sharing's configured port. Actual external port
-occupation is reported by Xray startup. These input checks do not modify any existing runtime.
+在完整 Raw JSON 或提供方配置模式下，共享设置仅保存供其他模式使用。运行图不添加共享入站，也不检查共享专用的 tag 或端口冲突。
+选中或正在运行提供方配置时，跳过非活动高级模板的冲突检查。共享端口范围为 `1024–65535`。
+在适用模式下，开启共享时检查保存的 HTTP API 端口及所选高级模板的入站端口和 tag，保留用户入站。
+修改 HTTP API 端口时也会避开已开启的共享端口。实际端口占用由 Xray 在启动时报告。
+这些检查只作用于待保存的设置，当前会话继续使用已加载的配置。
 
-Cross-platform UI/configuration support is not equivalent to device acceptance. Apple explicitly
-does not support hosting listeners/proxy servers in Packet Tunnel Providers; the extension-based
-implementation retains platform-support and review risks, and the iOS main App is not a reliable
-long-running background proxy. See [Apple TN3120](https://developer.apple.com/documentation/technotes/tn3120-expected-use-cases-for-network-extension-packet-tunnel-providers).
-Cross-device connectivity, UDP, firewalls, lock screen and signed channels require platform testing.
+跨平台界面和配置的实际可用性以设备验收为准。Apple 将 Packet Tunnel Provider 托管网络监听器或代理服务器列为不受支持的用法，
+扩展实现仍面临平台支持和审核风险。iOS 主 App 也无法可靠地在后台长期运行代理。
+跨设备连通性、UDP、防火墙、锁屏和不同签名渠道均需在对应平台验收。
+参见 [Apple TN3120](https://developer.apple.com/documentation/technotes/tn3120-expected-use-cases-for-network-extension-packet-tunnel-providers)。
 
 ## 隧道与平台策略
 
