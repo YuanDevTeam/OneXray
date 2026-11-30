@@ -451,6 +451,34 @@ void main() {
     expect(stops, 0);
   });
 
+  test(
+    'LAN sharing credentials validate compatibility with both protocols',
+    () {
+      PlatformPolicy sharing(String username, String password) =>
+          PlatformPolicy.fromJson({
+            'lanProxy': {
+              'authEnabled': true,
+              'username': username,
+              'password': password,
+            },
+          });
+      final previous = PlatformPolicy.fromJson({
+        'lanProxy': {'enabled': true, 'port': 11026},
+      });
+      expect(previous.lanProxyAuthEnabled, isFalse);
+      final accepted = sharing('设备 ', '123:456 ');
+      expect(accepted.lanProxyUsername, '设备 ');
+      expect(accepted.lanProxyPassword, '123:456 ');
+      expect(() => sharing('user:name', 'pass'), throwsFormatException);
+      expect(() => sharing('username', '   '), throwsFormatException);
+      expect(() => sharing('username', 'secret\ntext'), throwsFormatException);
+      expect(
+        () => sharing('username', List.filled(86, '密').join()),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('connected sharing saves without confirmation or changing the active policy', () async {
     final service = PolicyEditorService(
       coordinator: coordinator,
@@ -462,10 +490,16 @@ void main() {
     host = HostConnection(VpnStatus.connected, runtime: active);
     for (final sharing in [
       {'enabled': true, 'port': 11024},
-      {'enabled': true, 'port': 11026},
-      {'enabled': false, 'port': 11026},
+      {
+        'enabled': true,
+        'port': 11026,
+        'authEnabled': true,
+        'username': 'lan-user',
+        'password': 'lan-password',
+      },
+      {'enabled': false, 'port': 11026, 'authEnabled': false},
     ]) {
-      draft.policy['lanProxy'] = sharing;
+      draft.policy['lanProxy'].addAll(sharing);
       expect(
         await service.save(
           draft: draft,
@@ -475,7 +509,7 @@ void main() {
       );
       expect(
         (await coordinator.configuration).policy.toJson()['lanProxy'],
-        sharing,
+        draft.policy['lanProxy'],
       );
       expect(host.runtime, same(active));
       expect(coordinator.state.value.phase, ConnectionPhase.connected);

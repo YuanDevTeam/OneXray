@@ -23,6 +23,7 @@ import 'package:onexray/service/shared/xray/runtime_inbounds.dart';
 import 'package:onexray/service/shared/xray/runtime_outbounds.dart';
 import 'package:onexray/service/shared/xray/fake_dns.dart';
 import 'package:onexray/service/shared/xray/fragment.dart';
+import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
 import 'package:onexray/service/shared/xray/provider_geodata.dart';
 import 'package:onexray/service/shared/xray/remnawave.dart';
 import 'package:onexray/service/shared/xray/vpn_config.dart';
@@ -118,6 +119,7 @@ class RuntimeOptions {
   final int socksPort;
   final bool lanProxyEnabled;
   final int lanProxyPort;
+  final LanProxyCredentials? lanProxyCredentials;
   final bool ipv6;
   final bool apnsProxyPreset;
   final ServerDialingSettings dialing;
@@ -139,6 +141,7 @@ class RuntimeOptions {
     required this.socksPort,
     this.lanProxyEnabled = false,
     this.lanProxyPort = defaultLanProxyPort,
+    this.lanProxyCredentials,
     this.ipv6 = true,
     this.apnsProxyPreset = false,
     this.dialing = const ServerDialingSettings(),
@@ -552,6 +555,7 @@ class ConnectionCompiler {
           if (options.lanProxyEnabled)
             createLanProxyInbound(
               options.lanProxyPort,
+              credentials: options.lanProxyCredentials,
               fakeDns: FakeDns.usesServer(dns),
               sniffing: sniffing,
             ),
@@ -837,6 +841,7 @@ class ConnectionCompiler {
       inbounds.add(
         createLanProxyInbound(
           options.lanProxyPort,
+          credentials: options.lanProxyCredentials,
           fakeDns: FakeDns.usedByRaw(config),
         ).toJson(),
       );

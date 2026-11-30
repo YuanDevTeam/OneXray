@@ -9,6 +9,7 @@ import 'package:onexray/pages/shared/widgets/setting_row.dart';
 import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/font.dart';
 import 'package:onexray/pages/theme/layout.dart';
+import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
 
 class LanProxyPage extends StatelessWidget {
   const LanProxyPage({super.key, this.createController});
@@ -110,11 +111,47 @@ class LanProxyPage extends StatelessWidget {
                           ),
                         ],
                       ),
-                      Text(
-                        l.lanProxySecurityHint,
-                        style: AppTypography.supporting.copyWith(
-                          color: palette.mutedForeground,
-                        ),
+                      SettingSection(
+                        title: l.lanProxyAuthentication,
+                        icon: LucideIcons.lockKeyhole,
+                        padding: EdgeInsets.zero,
+                        dividerIndent: 0,
+                        children: [
+                          PolicyToggle(
+                            key: const ValueKey('lan-proxy-authentication'),
+                            controller: controller,
+                            field: 'authEnabled',
+                            section: 'lanProxy',
+                            title: l.lanProxyRequireAuthentication,
+                          ),
+                          if (controller.authEnabled) ...[
+                            _CredentialInput(
+                              key: const ValueKey('lan-proxy-username'),
+                              controller: controller,
+                              label: l.lanProxyUsername,
+                              field: LanProxyAuthField.username,
+                              editingController: controller.usernameController,
+                              focusNode: controller.usernameFocusNode,
+                            ),
+                            _CredentialInput(
+                              key: const ValueKey('lan-proxy-password'),
+                              controller: controller,
+                              label: l.lanProxyPassword,
+                              field: LanProxyAuthField.password,
+                              editingController: controller.passwordController,
+                              focusNode: controller.passwordFocusNode,
+                            ),
+                          ] else
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Text(
+                                l.lanProxySecurityHint,
+                                style: AppTypography.supporting.copyWith(
+                                  color: palette.restartingText,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -123,4 +160,47 @@ class LanProxyPage extends StatelessWidget {
       },
     ),
   );
+}
+
+class _CredentialInput extends StatelessWidget {
+  const _CredentialInput({
+    super.key,
+    required this.controller,
+    required this.label,
+    required this.field,
+    required this.editingController,
+    required this.focusNode,
+  });
+
+  final LanProxyController controller;
+  final String label;
+  final LanProxyAuthField field;
+  final TextEditingController editingController;
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final password = field == LanProxyAuthField.password;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: editingController,
+        focusNode: focusNode,
+        enabled: !controller.blocked,
+        obscureText: password,
+        autocorrect: false,
+        enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
+        keyboardType: password ? TextInputType.visiblePassword : null,
+        textInputAction: password ? TextInputAction.done : TextInputAction.next,
+        onChanged: (_) => controller.credentialChanged(field),
+        style: AppTypography.settingsInput,
+        decoration: InputDecoration(
+          labelText: label,
+          errorText: controller.credentialError(field),
+          errorMaxLines: 3,
+        ),
+      ),
+    );
+  }
 }

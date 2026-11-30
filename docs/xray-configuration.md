@@ -362,22 +362,27 @@ Android VPN 的 :native、Apple 真机 extension 和桌面 session Core 与 UI �
 ## 局域网代理共享
 
 Device platform policy stores the sharing switch and port, defaulting to disabled and `11024`.
-These settings are not embedded in intelligent/custom routes or Raw source, and connection backups
-do not transfer them between devices. On the next App-compiled start/restart, enabled sharing adds
-one `app-lan-proxy` inbound to normal/custom routing, including advanced templates:
-`protocol: socks`, `listen: 0.0.0.0`, `auth: noauth`, `udp: true`. No separate HTTP inbound is created.
+The separate Authentication section holds an optional username and password. Authentication defaults
+to off, including for existing settings. These settings stay outside Smart/Custom routes and Raw source.
+On the next App-compiled start or restart, enabled sharing adds one `app-lan-proxy` SOCKS inbound to
+normal and custom routing, including advanced templates. It listens on `0.0.0.0` and supports UDP.
+With authentication enabled, Xray requires the same credentials for SOCKS5 and HTTP at that port.
 The listening address is fixed. The port supports HTTP, including CONNECT, and SOCKS5;
 UDP uses SOCKS5 UDP ASSOCIATE. Core allocates UDP relay ports dynamically, so allowing only
 `11024/UDP` does not guarantee UDP connectivity.
 
-This is an explicit proxy, not a gateway or hotspot traffic capture. Clients use the device's actual
-network address and sharing port. `0.0.0.0` is a wildcard listener, not an access restriction:
-any reachable client can use it without authentication. Enable it only on trusted networks.
+Clients explicitly configure the device's network address and sharing port. With authentication off,
+other apps can probe the listener, use it, and infer VPN use from the resulting traffic. Authentication
+requires credentials to use this listener. The address and port remain discoverable.
+Use sharing on trusted networks because HTTP and SOCKS5 authentication do not encrypt the local transport.
+Authentication settings remain on the device. Backups can retain the sharing port but never enable sharing
+on the destination based on a source configuration that required authentication.
+The generated runtime JSON includes any credentials passed to Xray.
 The App HTTP API and metrics remain loopback-only. Shared traffic follows the compiled routing;
 the App does not force proxying or rewrite user `inboundTag`. Rules limited to `tunIn` do not match
 the shared inbound. Managed sniffing includes FakeDNS restoration when required.
 
-Saving the switch or port only persists policy. It does not prompt for a restart, start/stop VPN,
+Saving the sharing switch, port or credentials only persists policy. It does not prompt for a restart, start/stop VPN,
 modify the current runtime, invalidate/rewrite `run/start.json`, change Apple's provider request
 or on-demand rules, or create a saved-start protection marker. The change takes effect only when
 an App start/restart compiles fresh input. Widget, Tile, Android automation and Apple on-demand

@@ -50,6 +50,7 @@ class XrayRuntimePage extends StatelessWidget {
       builder: (context, state) {
         final controller = context.read<XrayRuntimeController>();
         final l = AppLocalizations.of(context)!;
+        final palette = ColorManager.palette(context);
         final disabled = controller.busy;
         final width = MediaQuery.sizeOf(context).width;
         final mobile = width <= AppLayout.mobileBreakpoint;
@@ -254,6 +255,17 @@ class XrayRuntimePage extends StatelessWidget {
                                         }
                                       },
                               ),
+                              if (controller.lanProxyEnabled &&
+                                  !controller.lanProxyAuthEnabled)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: Text(
+                                    l.lanProxySecurityHint,
+                                    style: AppTypography.supporting.copyWith(
+                                      color: palette.restartingText,
+                                    ),
+                                  ),
+                                ),
                               if (AppPlatform.isDesktop && onLocalApi != null)
                                 _pushRow(
                                   context,

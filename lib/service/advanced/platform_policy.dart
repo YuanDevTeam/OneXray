@@ -6,6 +6,7 @@ import 'package:onexray/core/ffi/windows/mode.dart';
 import 'package:onexray/core/model/tun_json.dart';
 import 'package:onexray/service/connect/dialing.dart';
 import 'package:onexray/service/connect/settings.dart';
+import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
 
 ConnectionPlatform get connectionPlatform => switch (Platform.operatingSystem) {
   'ios' => ConnectionPlatform.ios,
@@ -88,6 +89,12 @@ final class PlatformPolicy {
     if (port < 1024 || port > 65535) {
       throw const FormatException('Proxy port must be between 1024 and 65535');
     }
+    if (sharing['authEnabled'] == true) {
+      validateLanProxyCredentials((
+        username: sharing['username'] as String,
+        password: sharing['password'] as String,
+      ));
+    }
     if (policy['captureMode'] == 'proxy' &&
         sharing['enabled'] == true &&
         proxyPort == port) {
@@ -131,6 +138,9 @@ final class PlatformPolicy {
   String get maskAddress => toJson()['log']['maskIp'] == true ? 'full' : '';
   bool get lanProxyEnabled => toJson()['lanProxy']['enabled'] as bool;
   int get lanProxyPort => toJson()['lanProxy']['port'] as int;
+  bool get lanProxyAuthEnabled => toJson()['lanProxy']['authEnabled'] as bool;
+  String get lanProxyUsername => toJson()['lanProxy']['username'] as String;
+  String get lanProxyPassword => toJson()['lanProxy']['password'] as String;
 
   static const tunIpv4Address = '198.18.0.1';
   static const tunIpv6Address = 'fc00::1';
@@ -318,7 +328,13 @@ const _defaults = <String, dynamic>{
   'dnsIpv6Address': '2001:4860:4860::8888',
   'dnsServerName': 'dns.google',
   'xrayOutboundInterfaceName': '',
-  'lanProxy': {'enabled': false, 'port': 11024},
+  'lanProxy': {
+    'enabled': false,
+    'port': 11024,
+    'authEnabled': false,
+    'username': '',
+    'password': '',
+  },
   'android': {
     'appScope': 'all',
     'includedAppPackageNames': <String>[],

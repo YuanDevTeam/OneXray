@@ -301,8 +301,9 @@ Xray 有独立主入口，分为运行状态、检查与诊断、连接与资源
 服务器拨号在独立页面编辑域名解析策略与 Happy Eyeballs，默认系统解析、开关关闭；较长原理说明放在帮助中。
 Happy Eyeballs 不适用时显示原因并保留原开关偏好。保存复用有效变更的确认重连流程，
 停用配置只保存偏好，作用模式与 DNS 边界见 [服务器拨号](xray-configuration.md#服务器拨号)。
-共享开关在 Xray 区域，端口在独立页面；保存只保留偏好，下次 App 编译连接才生效，不弹重连。
-说明 HTTP/SOCKS5、SOCKS5 UDP、可信网络无认证使用，以及个人 Raw/提供方方式不应用共享，
+共享开关在 Xray 区域，端口和认证在独立页面设置。开启认证后，共享的 HTTP 和 SOCKS5 均要求相同的用户名和密码。
+关闭认证时提示其他应用可能通过共享代理识别 VPN 使用情况。保存后下次 App 编译连接才生效。
+HTTP/SOCKS5、SOCKS5 UDP、个人 Raw/提供方配置的行为以及
 后台 saved-start 和平台限制见 [LAN 共享](xray-configuration.md#局域网代理共享)。
 桌面端另有本地 HTTP API，继续沿用即时开关、端口提交与 Token 重置语义；移动端不注册该入口或路由，
 服务合同见 [外部接口](external-interfaces.md)。

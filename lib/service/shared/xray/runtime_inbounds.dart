@@ -2,6 +2,7 @@ import 'package:onexray/core/model/xray_json.dart';
 import 'package:onexray/service/connect/routing/options.dart';
 import 'package:onexray/core/network/constants.dart';
 import 'package:onexray/core/pigeon/constants.dart';
+import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
 
 const lanProxyInboundTag = 'app-lan-proxy';
 const defaultLanProxyPort = 11024;
@@ -45,13 +46,26 @@ XrayInbound createSocksInbound(
 
 XrayInbound createLanProxyInbound(
   int port, {
+  LanProxyCredentials? credentials,
   bool fakeDns = false,
   RoutingSniffingSettings sniffing = const RoutingSniffingSettings(),
-}) => XrayInbound(
-  listen: '0.0.0.0',
-  port: '$port',
-  protocol: 'socks',
-  settings: XrayInboundSocksSettings(auth: 'noauth', udp: true).toJson(),
-  tag: lanProxyInboundTag,
-  sniffing: sniffing.toXraySniffing(fakeDns: fakeDns),
-);
+}) {
+  if (credentials != null) validateLanProxyCredentials(credentials);
+  return XrayInbound(
+    listen: '0.0.0.0',
+    port: '$port',
+    protocol: 'socks',
+    settings: {
+      ...XrayInboundSocksSettings(
+        auth: credentials == null ? 'noauth' : 'password',
+        udp: true,
+      ).toJson(),
+      if (credentials != null)
+        'accounts': [
+          {'user': credentials.username, 'pass': credentials.password},
+        ],
+    },
+    tag: lanProxyInboundTag,
+    sniffing: sniffing.toXraySniffing(fakeDns: fakeDns),
+  );
+}

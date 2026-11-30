@@ -422,6 +422,12 @@ class ConnectionPreparation {
         metricsPort: ports[1],
         lanProxyEnabled: shareLanProxy,
         lanProxyPort: policy.lanProxyPort,
+        lanProxyCredentials: shareLanProxy && policy.lanProxyAuthEnabled
+            ? (
+                username: policy.lanProxyUsername,
+                password: policy.lanProxyPassword,
+              )
+            : null,
         ipv6: effectivePolicy.ipv6Enabled,
         apnsProxyPreset: apnsProxyPresetApplied,
         dialing: effectivePolicy.dialing,
