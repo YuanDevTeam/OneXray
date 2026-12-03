@@ -4,7 +4,7 @@ import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 void main() {
   Duration ms(int value) => Duration(milliseconds: value);
 
-  test('download reports are throttled but keep the first and final sample', () {
+  test('throttled download reports keep first and final samples', () {
     final meter = GeoDataTransferMeter();
     expect(meter.add(ms(0), 0, total: 400), isTrue);
     expect(meter.add(ms(100), 100, total: 400), isFalse);

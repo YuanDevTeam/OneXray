@@ -210,7 +210,7 @@ void main() {
                       progress: const GeoDataUpdateDownloading(
                         fileName: 'pending.dat',
                         receivedBytes: mib,
-                        bytesPerSecond: 512 * 1024,
+                        bytesPerSecond: 512 * 1024.0,
                       ),
                       processing: true,
                       onDownload: () {},
@@ -505,7 +505,7 @@ class _PendingGeoDataService implements GeoDataService {
   final pending = <int, Completer<void>>{};
 
   @override
-  final updateProgress = _ProgressNotifier();
+  final _ProgressNotifier updateProgress = _ProgressNotifier();
 
   @override
   Future<void> ensureInstalled({bool resetOrphanedFiles = false}) async {}
