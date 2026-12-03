@@ -6,7 +6,7 @@ import 'package:onexray/core/tools/traffic_format.dart';
 import 'package:onexray/pages/theme/font.dart';
 import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/pages/theme/color.dart';
-import 'package:intl/intl.dart' show DateFormat;
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
 import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 import 'package:onexray/pages/shared/widgets/button_progress.dart';
@@ -46,7 +46,16 @@ class GeoDataUpdateProgressView extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
-        if (progress.active) LinearProgressIndicator(value: fraction),
+        if (progress.active)
+          LinearProgressIndicator(
+            value: fraction,
+            semanticsLabel: fileName ?? status,
+            semanticsValue: fraction == null
+                ? null
+                : NumberFormat.percentPattern(
+                    Localizations.localeOf(context).toString(),
+                  ).format(fraction),
+          ),
         Wrap(
           spacing: 12,
           runSpacing: 4,
