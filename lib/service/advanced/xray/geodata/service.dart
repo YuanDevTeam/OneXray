@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/errors/failure.dart';
@@ -16,6 +17,7 @@ import 'package:onexray/gen/assets.gen.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/advanced/xray/geodata/download.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
+import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 import 'package:onexray/service/advanced/xray/geodata/system_state.dart';
 import 'package:onexray/service/shared/in_flight_operations.dart';
 import 'package:onexray/service/shared/command_serial_executor.dart';
@@ -55,18 +57,25 @@ class GeoDataService {
   factory GeoDataService.forTesting({
     required AppDatabase database,
     required String directory,
-    required Future<void> Function(String, File) download,
+    required Future<void> Function(String, File, GeoDataDownloadProgress?)
+    download,
     required Future<void> Function(String, String, GeoDataType) count,
     required Future<void> Function(String) copyBundled,
   }) => GeoDataService._(database, directory, download, count, copyBundled);
 
   final AppDatabase? _database;
   final String? _directory;
-  final Future<void> Function(String, File) _downloadFile;
+  final Future<void> Function(String, File, GeoDataDownloadProgress?)
+  _downloadFile;
   final Future<void> Function(String, String, GeoDataType) _count;
   final Future<void> Function(String) _copyBundled;
   final _commands = CommandSerialExecutor();
   final _updates = InFlightOperations();
+  final _progress = ValueNotifier<Map<int, GeoDataUpdateProgress>>(const {});
+
+  /// Manual and scheduled updates of each source, independent of any page.
+  ValueListenable<Map<int, GeoDataUpdateProgress>> get updateProgress =>
+      _progress;
 
   Future<void> pauseForDataClear() => _updates.pause();
 
@@ -112,8 +121,52 @@ class GeoDataService {
     });
   }
 
-  Future<void> _download(String url, File destination) =>
-      AppEventBus.instance.trackDownload(() => _downloadFile(url, destination));
+  Future<void> _download(
+    String url,
+    File destination, [
+    GeoDataDownloadProgress? onProgress,
+  ]) => AppEventBus.instance.trackDownload(
+    () => _downloadFile(url, destination, onProgress),
+  );
+
+  void _setProgress(int id, GeoDataUpdateProgress? value) {
+    final next = {..._progress.value};
+    if (value == null) {
+      next.remove(id);
+    } else {
+      next[id] = value;
+    }
+    _progress.value = Map.unmodifiable(next);
+  }
+
+  Future<void> _downloadWithProgress(
+    int id,
+    String url,
+    File destination,
+  ) async {
+    final fileName = p.basename(destination.path);
+    final meter = GeoDataTransferMeter();
+    final clock = Stopwatch()..start();
+    var received = 0;
+    int? total;
+    void report() => _setProgress(
+      id,
+      GeoDataUpdateDownloading(
+        fileName: fileName,
+        receivedBytes: received,
+        totalBytes: total,
+        bytesPerSecond: meter.bytesPerSecond,
+      ),
+    );
+    report();
+    await _download(url, destination, (bytes, size) {
+      received = bytes;
+      total = size;
+      if (meter.add(clock.elapsed, bytes, total: size)) report();
+    });
+    if (meter.flush()) report();
+    _setProgress(id, GeoDataUpdateVerifying(fileName: fileName));
+  }
 
   Future<void> ensureInstalled({bool resetOrphanedFiles = false}) =>
       withFiles(() async {
@@ -435,36 +488,53 @@ class GeoDataService {
         () => AppEventBus.instance.trackDownload(() async {
           final errors = <int, Object>{};
           final custom = await _db.geoDataDao.allRows;
-          try {
-            await updateDefaults();
-          } catch (error) {
-            errors[-1] = error;
+          final targets = [
+            GeoDataUpdateProgress.defaultsId,
+            for (final file in custom) file.id,
+          ];
+          for (final id in targets) {
+            _setProgress(id, const GeoDataUpdateWaiting());
           }
-          for (final file in custom) {
+          try {
+            try {
+              await updateDefaults();
+            } catch (error) {
+              errors[GeoDataUpdateProgress.defaultsId] = error;
+            }
+            for (final file in custom) {
+              if (_updates.isPaused) {
+                throw const AppFailure(FailureCategory.conflict, 'cancelled');
+              }
+              try {
+                await updateCustom(file);
+              } catch (error) {
+                errors[file.id] = error;
+              }
+            }
             if (_updates.isPaused) {
               throw const AppFailure(FailureCategory.conflict, 'cancelled');
             }
-            try {
-              await updateCustom(file);
-            } catch (error) {
-              errors[file.id] = error;
+            return errors;
+          } finally {
+            for (final id in targets) {
+              if (_progress.value[id] is GeoDataUpdateWaiting) {
+                _setProgress(id, null);
+              }
             }
           }
-          if (_updates.isPaused) {
-            throw const AppFailure(FailureCategory.conflict, 'cancelled');
-          }
-          return errors;
         }),
       )
       .whenComplete(() => _updateAll = null);
 
   Future<void> updateDefaults() => _updates.track(() async {
+    const id = GeoDataUpdateProgress.defaultsId;
     final stage = await _newStage('download-');
     _FlatFileChange? change;
     try {
       final indexes = <String, XrayGeoList>{};
       for (final source in _defaults) {
-        await _download(
+        await _downloadWithProgress(
+          id,
           source.url,
           File(p.join(stage.path, '${source.name}.dat')),
         );
@@ -474,6 +544,7 @@ class GeoDataService {
           source.type,
         );
       }
+      _setProgress(id, const GeoDataUpdatePublishing());
       await withFiles(() async {
         change = await _applyFiles(await _stageFiles(stage));
         await _commitPublication(
@@ -482,6 +553,7 @@ class GeoDataService {
         );
       });
     } finally {
+      _setProgress(id, null);
       if (change == null) await _deleteStage(stage);
     }
   });
@@ -495,7 +567,8 @@ class GeoDataService {
     final stage = await _newStage('download-');
     _FlatFileChange? change;
     try {
-      await _download(
+      await _downloadWithProgress(
+        original.id,
         original.url,
         File(p.join(stage.path, '${original.name}.dat')),
       );
@@ -504,6 +577,7 @@ class GeoDataService {
         original.name,
         _type(original.type),
       );
+      _setProgress(original.id, const GeoDataUpdatePublishing());
       await withFiles(() async {
         change = await _applyFiles(await _stageFiles(stage));
         await _commitPublication(change!, () async {
@@ -524,6 +598,7 @@ class GeoDataService {
         });
       });
     } finally {
+      _setProgress(original.id, null);
       if (change == null) await _deleteStage(stage);
     }
   });

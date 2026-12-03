@@ -4,9 +4,14 @@ import 'package:onexray/core/errors/failure.dart';
 
 import 'package:onexray/core/network/client.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
+import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 
 /// Keep every redirect HTTPS and bound downloads before indexing/publication.
-Future<void> downloadGeoData(String url, File destination) async {
+Future<void> downloadGeoData(
+  String url,
+  File destination, [
+  GeoDataDownloadProgress? onProgress,
+]) async {
   var uri = GeoDataInput.httpsUri(url);
   await NetClient().asyncInit();
   for (var redirects = 0; redirects <= 5; redirects++) {
@@ -45,7 +50,9 @@ Future<void> downloadGeoData(String url, File destination) async {
           cause: 'Geodata exceeds the 512 MiB download limit',
         );
       }
+      final total = response.contentLength > 0 ? response.contentLength : null;
       var received = 0;
+      onProgress?.call(received, total);
       final sink = destination.openWrite();
       try {
         await sink.addStream(
@@ -55,6 +62,7 @@ Future<void> downloadGeoData(String url, File destination) async {
                 if (received > limit) {
                   throw const FormatException('Geodata file is too large');
                 }
+                onProgress?.call(received, total);
                 return chunk;
               })
               .timeout(const Duration(seconds: 60)),

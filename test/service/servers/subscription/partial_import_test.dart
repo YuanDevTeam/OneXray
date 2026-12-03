@@ -206,7 +206,7 @@ void main() {
     final geoData = GeoDataService.forTesting(
       database: database,
       directory: datDir.path,
-      download: (url, file) async {
+      download: (url, file, _) async {
         expect(url, datUrl);
         await file.writeAsString(category);
       },

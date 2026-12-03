@@ -69,7 +69,7 @@ void main() {
     final geodata = GeoDataService.forTesting(
       database: db,
       directory: '${root.path}/dat',
-      download: (_, _) async => fail('Restore must stay offline'),
+      download: (_, _, _) async => fail('Restore must stay offline'),
       count: (_, _, _) async => fail('No indexing'),
       copyBundled: (_) async => fail('No default replacement'),
     );
