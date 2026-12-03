@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/db/database/database.dart';
+import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/model/geo_data_type.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
 import 'package:onexray/service/advanced/xray/geodata/progress.dart';
@@ -716,6 +717,31 @@ void main() {
       'verifying custom.dat',
       'removed',
     ]);
+    expect(service.updateProgress.value, isEmpty);
+  });
+
+  test('cancelled update-all clears its waiting sources', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    final started = Completer<void>();
+    final release = Completer<void>();
+    beforeDownload = () async {
+      if (started.isCompleted) return;
+      started.complete();
+      await release.future;
+    };
+    final all = service.updateAll();
+    await started.future;
+    expect(service.updateProgress.value[row.id], isA<GeoDataUpdateWaiting>());
+    final paused = service.pauseForDataClear();
+    release.complete();
+    await expectLater(
+      all,
+      throwsA(predicate<Object>((error) => failureCancelled(error))),
+    );
+    await paused;
+    service.resumeAfterDataClear();
     expect(service.updateProgress.value, isEmpty);
   });
 
