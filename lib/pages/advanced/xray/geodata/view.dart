@@ -173,8 +173,8 @@ class PendingGeoDataRow extends StatelessWidget {
 class GeoDataRows extends StatelessWidget {
   final List<GeoDataFile> files;
   final bool custom;
-  final bool busy;
-  final Set<int> updating;
+  final bool Function(int id) busy;
+  final bool Function(int id) processing;
   final Set<int> deleting;
   final Map<int, GeoDataUpdateProgress> progress;
   final void Function(GeoDataFile) onOpen;
@@ -184,8 +184,8 @@ class GeoDataRows extends StatelessWidget {
     super.key,
     required this.files,
     required this.custom,
-    required this.busy,
-    this.updating = const {},
+    this.busy = _idle,
+    this.processing = _idle,
     this.deleting = const {},
     this.progress = const {},
     required this.onOpen,
@@ -193,14 +193,7 @@ class GeoDataRows extends StatelessWidget {
     required this.onDelete,
   });
 
-  bool _busy(GeoDataFile file) =>
-      busy ||
-      updating.contains(file.row.id) ||
-      deleting.contains(file.row.id) ||
-      progress.containsKey(file.row.id);
-
-  bool _processing(GeoDataFile file) =>
-      progress[file.row.id]?.active ?? updating.contains(file.row.id);
+  static bool _idle(int id) => false;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -304,9 +297,9 @@ class GeoDataRows extends StatelessWidget {
             textStyle: AppTypography.geodataDesktopAction,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          onPressed: _busy(file) ? null : () => onUpdate(file),
+          onPressed: busy(file.row.id) ? null : () => onUpdate(file),
           child: ButtonProgress(
-            busy: _processing(file),
+            busy: processing(file.row.id),
             child: Text(
               l.prototypeUpdate,
               maxLines: 1,
@@ -324,7 +317,7 @@ class GeoDataRows extends StatelessWidget {
             padding: EdgeInsets.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          onPressed: _busy(file) ? null : () => onDelete(file),
+          onPressed: busy(file.row.id) ? null : () => onDelete(file),
           icon: deleting.contains(file.row.id)
               ? const ButtonProgressIndicator()
               : const Icon(LucideIcons.trash2, size: 16),

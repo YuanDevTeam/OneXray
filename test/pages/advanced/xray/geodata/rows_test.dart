@@ -115,7 +115,7 @@ void main() {
       final actions = <int>[];
       final first = _file(42, 'first-long-custom-dataset-name', 100);
       final second = _file(43, 'second', 100);
-      Widget rows(Set<int> updating) => MaterialApp(
+      Widget rows(GeoDataPageState state) => MaterialApp(
         theme: AppTheme.light,
         locale: const Locale('ru'),
         supportedLocales: AppLocalizations.supportedLocales,
@@ -124,15 +124,15 @@ void main() {
           body: GeoDataRows(
             files: [first, second],
             custom: true,
-            busy: false,
-            updating: updating,
+            busy: state.fileBusy,
+            processing: state.processing,
             onOpen: (file) => actions.add(file.row.id),
             onUpdate: (file) => actions.add(file.row.id),
             onDelete: (_) {},
           ),
         ),
       );
-      await tester.pumpWidget(rows(const {42}));
+      await tester.pumpWidget(rows(GeoDataPageState(updating: const {42})));
       await tester.pump();
       final l = AppLocalizations.of(tester.element(find.byType(GeoDataRows)))!;
       final buttons = tester
@@ -147,7 +147,7 @@ void main() {
       await tester.tap(find.text(l.prototypeUpdate).last);
       expect(actions, [42, 43]);
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(rows(const {}));
+      await tester.pumpWidget(rows(GeoDataPageState()));
       expect(find.byType(ButtonProgressIndicator), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
@@ -166,6 +166,18 @@ void main() {
         final waiting = _file(43, 'waiting', 100);
         final verifying = _file(44, 'verifying', 100);
         final pending = _file(45, 'pending', 0).row.copyWith(installed: false);
+        final state = GeoDataPageState(
+          updatingAll: true,
+          progress: const {
+            42: GeoDataUpdateDownloading(
+              fileName: 'downloading.dat',
+              receivedBytes: 2 * mib,
+              totalBytes: 8 * mib,
+            ),
+            43: GeoDataUpdateWaiting(),
+            44: GeoDataUpdateVerifying(fileName: 'verifying.dat'),
+          },
+        );
         await tester.pumpWidget(
           MaterialApp(
             theme: AppTheme.light,
@@ -189,16 +201,9 @@ void main() {
                     GeoDataRows(
                       files: [downloading, waiting, verifying],
                       custom: true,
-                      busy: true,
-                      progress: const {
-                        42: GeoDataUpdateDownloading(
-                          fileName: 'downloading.dat',
-                          receivedBytes: 2 * mib,
-                          totalBytes: 8 * mib,
-                        ),
-                        43: GeoDataUpdateWaiting(),
-                        44: GeoDataUpdateVerifying(fileName: 'verifying.dat'),
-                      },
+                      busy: state.fileBusy,
+                      processing: state.processing,
+                      progress: state.progress,
                       onOpen: (_) {},
                       onUpdate: (_) {},
                       onDelete: (_) {},
@@ -421,7 +426,6 @@ void main() {
                             key: ValueKey(file.row.id),
                             files: [file],
                             custom: !file.builtIn,
-                            busy: false,
                             onOpen: (value) => actions.add(('open', value)),
                             onUpdate: (value) => actions.add(('update', value)),
                             onDelete: (value) => actions.add(('delete', value)),

@@ -94,7 +94,6 @@ class _GeoDataPageState extends State<GeoDataPage> {
                               GeoDataRows(
                                 files: state.defaults,
                                 custom: false,
-                                busy: state.updatingAll,
                                 onOpen: (file) =>
                                     widget.openFile(context, file.row.id),
                                 onUpdate: (file) =>
@@ -141,8 +140,8 @@ class _GeoDataPageState extends State<GeoDataPage> {
                                 GeoDataRows(
                                   files: state.custom,
                                   custom: true,
-                                  busy: state.updatingAll,
-                                  updating: state.updating,
+                                  busy: state.fileBusy,
+                                  processing: state.processing,
                                   deleting: state.deleting,
                                   progress: state.progress,
                                   onOpen: (file) =>
