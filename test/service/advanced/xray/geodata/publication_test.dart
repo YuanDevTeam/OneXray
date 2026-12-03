@@ -518,7 +518,9 @@ void main() {
         :final bytesPerSecond,
       )) {
         expect(bytesPerSecond ?? 0, greaterThanOrEqualTo(0));
-        final values = samples.putIfAbsent(fileName, () => []);
+        final values = phases.lastOrNull == phase
+            ? samples[fileName]!
+            : samples[fileName] = [];
         if (values.lastOrNull != (receivedBytes, totalBytes)) {
           values.add((receivedBytes, totalBytes));
         }
@@ -682,6 +684,39 @@ void main() {
       await File(p.join(datRoot.path, 'custom.dat')).readAsString(),
       'held',
     );
+  });
+
+  test('a source queued by update-all shows another active update', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    final started = Completer<void>();
+    final release = Completer<void>();
+    beforeDownload = () async {
+      if (started.isCompleted) return;
+      started.complete();
+      await release.future;
+    };
+    final snapshots = recordProgress();
+    final all = service.updateAll();
+    await started.future;
+    expect(service.updateProgress.value[row.id], isA<GeoDataUpdateWaiting>());
+    await service.updateCustom(row);
+    expect(service.updateProgress.value[row.id], isA<GeoDataUpdateWaiting>());
+    failIndex = 'custom';
+    release.complete();
+    expect((await all).keys, [row.id]);
+    expect(progressOf(snapshots, row.id).phases, [
+      'waiting',
+      'downloading custom.dat',
+      'verifying custom.dat',
+      'publishing',
+      'waiting',
+      'downloading custom.dat',
+      'verifying custom.dat',
+      'removed',
+    ]);
+    expect(service.updateProgress.value, isEmpty);
   });
 
   test(
