@@ -63,9 +63,7 @@ final class GeoDataTransferMeter {
       _samples.removeFirst();
     }
     final due =
-        _reportedAt == null ||
-        at - _reportedAt! >= interval ||
-        (total != null && bytes >= total);
+        _reportedAt == null || at - _reportedAt! >= interval || bytes == total;
     if (due) _markReported();
     return due;
   }

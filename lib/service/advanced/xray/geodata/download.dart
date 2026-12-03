@@ -50,7 +50,12 @@ Future<void> downloadGeoData(
           cause: 'Geodata exceeds the 512 MiB download limit',
         );
       }
-      final total = response.contentLength > 0 ? response.contentLength : null;
+      final decompressed =
+          response.compressionState ==
+          HttpClientResponseCompressionState.decompressed;
+      final total = response.contentLength > 0 && !decompressed
+          ? response.contentLength
+          : null;
       var received = 0;
       onProgress?.call(received, total);
       final sink = destination.openWrite();

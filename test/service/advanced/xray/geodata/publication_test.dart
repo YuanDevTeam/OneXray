@@ -534,7 +534,7 @@ void main() {
     return (phases: phases, samples: samples);
   }
 
-  test('a custom update reports download bytes, verification and saving', () async {
+  test('custom updates report bytes, verification and saving', () async {
     await service.ensureInstalled();
     await service.add(input());
     final row = (await db.geoDataDao.allRows).single;
@@ -646,6 +646,35 @@ void main() {
       'removed',
     ]);
     expect(progressOf(snapshots, row.id).phases.last, 'removed');
+    expect(service.updateProgress.value, isEmpty);
+  });
+
+  test('overlapping updates keep the progress of the source owner', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    final started = Completer<void>();
+    final release = Completer<void>();
+    beforeDownload = () async {
+      if (started.isCompleted) return;
+      started.complete();
+      await release.future;
+    };
+    final snapshots = recordProgress();
+    final single = service.updateCustom(row);
+    await started.future;
+    expect(await service.updateAll(), isEmpty);
+    expect(
+      snapshots.where((snapshot) => snapshot[row.id] is GeoDataUpdateWaiting),
+      isEmpty,
+    );
+    expect(service.updateProgress.value.keys, [row.id]);
+    expect(
+      service.updateProgress.value[row.id],
+      isA<GeoDataUpdateDownloading>(),
+    );
+    release.complete();
+    await expectLater(single, throwsStateError);
     expect(service.updateProgress.value, isEmpty);
   });
 

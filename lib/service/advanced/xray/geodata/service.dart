@@ -72,6 +72,7 @@ class GeoDataService {
   final _commands = CommandSerialExecutor();
   final _updates = InFlightOperations();
   final _progress = ValueNotifier<Map<int, GeoDataUpdateProgress>>(const {});
+  final _progressOwners = <int, Object>{};
 
   /// Manual and scheduled updates of each source, independent of any page.
   ValueListenable<Map<int, GeoDataUpdateProgress>> get updateProgress =>
@@ -129,18 +130,45 @@ class GeoDataService {
     () => _downloadFile(url, destination, onProgress),
   );
 
-  void _setProgress(int id, GeoDataUpdateProgress? value) {
-    final next = {..._progress.value};
-    if (value == null) {
-      next.remove(id);
-    } else {
-      next[id] = value;
+  /// Concurrent updates of one source report through whichever claimed it.
+  void _report(int id, Object owner, GeoDataUpdateProgress value) {
+    final current = _progressOwners[id];
+    if (current != null && !identical(current, owner)) return;
+    _progressOwners[id] = owner;
+    _progress.value = Map.unmodifiable({..._progress.value, id: value});
+  }
+
+  void _queue(Iterable<int> ids, Object owner) {
+    final queued = [
+      for (final id in ids)
+        if (!_progressOwners.containsKey(id)) id,
+    ];
+    if (queued.isEmpty) return;
+    for (final id in queued) {
+      _progressOwners[id] = owner;
     }
-    _progress.value = Map.unmodifiable(next);
+    _progress.value = Map.unmodifiable({
+      ..._progress.value,
+      for (final id in queued) id: const GeoDataUpdateWaiting(),
+    });
+  }
+
+  void _release(Object owner, [int? id]) {
+    final released = [
+      for (final entry in _progressOwners.entries)
+        if (identical(entry.value, owner) && (id == null || entry.key == id))
+          entry.key,
+    ];
+    if (released.isEmpty) return;
+    released.forEach(_progressOwners.remove);
+    _progress.value = Map.unmodifiable(
+      {..._progress.value}..removeWhere((key, _) => released.contains(key)),
+    );
   }
 
   Future<void> _downloadWithProgress(
     int id,
+    Object owner,
     String url,
     File destination,
   ) async {
@@ -149,8 +177,9 @@ class GeoDataService {
     final clock = Stopwatch()..start();
     var received = 0;
     int? total;
-    void report() => _setProgress(
+    void report() => _report(
       id,
+      owner,
       GeoDataUpdateDownloading(
         fileName: fileName,
         receivedBytes: received,
@@ -158,6 +187,7 @@ class GeoDataService {
         bytesPerSecond: meter.bytesPerSecond,
       ),
     );
+    meter.add(clock.elapsed, received);
     report();
     await _download(url, destination, (bytes, size) {
       received = bytes;
@@ -165,7 +195,7 @@ class GeoDataService {
       if (meter.add(clock.elapsed, bytes, total: size)) report();
     });
     if (meter.flush()) report();
-    _setProgress(id, GeoDataUpdateVerifying(fileName: fileName));
+    _report(id, owner, GeoDataUpdateVerifying(fileName: fileName));
   }
 
   Future<void> ensureInstalled({bool resetOrphanedFiles = false}) =>
@@ -486,29 +516,29 @@ class GeoDataService {
   Future<Map<int, Object>> updateAll() => _updateAll ??= _updates
       .track(
         () => AppEventBus.instance.trackDownload(() async {
+          const defaults = GeoDataUpdateProgress.defaultsId;
+          final owner = Object();
           final errors = <int, Object>{};
           final custom = await _db.geoDataDao.allRows;
-          final targets = [
-            GeoDataUpdateProgress.defaultsId,
-            for (final file in custom) file.id,
-          ];
-          for (final id in targets) {
-            _setProgress(id, const GeoDataUpdateWaiting());
-          }
+          _queue([defaults, for (final file in custom) file.id], owner);
           try {
             try {
-              await updateDefaults();
+              await _updateDefaults(owner);
             } catch (error) {
-              errors[GeoDataUpdateProgress.defaultsId] = error;
+              errors[defaults] = error;
+            } finally {
+              _release(owner, defaults);
             }
             for (final file in custom) {
               if (_updates.isPaused) {
                 throw const AppFailure(FailureCategory.conflict, 'cancelled');
               }
               try {
-                await updateCustom(file);
+                await _updateCustom(file, owner);
               } catch (error) {
                 errors[file.id] = error;
+              } finally {
+                _release(owner, file.id);
               }
             }
             if (_updates.isPaused) {
@@ -516,17 +546,15 @@ class GeoDataService {
             }
             return errors;
           } finally {
-            for (final id in targets) {
-              if (_progress.value[id] is GeoDataUpdateWaiting) {
-                _setProgress(id, null);
-              }
-            }
+            _release(owner);
           }
         }),
       )
       .whenComplete(() => _updateAll = null);
 
-  Future<void> updateDefaults() => _updates.track(() async {
+  Future<void> updateDefaults() => _updateDefaults(Object());
+
+  Future<void> _updateDefaults(Object owner) => _updates.track(() async {
     const id = GeoDataUpdateProgress.defaultsId;
     final stage = await _newStage('download-');
     _FlatFileChange? change;
@@ -535,6 +563,7 @@ class GeoDataService {
       for (final source in _defaults) {
         await _downloadWithProgress(
           id,
+          owner,
           source.url,
           File(p.join(stage.path, '${source.name}.dat')),
         );
@@ -544,7 +573,7 @@ class GeoDataService {
           source.type,
         );
       }
-      _setProgress(id, const GeoDataUpdatePublishing());
+      _report(id, owner, const GeoDataUpdatePublishing());
       await withFiles(() async {
         change = await _applyFiles(await _stageFiles(stage));
         await _commitPublication(
@@ -553,12 +582,18 @@ class GeoDataService {
         );
       });
     } finally {
-      _setProgress(id, null);
+      _release(owner, id);
       if (change == null) await _deleteStage(stage);
     }
   });
 
-  Future<void> updateCustom(GeoDataData original) => _updates.track(() async {
+  Future<void> updateCustom(GeoDataData original) =>
+      _updateCustom(original, Object());
+
+  Future<void> _updateCustom(
+    GeoDataData original,
+    Object owner,
+  ) => _updates.track(() async {
     if (original.id <= 0) {
       throw StateError('Default routing data updates together');
     }
@@ -569,6 +604,7 @@ class GeoDataService {
     try {
       await _downloadWithProgress(
         original.id,
+        owner,
         original.url,
         File(p.join(stage.path, '${original.name}.dat')),
       );
@@ -577,7 +613,7 @@ class GeoDataService {
         original.name,
         _type(original.type),
       );
-      _setProgress(original.id, const GeoDataUpdatePublishing());
+      _report(original.id, owner, const GeoDataUpdatePublishing());
       await withFiles(() async {
         change = await _applyFiles(await _stageFiles(stage));
         await _commitPublication(change!, () async {
@@ -598,7 +634,7 @@ class GeoDataService {
         });
       });
     } finally {
-      _setProgress(original.id, null);
+      _release(owner, original.id);
       if (change == null) await _deleteStage(stage);
     }
   });
