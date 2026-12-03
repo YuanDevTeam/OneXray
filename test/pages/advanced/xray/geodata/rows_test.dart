@@ -14,6 +14,7 @@ import 'package:onexray/pages/shared/widgets/button_progress.dart';
 import 'package:onexray/pages/shared/widgets/setting_row.dart';
 import 'package:onexray/pages/theme/theme.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
+import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 
@@ -71,6 +72,40 @@ void main() {
   );
 
   testWidgets(
+    'service update progress outlives the page and blocks only its sources',
+    (tester) async {
+      final first = _file(42, 'first', 100);
+      final second = _file(43, 'second', 100);
+      final service = _PendingGeoDataService([first, second]);
+      service.updateProgress.value = {
+        -1: const GeoDataUpdateDownloading(
+          fileName: 'geoip.dat',
+          receivedBytes: 1,
+        ),
+        42: const GeoDataUpdateWaiting(),
+      };
+      final controller = GeoDataController(service: service);
+      await controller.initialize();
+      expect(controller.state.progress.keys, [-1, 42]);
+      expect(controller.state.processing(-1), isTrue);
+      expect(controller.state.processing(42), isFalse);
+      expect(controller.state.fileBusy(42), isTrue);
+      expect(controller.state.fileBusy(43), isFalse);
+      expect(controller.state.canUpdateAll, isFalse);
+      service.updateProgress.value = {
+        42: const GeoDataUpdateVerifying(fileName: 'first.dat'),
+      };
+      expect(controller.state.processing(-1), isFalse);
+      expect(controller.state.processing(42), isTrue);
+      service.updateProgress.value = const {};
+      expect(controller.state.canUpdateAll, isTrue);
+      expect(service.updateProgress.listening, isTrue);
+      await controller.close();
+      expect(service.updateProgress.listening, isFalse);
+    },
+  );
+
+  testWidgets(
     'busy Geodata row keeps other files and detail navigation enabled',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -80,27 +115,24 @@ void main() {
       final actions = <int>[];
       final first = _file(42, 'first-long-custom-dataset-name', 100);
       final second = _file(43, 'second', 100);
-      final release = Completer<void>();
-      final download = AppEventBus.instance.trackDownload(() => release.future);
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light,
-          locale: const Locale('ru'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalePolicy.localizationsDelegates,
-          home: Scaffold(
-            body: GeoDataRows(
-              files: [first, second],
-              custom: true,
-              busy: false,
-              updating: const {42},
-              onOpen: (file) => actions.add(file.row.id),
-              onUpdate: (file) => actions.add(file.row.id),
-              onDelete: (_) {},
-            ),
+      Widget rows(Set<int> updating) => MaterialApp(
+        theme: AppTheme.light,
+        locale: const Locale('ru'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalePolicy.localizationsDelegates,
+        home: Scaffold(
+          body: GeoDataRows(
+            files: [first, second],
+            custom: true,
+            busy: false,
+            updating: updating,
+            onOpen: (file) => actions.add(file.row.id),
+            onUpdate: (file) => actions.add(file.row.id),
+            onDelete: (_) {},
           ),
         ),
       );
+      await tester.pumpWidget(rows(const {42}));
       await tester.pump();
       final l = AppLocalizations.of(tester.element(find.byType(GeoDataRows)))!;
       final buttons = tester
@@ -115,13 +147,198 @@ void main() {
       await tester.tap(find.text(l.prototypeUpdate).last);
       expect(actions, [42, 43]);
       expect(tester.takeException(), isNull);
-      release.complete();
-      await tester.pump();
-      await download;
+      await tester.pumpWidget(rows(const {}));
       expect(find.byType(ButtonProgressIndicator), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  for (final locale in const [Locale('en'), Locale('fa')]) {
+    testWidgets(
+      'update progress shows phases and spins only active sources ($locale)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        const mib = 1024 * 1024;
+        final downloading = _file(42, 'downloading', 100);
+        final waiting = _file(43, 'waiting', 100);
+        final verifying = _file(44, 'verifying', 100);
+        final pending = _file(45, 'pending', 0).row.copyWith(installed: false);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            locale: locale,
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalePolicy.localizationsDelegates,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    GeoDataUpdateProgressView(
+                      key: const ValueKey('defaults'),
+                      progress: GeoDataUpdateDownloading(
+                        fileName: 'geoip.dat',
+                        receivedBytes: (41.2 * mib).round(),
+                        totalBytes: (85.4 * mib).round(),
+                        bytesPerSecond: 3.1 * mib,
+                      ),
+                      showFileName: true,
+                    ),
+                    GeoDataRows(
+                      files: [downloading, waiting, verifying],
+                      custom: true,
+                      busy: true,
+                      progress: const {
+                        42: GeoDataUpdateDownloading(
+                          fileName: 'downloading.dat',
+                          receivedBytes: 2 * mib,
+                          totalBytes: 8 * mib,
+                        ),
+                        43: GeoDataUpdateWaiting(),
+                        44: GeoDataUpdateVerifying(fileName: 'verifying.dat'),
+                      },
+                      onOpen: (_) {},
+                      onUpdate: (_) {},
+                      onDelete: (_) {},
+                    ),
+                    PendingGeoDataRow(
+                      row: pending,
+                      busy: true,
+                      deleting: false,
+                      progress: const GeoDataUpdateDownloading(
+                        fileName: 'pending.dat',
+                        receivedBytes: mib,
+                        bytesPerSecond: 512 * 1024,
+                      ),
+                      processing: true,
+                      onDownload: () {},
+                      onDelete: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        final l = AppLocalizations.of(
+          tester.element(find.byType(GeoDataRows)),
+        )!;
+        Finder row(GeoDataFile file) => find.byWidgetPredicate(
+          (widget) => widget is SettingRow && widget.title == file.fileName,
+        );
+        Finder inRow(GeoDataFile file, Finder matching) =>
+            find.descendant(of: row(file), matching: matching);
+
+        final defaults = find.byKey(const ValueKey('defaults'));
+        expect(
+          find.descendant(of: defaults, matching: find.text('geoip.dat')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: defaults,
+            matching: find.text('41.2 MiB / 85.4 MiB · 3.1 MiB/s'),
+          ),
+          findsOneWidget,
+        );
+
+        expect(
+          inRow(downloading, find.text('2.0 MiB / 8.0 MiB')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                inRow(downloading, find.byType(LinearProgressIndicator)),
+              )
+              .value,
+          0.25,
+        );
+        expect(
+          inRow(waiting, find.text(l.geodataUpdateWaiting)),
+          findsOneWidget,
+        );
+        expect(
+          inRow(waiting, find.byType(LinearProgressIndicator)),
+          findsNothing,
+        );
+        expect(
+          inRow(verifying, find.text(l.geodataUpdateVerifying)),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                inRow(verifying, find.byType(LinearProgressIndicator)),
+              )
+              .value,
+          isNull,
+        );
+        expect(find.text('1.0 MiB · 512.0 KiB/s'), findsOneWidget);
+
+        final updateButtons = find.widgetWithText(
+          TextButton,
+          l.prototypeUpdate,
+        );
+        expect(
+          tester
+              .widgetList<TextButton>(updateButtons)
+              .map((button) => button.onPressed),
+          everyElement(isNull),
+        );
+        final spinning = [
+          for (final button in tester.widgetList<TextButton>(updateButtons))
+            find
+                .descendant(
+                  of: find.byWidget(button),
+                  matching: find.byType(ButtonProgressIndicator),
+                )
+                .evaluate()
+                .isNotEmpty,
+        ];
+        expect(spinning, [true, false, true]);
+        expect(
+          find.descendant(
+            of: find.ancestor(
+              of: find.text(l.prototypeDownload),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is OutlinedButton,
+              ),
+            ),
+            matching: find.byType(ButtonProgressIndicator),
+          ),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light,
+            locale: locale,
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalePolicy.localizationsDelegates,
+            home: const Scaffold(
+              body: GeoDataUpdateProgressView(
+                progress: GeoDataUpdatePublishing(),
+                showFileName: true,
+              ),
+            ),
+          ),
+        );
+        expect(find.text(l.geodataUpdateSaving), findsOneWidget);
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                find.byType(LinearProgressIndicator),
+              )
+              .value,
+          isNull,
+        );
+      },
+    );
+  }
 
   for (final (locale, width) in const [
     (Locale('en'), 1160.0),
@@ -288,6 +505,9 @@ class _PendingGeoDataService implements GeoDataService {
   final pending = <int, Completer<void>>{};
 
   @override
+  final updateProgress = _ProgressNotifier();
+
+  @override
   Future<void> ensureInstalled({bool resetOrphanedFiles = false}) async {}
 
   @override
@@ -306,6 +526,12 @@ class _PendingGeoDataService implements GeoDataService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
+
+class _ProgressNotifier extends ValueNotifier<Map<int, GeoDataUpdateProgress>> {
+  _ProgressNotifier() : super(const {});
+
+  bool get listening => hasListeners;
 }
 
 PublishedGeoData _file(int id, String name, int bytes) => PublishedGeoData(

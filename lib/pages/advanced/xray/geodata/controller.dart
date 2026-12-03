@@ -12,6 +12,7 @@ import 'package:onexray/pages/connect/dialogs.dart'
 import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/pages/shared/widgets/adaptive_dialog.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
+import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/shared/failure.dart';
 import 'package:onexray/service/advanced/xray/geodata/validator.dart';
@@ -31,12 +32,14 @@ class GeoDataPageState {
     this.updatingAll = false,
     Set<int> updating = const {},
     Set<int> deleting = const {},
+    Map<int, GeoDataUpdateProgress> progress = const {},
     this.adding = false,
   }) : files = List.unmodifiable(files),
        pending = List.unmodifiable(pending),
        errors = Map.unmodifiable(errors),
        updating = Set.unmodifiable(updating),
-       deleting = Set.unmodifiable(deleting);
+       deleting = Set.unmodifiable(deleting),
+       progress = Map.unmodifiable(progress);
 
   final List<GeoDataFile> files;
   final List<GeoDataData> pending;
@@ -50,15 +53,21 @@ class GeoDataPageState {
   final bool updatingAll;
   final Set<int> updating;
   final Set<int> deleting;
+  final Map<int, GeoDataUpdateProgress> progress;
   final bool adding;
 
   List<GeoDataFile> get defaults =>
       files.where((file) => file.builtIn).toList(growable: false);
   List<GeoDataFile> get custom =>
       files.where((file) => !file.builtIn).toList(growable: false);
-  bool get canUpdateAll => !updatingAll && updating.isEmpty && deleting.isEmpty;
+  bool get canUpdateAll =>
+      !updatingAll && updating.isEmpty && deleting.isEmpty && progress.isEmpty;
   bool fileBusy(int id) =>
-      updatingAll || updating.contains(id) || deleting.contains(id);
+      updatingAll ||
+      updating.contains(id) ||
+      deleting.contains(id) ||
+      progress.containsKey(id);
+  bool processing(int id) => progress[id]?.active ?? updating.contains(id);
 
   GeoDataPageState copyWith({
     List<GeoDataFile>? files,
@@ -74,6 +83,7 @@ class GeoDataPageState {
     bool? updatingAll,
     Set<int>? updating,
     Set<int>? deleting,
+    Map<int, GeoDataUpdateProgress>? progress,
     bool? adding,
   }) => GeoDataPageState(
     files: files ?? this.files,
@@ -88,6 +98,7 @@ class GeoDataPageState {
     updatingAll: updatingAll ?? this.updatingAll,
     updating: updating ?? this.updating,
     deleting: deleting ?? this.deleting,
+    progress: progress ?? this.progress,
     adding: adding ?? this.adding,
   );
 }
@@ -104,7 +115,17 @@ class GeoDataController extends PageCubit<GeoDataPageState> {
   StreamSubscription<List<GeoDataData>>? _pendingSubscription;
 
   Future<void> initialize() async {
-    emit(state.copyWith(loading: true, failed: false));
+    if (!isPageActive) return;
+    service.updateProgress
+      ..removeListener(_progressChanged)
+      ..addListener(_progressChanged);
+    emit(
+      state.copyWith(
+        loading: true,
+        failed: false,
+        progress: service.updateProgress.value,
+      ),
+    );
     try {
       await service.ensureInstalled();
       if (!isPageActive) return;
@@ -126,6 +147,9 @@ class GeoDataController extends PageCubit<GeoDataPageState> {
       emit(state.copyWith(loading: false, failed: true, failure: error));
     }
   }
+
+  void _progressChanged() =>
+      emit(state.copyWith(progress: service.updateProgress.value));
 
   void toggleAdd() {
     if (state.formBusy) return;
@@ -273,6 +297,7 @@ class GeoDataController extends PageCubit<GeoDataPageState> {
 
   @override
   Future<void> disposePageResources() async {
+    service.updateProgress.removeListener(_progressChanged);
     await _subscription?.cancel();
     await _pendingSubscription?.cancel();
     name.dispose();
