@@ -71,9 +71,9 @@ void main() {
     },
   );
 
-  testWidgets(
+  test(
     'service update progress outlives the page and blocks only its sources',
-    (tester) async {
+    () async {
       final first = _file(42, 'first', 100);
       final second = _file(43, 'second', 100);
       final service = _PendingGeoDataService([first, second]);

@@ -580,8 +580,7 @@ void main() {
     });
     expect(
       snapshots.where(
-        (snapshot) =>
-            snapshot.values.where((value) => value.active).length > 1,
+        (snapshot) => snapshot.values.where((value) => value.active).length > 1,
       ),
       isEmpty,
     );
@@ -663,7 +662,8 @@ void main() {
     final snapshots = recordProgress();
     final single = service.updateCustom(row);
     await started.future;
-    expect(await service.updateAll(), isEmpty);
+    failIndex = 'custom';
+    expect((await service.updateAll()).keys, [row.id]);
     expect(
       snapshots.where((snapshot) => snapshot[row.id] is GeoDataUpdateWaiting),
       isEmpty,
@@ -673,9 +673,15 @@ void main() {
       service.updateProgress.value[row.id],
       isA<GeoDataUpdateDownloading>(),
     );
+    failIndex = null;
+    revision = 'held';
     release.complete();
-    await expectLater(single, throwsStateError);
+    await single;
     expect(service.updateProgress.value, isEmpty);
+    expect(
+      await File(p.join(datRoot.path, 'custom.dat')).readAsString(),
+      'held',
+    );
   });
 
   test(

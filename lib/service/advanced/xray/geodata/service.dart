@@ -590,54 +590,52 @@ class GeoDataService {
   Future<void> updateCustom(GeoDataData original) =>
       _updateCustom(original, Object());
 
-  Future<void> _updateCustom(
-    GeoDataData original,
-    Object owner,
-  ) => _updates.track(() async {
-    if (original.id <= 0) {
-      throw StateError('Default routing data updates together');
-    }
-    _checkName(original.name);
-    GeoDataInput.httpsUri(original.url);
-    final stage = await _newStage('download-');
-    _FlatFileChange? change;
-    try {
-      await _downloadWithProgress(
-        original.id,
-        owner,
-        original.url,
-        File(p.join(stage.path, '${original.name}.dat')),
-      );
-      final index = await _index(
-        stage.path,
-        original.name,
-        _type(original.type),
-      );
-      _report(original.id, owner, const GeoDataUpdatePublishing());
-      await withFiles(() async {
-        change = await _applyFiles(await _stageFiles(stage));
-        await _commitPublication(change!, () async {
-          final current = await _db.geoDataDao.searchRow(original.id);
-          if (current == null || current != original) {
-            throw StateError('Routing data source changed during update');
-          }
-          if (!await _db.geoDataDao.updateRow(
-            current.copyWith(
-              timestamp: DateTime.now(),
-              categoryCount: index.categoryCount!,
-              ruleCount: index.ruleCount!,
-              installed: true,
-            ),
-          )) {
-            throw StateError('Routing data source is unavailable');
-          }
-        });
+  Future<void> _updateCustom(GeoDataData original, Object owner) =>
+      _updates.track(() async {
+        if (original.id <= 0) {
+          throw StateError('Default routing data updates together');
+        }
+        _checkName(original.name);
+        GeoDataInput.httpsUri(original.url);
+        final stage = await _newStage('download-');
+        _FlatFileChange? change;
+        try {
+          await _downloadWithProgress(
+            original.id,
+            owner,
+            original.url,
+            File(p.join(stage.path, '${original.name}.dat')),
+          );
+          final index = await _index(
+            stage.path,
+            original.name,
+            _type(original.type),
+          );
+          _report(original.id, owner, const GeoDataUpdatePublishing());
+          await withFiles(() async {
+            change = await _applyFiles(await _stageFiles(stage));
+            await _commitPublication(change!, () async {
+              final current = await _db.geoDataDao.searchRow(original.id);
+              if (current == null || current != original) {
+                throw StateError('Routing data source changed during update');
+              }
+              if (!await _db.geoDataDao.updateRow(
+                current.copyWith(
+                  timestamp: DateTime.now(),
+                  categoryCount: index.categoryCount!,
+                  ruleCount: index.ruleCount!,
+                  installed: true,
+                ),
+              )) {
+                throw StateError('Routing data source is unavailable');
+              }
+            });
+          });
+        } finally {
+          _release(owner, original.id);
+          if (change == null) await _deleteStage(stage);
+        }
       });
-    } finally {
-      _release(owner, original.id);
-      if (change == null) await _deleteStage(stage);
-    }
-  });
 
   Future<void> deleteGeoDat(GeoDataData row) => withFiles(() async {
     if (row.id <= 0) {
