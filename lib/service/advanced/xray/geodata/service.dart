@@ -192,9 +192,11 @@ class GeoDataService {
     try {
       await withFiles(() async {
         final change = await applyFiles();
-        await _refreshSummary(ids);
         try {
-          await _commitPublication(change, writeMetadata);
+          await _commitPublication(change, () async {
+            await _refreshSummary(ids);
+            await writeMetadata();
+          });
         } catch (_) {
           await _refreshSummary(ids);
           rethrow;

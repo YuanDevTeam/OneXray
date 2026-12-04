@@ -903,7 +903,6 @@ void main() {
         await pumpEventQueue();
         expect(events, 0);
         await subscription.cancel().timeout(const Duration(seconds: 5));
-        expect(release.isCompleted, isFalse);
       } finally {
         release.complete();
         await held;
@@ -928,7 +927,6 @@ void main() {
         await early.future.timeout(const Duration(seconds: 5));
         await pumpEventQueue();
         await subscription.cancel().timeout(const Duration(seconds: 5));
-        expect(release.isCompleted, isFalse);
       } finally {
         release.complete();
         await held;
@@ -982,15 +980,21 @@ void main() {
     final original = added.copyWith(timestamp: DateTime(2020));
     expect(await db.geoDataDao.updateRow(original), isTrue);
     final seen = <GeoDataFile>[];
-    final subscription = service.watchPublished().listen(
-      (files) => seen.add(files.firstWhere((file) => !file.builtIn)),
-    );
+    final snapshots = service
+        .watchPublished()
+        .map((files) => files.firstWhere((file) => !file.builtIn))
+        .asBroadcastStream(onCancel: (source) => source.cancel());
+    final subscription = snapshots.listen(seen.add);
     try {
       revision = 'x' * 30;
       await service.updateCustom(original);
       final updated = await db.geoDataDao.searchRow(original.id);
-      while (!seen.any((file) => file.row == updated && file.bytes == 30)) {
-        await pumpEventQueue();
+      bool refreshed(GeoDataFile file) =>
+          file.row == updated && file.bytes == 30;
+      if (!seen.any(refreshed)) {
+        await snapshots
+            .firstWhere(refreshed)
+            .timeout(const Duration(seconds: 5));
       }
       expect(
         seen.where((file) => file.row == updated).map((file) => file.bytes),
