@@ -72,7 +72,7 @@ class GeoDataService {
   final _commands = CommandSerialExecutor();
   final _updates = InFlightOperations();
   final _progress = ValueNotifier<Map<int, GeoDataUpdateProgress>>(const {});
-  final _progressOwners = <int, Object>{};
+  final _progressOwners = <int, Map<Object, GeoDataUpdateProgress>>{};
   final _progressQueue = <int, Object>{};
 
   /// Manual and scheduled updates of each source, independent of any page.
@@ -131,53 +131,53 @@ class GeoDataService {
     () => _downloadFile(url, destination, onProgress),
   );
 
-  /// An active update takes over another operation's Waiting marker; other
-  /// active entries stay with their owner until it releases them.
+  /// Each source shows its oldest active update, then a queued Waiting marker.
+  /// Later overlapping updates keep their latest value until they take over.
   void _report(int id, Object owner, GeoDataUpdateProgress value) {
     if (identical(_progressQueue[id], owner)) _progressQueue.remove(id);
-    final current = _progressOwners[id];
-    if (current != null &&
-        !identical(current, owner) &&
-        _progress.value[id] is! GeoDataUpdateWaiting) {
-      return;
-    }
-    _progressOwners[id] = owner;
-    _progress.value = Map.unmodifiable({..._progress.value, id: value});
+    (_progressOwners[id] ??= {})[owner] = value;
+    _publishProgress([id]);
   }
 
   void _queue(Iterable<int> ids, Object owner) {
-    final next = {..._progress.value};
     for (final id in ids) {
       _progressQueue[id] = owner;
-      if (_progressOwners.containsKey(id)) continue;
-      _progressOwners[id] = owner;
-      next[id] = const GeoDataUpdateWaiting();
     }
-    _progress.value = Map.unmodifiable(next);
+    _publishProgress(ids);
   }
 
-  /// Entries still queued by another operation return to Waiting.
   void _release(Object owner, [int? id]) {
     bool matches(int key) => id == null || key == id;
-    _progressQueue.removeWhere(
-      (key, queued) => identical(queued, owner) && matches(key),
-    );
-    final released = [
-      for (final entry in _progressOwners.entries)
-        if (identical(entry.value, owner) && matches(entry.key)) entry.key,
-    ];
-    if (released.isEmpty) return;
-    final next = {..._progress.value};
-    for (final key in released) {
-      final queued = _progressQueue[key];
-      if (queued == null) {
-        _progressOwners.remove(key);
-        next.remove(key);
+    final released = <int>{};
+    _progressQueue.removeWhere((key, queued) {
+      final remove = identical(queued, owner) && matches(key);
+      if (remove) released.add(key);
+      return remove;
+    });
+    _progressOwners.removeWhere((key, owners) {
+      if (!matches(key) || owners.remove(owner) == null) return false;
+      released.add(key);
+      return owners.isEmpty;
+    });
+    _publishProgress(released);
+  }
+
+  void _publishProgress(Iterable<int> ids) {
+    final current = _progress.value;
+    final next = {...current};
+    for (final id in ids) {
+      final value =
+          _progressOwners[id]?.values.first ??
+          (_progressQueue.containsKey(id)
+              ? const GeoDataUpdateWaiting()
+              : null);
+      if (value == null) {
+        next.remove(id);
       } else {
-        _progressOwners[key] = queued;
-        next[key] = const GeoDataUpdateWaiting();
+        next[id] = value;
       }
     }
+    if (mapEquals(next, current)) return;
     _progress.value = Map.unmodifiable(next);
   }
 

@@ -687,6 +687,43 @@ void main() {
     );
   });
 
+  test(
+    'a later overlapping update stays visible after the first finishes',
+    () async {
+      await service.ensureInstalled();
+      await service.add(input());
+      final row = (await db.geoDataDao.allRows).single;
+      final started = [Completer<void>(), Completer<void>()];
+      final release = [Completer<void>(), Completer<void>()];
+      final previous = downloads;
+      beforeDownload = () async {
+        final call = downloads - previous - 1;
+        started[call].complete();
+        await release[call].future;
+      };
+      final first = service.updateCustom(row);
+      await started[0].future;
+      final second = service.updateCustom(row);
+      await started[1].future;
+      release[0].complete();
+      await first;
+      expect(service.updateProgress.value.keys, [row.id]);
+      expect(
+        service.updateProgress.value[row.id],
+        isA<GeoDataUpdateDownloading>().having(
+          (progress) => progress.receivedBytes,
+          'receivedBytes',
+          0,
+        ),
+      );
+      expect(service.updateProgress.value[row.id]!.active, isTrue);
+      failIndex = 'custom';
+      release[1].complete();
+      await expectLater(second, throwsFormatException);
+      expect(service.updateProgress.value, isEmpty);
+    },
+  );
+
   test('a source queued by update-all shows another active update', () async {
     await service.ensureInstalled();
     await service.add(input());
