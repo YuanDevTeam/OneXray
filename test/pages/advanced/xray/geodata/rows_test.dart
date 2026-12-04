@@ -134,13 +134,14 @@ void main() {
       addTearDown(() => workspace.delete(recursive: true));
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
+      var revision = 'old';
       final service = GeoDataService.forTesting(
         database: db,
         directory: p.join(workspace.path, 'dat'),
         download: (url, file, onProgress) async {
-          onProgress?.call(0, 3);
-          await file.writeAsString('new');
-          onProgress?.call(3, 3);
+          onProgress?.call(0, revision.length);
+          await file.writeAsString(revision);
+          onProgress?.call(revision.length, revision.length);
         },
         count: (path, name, type) => File(p.join(path, '$name.json'))
             .writeAsString(
@@ -192,6 +193,7 @@ void main() {
       await until(first, (state) => state.custom.length == rows.length);
       await first.close();
 
+      revision = 'updated';
       final releaseFiles = Completer<void>();
       final held = service.withFiles(() => releaseFiles.future);
       final update = service.updateCustom(row);
@@ -227,7 +229,14 @@ void main() {
         await held;
         await update;
         await initialized;
-        await until(reopened, (state) => state.progress.isEmpty);
+        final updated = await db.geoDataDao.searchRow(row.id);
+        await until(
+          reopened,
+          (state) =>
+              state.progress.isEmpty &&
+              state.custom.first.row == updated &&
+              state.custom.first.bytes == revision.length,
+        );
       } finally {
         if (!releaseFiles.isCompleted) releaseFiles.complete();
       }
