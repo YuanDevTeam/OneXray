@@ -61,12 +61,13 @@ void main() {
 
       expect(meter.add(ms(4000), 500), isTrue);
       expect(meter.bytesPerSecond, closeTo(100, 0.001));
-      expect(meter.add(ms(4100), 500), isFalse);
+      expect(meter.add(ms(4100), 600), isFalse);
       async.elapse(ms(3000));
       expect(meter.bytesPerSecond, isNull);
       expect(idleReports, 2);
+      expect(meter.flush(), isFalse);
 
-      meter.add(ms(7500), 600);
+      meter.add(ms(7500), 700);
       meter.close();
       async.elapse(ms(3000));
       expect(meter.bytesPerSecond, isNotNull);

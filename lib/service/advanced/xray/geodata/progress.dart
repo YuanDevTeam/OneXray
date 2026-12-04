@@ -111,7 +111,9 @@ final class GeoDataTransferMeter {
     _idleTimer = Timer(idle, () {
       final shown = bytesPerSecond != null;
       _idle = true;
-      if (shown) onIdle?.call();
+      if (!shown) return;
+      _markReported();
+      onIdle?.call();
     });
   }
 
