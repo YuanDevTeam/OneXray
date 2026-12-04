@@ -183,12 +183,34 @@ class GeoDataService {
     _progress.value = Map.unmodifiable(next);
   }
 
-  Future<void> _publishUpdate(Future<void> Function() action) async {
+  Future<void> _publishUpdate(
+    List<int> ids,
+    Future<_FlatFileChange> Function() applyFiles,
+    Future<void> Function() writeMetadata,
+  ) async {
     _updatePublications++;
     try {
-      await withFiles(action);
+      await withFiles(() async {
+        final change = await applyFiles();
+        await _refreshSummary(ids);
+        try {
+          await _commitPublication(change, writeMetadata);
+        } catch (_) {
+          await _refreshSummary(ids);
+          rethrow;
+        }
+      });
     } finally {
       _updatePublications--;
+    }
+  }
+
+  Future<void> _refreshSummary(List<int> ids) async {
+    if (_publishedSummary case final summary?) {
+      _publishedSummary = [
+        for (final file in summary)
+          ids.contains(file.row.id) ? await _readSummary(file.row) : file,
+      ];
     }
   }
 
@@ -345,6 +367,8 @@ class GeoDataService {
   /// While an update publication waits for or holds the file queue, rows of
   /// known sources first reuse their last file summary, so a page opened then
   /// renders before the queue frees. Otherwise the files are read directly.
+  /// Each update publication refreshes the summary of its sources as soon as
+  /// it replaces their files, before committing their rows.
   Stream<List<GeoDataFile>> watchPublished() =>
       _db.geoDataDao.publishedRowsStream.asyncExpand((rows) async* {
         if (_previousSummary(rows) case final previous?) yield previous;
@@ -629,13 +653,11 @@ class GeoDataService {
         );
       }
       _report(id, owner, const GeoDataUpdatePublishing());
-      await _publishUpdate(() async {
-        change = await _applyFiles(await _stageFiles(stage));
-        await _commitPublication(
-          change!,
-          () => _publishDefaults(_root, DateTime.now(), indexes: indexes),
-        );
-      });
+      await _publishUpdate(
+        [for (final source in _defaults) source.id],
+        () async => change = await _applyFiles(await _stageFiles(stage)),
+        () => _publishDefaults(_root, DateTime.now(), indexes: indexes),
+      );
     } finally {
       _release(owner, id);
       if (change == null) await _deleteStage(stage);
@@ -667,9 +689,10 @@ class GeoDataService {
             _type(original.type),
           );
           _report(original.id, owner, const GeoDataUpdatePublishing());
-          await _publishUpdate(() async {
-            change = await _applyFiles(await _stageFiles(stage));
-            await _commitPublication(change!, () async {
+          await _publishUpdate(
+            [original.id],
+            () async => change = await _applyFiles(await _stageFiles(stage)),
+            () async {
               final current = await _db.geoDataDao.searchRow(original.id);
               if (current == null || current != original) {
                 throw StateError('Routing data source changed during update');
@@ -684,8 +707,8 @@ class GeoDataService {
               )) {
                 throw StateError('Routing data source is unavailable');
               }
-            });
-          });
+            },
+          );
         } finally {
           _release(owner, original.id);
           if (change == null) await _deleteStage(stage);

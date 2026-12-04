@@ -872,41 +872,134 @@ void main() {
     );
   });
 
+  Future<void> untilPublishing(int id) async {
+    final reached = Completer<void>();
+    void check() {
+      if (service.updateProgress.value[id] is GeoDataUpdatePublishing &&
+          !reached.isCompleted) {
+        reached.complete();
+      }
+    }
+
+    service.updateProgress.addListener(check);
+    try {
+      check();
+      await reached.future.timeout(const Duration(seconds: 5));
+    } finally {
+      service.updateProgress.removeListener(check);
+    }
+  }
+
   test(
-    'a published watch cancels without waiting for the file queue',
+    'a published watch behind a file reader cancels without waiting',
     () async {
       await service.ensureInstalled();
       await service.watchPublished().first;
       final release = Completer<void>();
       final held = service.withFiles(() => release.future);
-      final publishing = Completer<void>();
-      void check() {
-        if (service.updateProgress.value[GeoDataUpdateProgress.defaultsId]
-                is GeoDataUpdatePublishing &&
-            !publishing.isCompleted) {
-          publishing.complete();
-        }
+      var events = 0;
+      try {
+        final subscription = service.watchPublished().listen((_) => events++);
+        await pumpEventQueue();
+        expect(events, 0);
+        await subscription.cancel().timeout(const Duration(seconds: 5));
+        expect(release.isCompleted, isFalse);
+      } finally {
+        release.complete();
+        await held;
       }
+    },
+  );
 
-      service.updateProgress.addListener(check);
+  test(
+    'a published watch behind an update publication cancels without waiting',
+    () async {
+      await service.ensureInstalled();
+      await service.watchPublished().first;
+      final release = Completer<void>();
+      final held = service.withFiles(() => release.future);
       final update = service.updateDefaults();
       final early = Completer<void>();
       try {
-        await publishing.future.timeout(const Duration(seconds: 5));
+        await untilPublishing(GeoDataUpdateProgress.defaultsId);
         final subscription = service.watchPublished().listen((_) {
           if (!early.isCompleted) early.complete();
         });
         await early.future.timeout(const Duration(seconds: 5));
         await pumpEventQueue();
         await subscription.cancel().timeout(const Duration(seconds: 5));
+        expect(release.isCompleted, isFalse);
       } finally {
-        service.updateProgress.removeListener(check);
         release.complete();
         await held;
         await update;
       }
     },
   );
+
+  test(
+    'a watch reopened during another update reports a finished update size',
+    () async {
+      await service.ensureInstalled();
+      await service.add(input('first.dat'));
+      await service.add(input('second.dat'));
+      final custom = (await service.watchPublished().first)
+          .where((file) => !file.builtIn)
+          .toList();
+      expect(custom.map((file) => file.bytes), [3, 3]);
+      final [first, second] = custom;
+      revision = 'x' * 30;
+      await service.updateCustom(first.row);
+      final release = Completer<void>();
+      final held = service.withFiles(() => release.future);
+      final update = service.updateCustom(second.row);
+      try {
+        await untilPublishing(second.row.id);
+        final reopened = await service.watchPublished().first.timeout(
+          const Duration(seconds: 5),
+        );
+        final updated = reopened.singleWhere(
+          (file) => file.row.id == first.row.id,
+        );
+        expect(updated.row, await db.geoDataDao.searchRow(first.row.id));
+        expect(updated.bytes, 30);
+        expect(
+          reopened.singleWhere((file) => file.row.id == second.row.id).bytes,
+          3,
+        );
+      } finally {
+        release.complete();
+        await held;
+        await update;
+      }
+    },
+  );
+
+  test('an open watch never pairs an updated row with old bytes', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final added = (await db.geoDataDao.allRows).single;
+    final original = added.copyWith(timestamp: DateTime(2020));
+    expect(await db.geoDataDao.updateRow(original), isTrue);
+    final seen = <GeoDataFile>[];
+    final subscription = service.watchPublished().listen(
+      (files) => seen.add(files.firstWhere((file) => !file.builtIn)),
+    );
+    try {
+      revision = 'x' * 30;
+      await service.updateCustom(original);
+      final updated = await db.geoDataDao.searchRow(original.id);
+      while (!seen.any((file) => file.row == updated && file.bytes == 30)) {
+        await pumpEventQueue();
+      }
+      expect(
+        seen.where((file) => file.row == updated).map((file) => file.bytes),
+        everyElement(30),
+      );
+    } finally {
+      await subscription.cancel();
+    }
+  });
 
   test('a watch opened after an update first reports the new size', () async {
     await service.ensureInstalled();
