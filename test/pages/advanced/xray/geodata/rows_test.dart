@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:drift/native.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/model/geo_dat.dart';
+import 'package:onexray/core/model/geo_data_type.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/service/settings/language/locale.dart';
 import 'package:onexray/pages/advanced/xray/geodata/view.dart';
@@ -17,6 +21,7 @@ import 'package:onexray/service/advanced/xray/geodata/model.dart';
 import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   setUp(() {
@@ -104,6 +109,106 @@ void main() {
       expect(service.updateProgress.listening, isFalse);
     },
   );
+
+  test('a failed installation check shows the failure', () async {
+    final service = _PendingGeoDataService([_file(42, 'first', 100)])
+      ..installError = const FileSystemException('unavailable');
+    final controller = GeoDataController(service: service);
+    addTearDown(controller.close);
+    await controller.initialize();
+    expect(controller.state.loading, isFalse);
+    expect(controller.state.failed, isTrue);
+    expect(controller.state.failure, isA<FileSystemException>());
+  });
+
+  test('a page reopened during publication shows its saving source', () async {
+    final fixtures = await Directory('../references/onexray-tests').absolute
+        .create(recursive: true);
+    final workspace = await fixtures.createTemp('geodata-page-');
+    addTearDown(() => workspace.delete(recursive: true));
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final service = GeoDataService.forTesting(
+      database: db,
+      directory: p.join(workspace.path, 'dat'),
+      download: (url, file, onProgress) async {
+        onProgress?.call(0, 3);
+        await file.writeAsString('new');
+        onProgress?.call(3, 3);
+      },
+      count: (path, name, type) => File(p.join(path, '$name.json'))
+          .writeAsString(
+            jsonEncode({
+              'categoryCount': 1,
+              'ruleCount': 2,
+              'codes': [
+                {'code': 'CN', 'ruleCount': 2},
+              ],
+            }),
+          ),
+      copyBundled: (path) async {
+        for (final name in ['geoip', 'geosite']) {
+          await File(p.join(path, '$name.dat')).writeAsString('bundled');
+        }
+        await File(p.join(path, 'timestamp.txt')).writeAsString('123');
+      },
+    );
+    Future<GeoDataPageState> until(
+      GeoDataController controller,
+      bool Function(GeoDataPageState) test,
+    ) async => test(controller.state)
+        ? controller.state
+        : controller.stream
+              .firstWhere(test)
+              .timeout(const Duration(seconds: 5));
+
+    await service.ensureInstalled();
+    await service.add(
+      GeoDataInput(
+        fileName: 'custom.dat',
+        type: GeoDataType.domain,
+        url: 'https://example.com/custom.dat',
+      ),
+    );
+    final row = (await db.geoDataDao.allRows).single;
+    final first = GeoDataController(service: service);
+    unawaited(first.initialize());
+    await until(first, (state) => state.custom.isNotEmpty);
+    await first.close();
+
+    final releaseFiles = Completer<void>();
+    final held = service.withFiles(() => releaseFiles.future);
+    final update = service.updateCustom(row);
+    final reopened = GeoDataController(service: service);
+    addTearDown(reopened.close);
+    try {
+      final publishing = Completer<void>();
+      void check() {
+        if (service.updateProgress.value[row.id] is GeoDataUpdatePublishing &&
+            !publishing.isCompleted) {
+          publishing.complete();
+        }
+      }
+
+      service.updateProgress.addListener(check);
+      check();
+      await publishing.future.timeout(const Duration(seconds: 5));
+      service.updateProgress.removeListener(check);
+      final initialized = reopened.initialize();
+      final state = await until(reopened, (state) => !state.loading);
+      expect(state.failed, isFalse);
+      expect(state.custom.map((file) => file.row.id), [row.id]);
+      expect(state.progress[row.id], isA<GeoDataUpdatePublishing>());
+      expect(state.fileBusy(row.id), isTrue);
+      releaseFiles.complete();
+      await held;
+      await update;
+      await initialized;
+      await until(reopened, (state) => state.progress.isEmpty);
+    } finally {
+      if (!releaseFiles.isCompleted) releaseFiles.complete();
+    }
+  });
 
   testWidgets(
     'busy Geodata row keeps other files and detail navigation enabled',
@@ -511,8 +616,12 @@ class _PendingGeoDataService implements GeoDataService {
   @override
   final _ProgressNotifier updateProgress = _ProgressNotifier();
 
+  Object? installError;
+
   @override
-  Future<void> ensureInstalled({bool resetOrphanedFiles = false}) async {}
+  Future<void> ensureInstalled({bool resetOrphanedFiles = false}) async {
+    if (installError case final error?) throw error;
+  }
 
   @override
   Stream<List<PublishedGeoData>> watchPublished() => Stream.value(files);

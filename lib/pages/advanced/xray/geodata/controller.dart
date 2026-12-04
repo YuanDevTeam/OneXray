@@ -126,24 +126,26 @@ class GeoDataController extends PageCubit<GeoDataPageState> {
         progress: service.updateProgress.value,
       ),
     );
+    await _subscription?.cancel();
+    await _pendingSubscription?.cancel();
+    if (!isPageActive) return;
+    final installed = service.ensureInstalled();
+    _subscription = service.watchPublished().listen(
+      (files) =>
+          emit(state.copyWith(files: files, loading: false, failed: false)),
+      onError: (Object error) =>
+          emit(state.copyWith(loading: false, failed: true, failure: error)),
+    );
+    _pendingSubscription = service.watchPending().listen(
+      (rows) => emit(state.copyWith(pending: rows)),
+      onError: (Object error) =>
+          emit(state.copyWith(loading: false, failed: true, failure: error)),
+    );
     try {
-      await service.ensureInstalled();
-      if (!isPageActive) return;
+      await installed;
+    } catch (error) {
       await _subscription?.cancel();
       await _pendingSubscription?.cancel();
-      if (!isPageActive) return;
-      _subscription = service.watchPublished().listen(
-        (files) =>
-            emit(state.copyWith(files: files, loading: false, failed: false)),
-        onError: (Object error) =>
-            emit(state.copyWith(loading: false, failed: true, failure: error)),
-      );
-      _pendingSubscription = service.watchPending().listen(
-        (rows) => emit(state.copyWith(pending: rows)),
-        onError: (Object error) =>
-            emit(state.copyWith(loading: false, failed: true, failure: error)),
-      );
-    } catch (error) {
       emit(state.copyWith(loading: false, failed: true, failure: error));
     }
   }

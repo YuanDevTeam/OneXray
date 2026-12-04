@@ -86,6 +86,7 @@ class GeoDataService {
   Object? _fileScope;
   final _activeImportStages = <String>{};
   bool _installationPrepared = false;
+  List<GeoDataFile>? _publishedSummary;
   AppDatabase get _db => _database ?? AppDatabase();
   String get _root => _directory ?? VpnConstants.datDir;
 
@@ -331,12 +332,22 @@ class GeoDataService {
     }
   });
 
+  /// Unchanged rows first reuse the last summary, so a page opened during a
+  /// publication renders before the file queue frees and reads them again.
   Stream<List<GeoDataFile>> watchPublished() =>
-      _db.geoDataDao.publishedRowsStream.asyncMap(
-        (rows) => withFiles(
-          () async => [for (final row in rows) await _readSummary(row)],
-        ),
-      );
+      _db.geoDataDao.publishedRowsStream.asyncExpand((rows) async* {
+        final previous = _publishedSummary;
+        if (previous != null &&
+            listEquals([for (final file in previous) file.row], rows)) {
+          yield previous;
+        }
+        yield await withFiles(
+          () async => _publishedSummary = [
+            for (final row in await _db.geoDataDao.publishedRows)
+              await _readSummary(row),
+          ],
+        );
+      });
 
   Stream<PublishedGeoData?> watchFile(int id) => _db.geoDataDao
       .watchPublishedRow(id)
