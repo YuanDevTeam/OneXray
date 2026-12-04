@@ -872,6 +872,28 @@ void main() {
     );
   });
 
+  test(
+    'a published watch cancels without waiting for the file queue',
+    () async {
+      await service.ensureInstalled();
+      await service.watchPublished().first;
+      final release = Completer<void>();
+      final held = service.withFiles(() => release.future);
+      final early = Completer<void>();
+      final subscription = service.watchPublished().listen((_) {
+        if (!early.isCompleted) early.complete();
+      });
+      try {
+        await early.future.timeout(const Duration(seconds: 5));
+        await pumpEventQueue();
+        await subscription.cancel().timeout(const Duration(seconds: 5));
+      } finally {
+        release.complete();
+        await held;
+      }
+    },
+  );
+
   GeoDataService createService(AppDatabase database) =>
       GeoDataService.forTesting(
         database: database,
