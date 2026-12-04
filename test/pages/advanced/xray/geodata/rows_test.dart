@@ -111,11 +111,15 @@ void main() {
   );
 
   test('a failed installation check shows the failure', () async {
+    final published = StreamController<List<PublishedGeoData>>(sync: true);
+    addTearDown(published.close);
     final service = _PendingGeoDataService([_file(42, 'first', 100)])
-      ..installError = const FileSystemException('unavailable');
+      ..installError = const FileSystemException('unavailable')
+      ..published = published;
     final controller = GeoDataController(service: service);
     addTearDown(controller.close);
     await controller.initialize();
+    published.add(service.files);
     expect(controller.state.loading, isFalse);
     expect(controller.state.failed, isTrue);
     expect(controller.state.failure, isA<FileSystemException>());
@@ -643,8 +647,11 @@ class _PendingGeoDataService implements GeoDataService {
     if (installError case final error?) throw error;
   }
 
+  StreamController<List<PublishedGeoData>>? published;
+
   @override
-  Stream<List<PublishedGeoData>> watchPublished() => Stream.value(files);
+  Stream<List<PublishedGeoData>> watchPublished() =>
+      published?.stream ?? Stream.value(files);
 
   @override
   Stream<List<GeoDataData>> watchPending() => Stream.value(const []);
