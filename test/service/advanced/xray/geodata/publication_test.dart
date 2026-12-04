@@ -879,20 +879,50 @@ void main() {
       await service.watchPublished().first;
       final release = Completer<void>();
       final held = service.withFiles(() => release.future);
+      final publishing = Completer<void>();
+      void check() {
+        if (service.updateProgress.value[GeoDataUpdateProgress.defaultsId]
+                is GeoDataUpdatePublishing &&
+            !publishing.isCompleted) {
+          publishing.complete();
+        }
+      }
+
+      service.updateProgress.addListener(check);
+      final update = service.updateDefaults();
       final early = Completer<void>();
-      final subscription = service.watchPublished().listen((_) {
-        if (!early.isCompleted) early.complete();
-      });
       try {
+        await publishing.future.timeout(const Duration(seconds: 5));
+        final subscription = service.watchPublished().listen((_) {
+          if (!early.isCompleted) early.complete();
+        });
         await early.future.timeout(const Duration(seconds: 5));
         await pumpEventQueue();
         await subscription.cancel().timeout(const Duration(seconds: 5));
       } finally {
+        service.updateProgress.removeListener(check);
         release.complete();
         await held;
+        await update;
       }
     },
   );
+
+  test('a watch opened after an update first reports the new size', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final original = (await service.watchPublished().first).firstWhere(
+      (file) => !file.builtIn,
+    );
+    expect(original.bytes, 3);
+    revision = 'x' * 30;
+    await service.updateCustom(original.row);
+    final reopened = (await service.watchPublished().first).firstWhere(
+      (file) => !file.builtIn,
+    );
+    expect(reopened.row, await db.geoDataDao.searchRow(original.row.id));
+    expect(reopened.bytes, 30);
+  });
 
   GeoDataService createService(AppDatabase database) =>
       GeoDataService.forTesting(

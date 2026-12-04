@@ -87,6 +87,7 @@ class GeoDataService {
   final _activeImportStages = <String>{};
   bool _installationPrepared = false;
   List<GeoDataFile>? _publishedSummary;
+  var _updatePublications = 0;
   AppDatabase get _db => _database ?? AppDatabase();
   String get _root => _directory ?? VpnConstants.datDir;
 
@@ -180,6 +181,15 @@ class GeoDataService {
     }
     if (mapEquals(next, current)) return;
     _progress.value = Map.unmodifiable(next);
+  }
+
+  Future<void> _publishUpdate(Future<void> Function() action) async {
+    _updatePublications++;
+    try {
+      await withFiles(action);
+    } finally {
+      _updatePublications--;
+    }
   }
 
   Future<void> _downloadWithProgress(
@@ -332,8 +342,9 @@ class GeoDataService {
     }
   });
 
-  /// Rows of known sources first reuse their last file summary, so a page
-  /// opened during a publication renders before the file queue frees.
+  /// While an update publication waits for or holds the file queue, rows of
+  /// known sources first reuse their last file summary, so a page opened then
+  /// renders before the queue frees. Otherwise the files are read directly.
   Stream<List<GeoDataFile>> watchPublished() =>
       _db.geoDataDao.publishedRowsStream.asyncExpand((rows) async* {
         if (_previousSummary(rows) case final previous?) yield previous;
@@ -347,7 +358,7 @@ class GeoDataService {
 
   List<GeoDataFile>? _previousSummary(List<GeoDataData> rows) {
     final summary = _publishedSummary;
-    if (summary == null) return null;
+    if (summary == null || _updatePublications == 0) return null;
     final previous = {for (final file in summary) file.row.id: file};
     if (rows.any((row) => !previous.containsKey(row.id))) return null;
     return [
@@ -618,7 +629,7 @@ class GeoDataService {
         );
       }
       _report(id, owner, const GeoDataUpdatePublishing());
-      await withFiles(() async {
+      await _publishUpdate(() async {
         change = await _applyFiles(await _stageFiles(stage));
         await _commitPublication(
           change!,
@@ -656,7 +667,7 @@ class GeoDataService {
             _type(original.type),
           );
           _report(original.id, owner, const GeoDataUpdatePublishing());
-          await withFiles(() async {
+          await _publishUpdate(() async {
             change = await _applyFiles(await _stageFiles(stage));
             await _commitPublication(change!, () async {
               final current = await _db.geoDataDao.searchRow(original.id);
