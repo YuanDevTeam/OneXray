@@ -29,7 +29,7 @@ void main() {
       final geodata = GeoDataService.forTesting(
         database: db,
         directory: '${root.path}/dat',
-        download: (_, _) async => fail('Restore must stay offline'),
+        download: (_, _, _) async => fail('Restore must stay offline'),
         count: (_, _, _) async => fail('Restore must not index resources'),
         copyBundled: (_) async => fail('No resource replacement'),
       );
@@ -137,7 +137,7 @@ void main() {
     final geodata = GeoDataService.forTesting(
       database: db,
       directory: '${root.path}/dat',
-      download: (_, _) async => fail('No network during restore'),
+      download: (_, _, _) async => fail('No network during restore'),
       count: (_, _, _) async => fail('No resource indexing during restore'),
       copyBundled: (_) async =>
           fail('Startup prepares bundled data separately'),
@@ -477,7 +477,7 @@ void main() {
       geodata = GeoDataService.forTesting(
         database: db,
         directory: '${root.path}/dat',
-        download: (_, _) async => fail('Restore must stay offline'),
+        download: (_, _, _) async => fail('Restore must stay offline'),
         count: (_, _, _) async => fail('No indexing during restore'),
         copyBundled: (_) async => fail('No default resource replacement'),
       );

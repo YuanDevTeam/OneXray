@@ -371,7 +371,8 @@ void main() {
         final service = GeoDataService.forTesting(
           database: database,
           directory: datRoot.path,
-          download: (_, _) async => fail('Upgrade must not download Geodata'),
+          download: (_, _, _) async =>
+              fail('Upgrade must not download Geodata'),
           count: (_, _, _) async => fail('Upgrade must not rebuild indexes'),
           copyBundled: (_) async => fail('Upgrade must reuse valid files'),
         );

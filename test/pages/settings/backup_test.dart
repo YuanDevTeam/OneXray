@@ -57,7 +57,7 @@ void main() {
     final geodata = GeoDataService.forTesting(
       database: db,
       directory: '../references/onexray-tests/unused-backup-ui',
-      download: (_, _) async => fail('No download'),
+      download: (_, _, _) async => fail('No download'),
       count: (_, _, _) async => fail('No indexing'),
       copyBundled: (_) async => fail('No bundled copy'),
     );

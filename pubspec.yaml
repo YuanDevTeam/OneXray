@@ -91,6 +91,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  fake_async: ^1.3.3
   share_plus_platform_interface: ^7.2.0
   # FlutterGen 5.15.0 requires build 4; build_runner 2.17 uses build 5.
   build_runner: ^2.16.2

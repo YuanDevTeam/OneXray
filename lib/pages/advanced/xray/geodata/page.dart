@@ -11,7 +11,6 @@ import 'package:onexray/pages/theme/font.dart';
 import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/pages/shared/widgets/responsive_content.dart';
 import 'package:onexray/pages/shared/widgets/button_progress.dart';
-import 'package:onexray/pages/shared/widgets/app_activity.dart';
 import 'package:onexray/pages/shared/widgets/setting_row.dart';
 
 class GeoDataPage extends StatefulWidget {
@@ -86,22 +85,15 @@ class _GeoDataPageState extends State<GeoDataPage> {
                               onPressed: state.fileBusy(-1)
                                   ? null
                                   : () => controller.update(context, null),
-                              icon: AppActivityBuilder(
-                                builder: (context, activity) =>
-                                    activity.downloading
-                                    ? const ButtonProgressIndicator()
-                                    : const Icon(
-                                        LucideIcons.refreshCw,
-                                        size: 16,
-                                      ),
-                              ),
+                              icon: state.processing(-1)
+                                  ? const ButtonProgressIndicator()
+                                  : const Icon(LucideIcons.refreshCw, size: 16),
                               label: Text(l.prototypeUpdate),
                             ),
                             children: [
                               GeoDataRows(
                                 files: state.defaults,
                                 custom: false,
-                                busy: state.updatingAll,
                                 onOpen: (file) =>
                                     widget.openFile(context, file.row.id),
                                 onUpdate: (file) =>
@@ -109,6 +101,14 @@ class _GeoDataPageState extends State<GeoDataPage> {
                                 onDelete: (file) =>
                                     controller.delete(context, file.row),
                               ),
+                              if (state.progress[-1] case final progress?)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: GeoDataUpdateProgressView(
+                                    progress: progress,
+                                    showFileName: true,
+                                  ),
+                                ),
                               if (state.errors[-1] != null)
                                 _error(context, state.errors[-1]!),
                               for (final file in state.defaults)
@@ -140,9 +140,10 @@ class _GeoDataPageState extends State<GeoDataPage> {
                                 GeoDataRows(
                                   files: state.custom,
                                   custom: true,
-                                  busy: state.updatingAll,
-                                  updating: state.updating,
+                                  busy: state.fileBusy,
+                                  processing: state.processing,
                                   deleting: state.deleting,
+                                  progress: state.progress,
                                   onOpen: (file) =>
                                       widget.openFile(context, file.row.id),
                                   onUpdate: (file) =>
@@ -167,6 +168,8 @@ class _GeoDataPageState extends State<GeoDataPage> {
                                   row: row,
                                   busy: state.fileBusy(row.id),
                                   deleting: state.deleting.contains(row.id),
+                                  progress: state.progress[row.id],
+                                  processing: state.processing(row.id),
                                   onDownload: () =>
                                       controller.update(context, row),
                                   onDelete: () =>
@@ -219,11 +222,9 @@ class _GeoDataPageState extends State<GeoDataPage> {
           onPressed: !state.canUpdateAll
               ? null
               : () => controller.updateAll(context),
-          icon: AppActivityBuilder(
-            builder: (context, activity) => activity.downloading
-                ? const ButtonProgressIndicator(size: 15)
-                : const Icon(LucideIcons.refreshCw, size: 15),
-          ),
+          icon: state.updatingAll
+              ? const ButtonProgressIndicator(size: 15)
+              : const Icon(LucideIcons.refreshCw, size: 15),
           label: Text(l.prototypeUpdateAll),
         ),
       ],

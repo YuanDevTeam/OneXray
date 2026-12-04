@@ -8,9 +8,85 @@ import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/pages/theme/color.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
+import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 import 'package:onexray/pages/shared/widgets/button_progress.dart';
-import 'package:onexray/pages/shared/widgets/app_activity.dart';
 import 'package:onexray/pages/shared/widgets/setting_row.dart';
+
+/// Waiting sources show only text; active phases add a progress bar.
+class GeoDataUpdateProgressView extends StatelessWidget {
+  const GeoDataUpdateProgressView({
+    super.key,
+    required this.progress,
+    this.showFileName = false,
+  });
+  final GeoDataUpdateProgress progress;
+  final bool showFileName;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final style = AppTypography.supporting.copyWith(
+      color: ColorManager.palette(context).mutedForeground,
+    );
+    final (fileName, status, fraction) = switch (progress) {
+      GeoDataUpdateWaiting() => (null, l.geodataUpdateWaiting, null),
+      GeoDataUpdateDownloading value => (
+        value.fileName,
+        _transfer(value),
+        _fraction(value),
+      ),
+      GeoDataUpdateVerifying value => (
+        value.fileName,
+        l.geodataUpdateVerifying,
+        null,
+      ),
+      GeoDataUpdatePublishing() => (null, l.geodataUpdateSaving, null),
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        if (progress.active)
+          LinearProgressIndicator(
+            value: fraction,
+            semanticsLabel: fileName ?? status,
+          ),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            if (showFileName && fileName != null)
+              Text(fileName, textDirection: TextDirection.ltr, style: style),
+            Text(
+              status,
+              textDirection: progress is GeoDataUpdateDownloading
+                  ? TextDirection.ltr
+                  : null,
+              style: style,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static double? _fraction(GeoDataUpdateDownloading value) {
+    final total = value.totalBytes;
+    if (total == null) return null;
+    return value.receivedBytes >= total ? 1.0 : value.receivedBytes / total;
+  }
+
+  static String _transfer(GeoDataUpdateDownloading value) {
+    final received = formatTraffic(value.receivedBytes);
+    final amount = value.totalBytes == null
+        ? received
+        : '$received / ${formatTraffic(value.totalBytes!)}';
+    final speed = value.bytesPerSecond;
+    return speed == null
+        ? amount
+        : '$amount · ${formatTraffic(speed.round())}/s';
+  }
+}
 
 /// Pending declarations have no published size, timestamp or category page.
 class PendingGeoDataRow extends StatelessWidget {
@@ -21,10 +97,14 @@ class PendingGeoDataRow extends StatelessWidget {
     required this.deleting,
     required this.onDownload,
     required this.onDelete,
+    this.progress,
+    this.processing = false,
   });
   final GeoDataData row;
   final bool busy;
   final bool deleting;
+  final GeoDataUpdateProgress? progress;
+  final bool processing;
   final VoidCallback onDownload;
   final VoidCallback onDelete;
 
@@ -55,6 +135,8 @@ class PendingGeoDataRow extends StatelessWidget {
                   color: palette.mutedForeground,
                 ),
               ),
+              if (progress case final progress?)
+                GeoDataUpdateProgressView(progress: progress),
             ],
           ),
         ),
@@ -66,11 +148,9 @@ class PendingGeoDataRow extends StatelessWidget {
             children: [
               OutlinedButton.icon(
                 onPressed: busy ? null : onDownload,
-                icon: AppActivityBuilder(
-                  builder: (context, activity) => activity.downloading
-                      ? const ButtonProgressIndicator()
-                      : const Icon(LucideIcons.download, size: 16),
-                ),
+                icon: processing
+                    ? const ButtonProgressIndicator()
+                    : const Icon(LucideIcons.download, size: 16),
                 label: Text(l.prototypeDownload),
               ),
               TextButton.icon(
@@ -93,9 +173,10 @@ class PendingGeoDataRow extends StatelessWidget {
 class GeoDataRows extends StatelessWidget {
   final List<GeoDataFile> files;
   final bool custom;
-  final bool busy;
-  final Set<int> updating;
+  final bool Function(int id) busy;
+  final bool Function(int id) processing;
   final Set<int> deleting;
+  final Map<int, GeoDataUpdateProgress> progress;
   final void Function(GeoDataFile) onOpen;
   final void Function(GeoDataFile) onUpdate;
   final void Function(GeoDataFile) onDelete;
@@ -103,16 +184,16 @@ class GeoDataRows extends StatelessWidget {
     super.key,
     required this.files,
     required this.custom,
-    required this.busy,
-    this.updating = const {},
+    this.busy = _idle,
+    this.processing = _idle,
     this.deleting = const {},
+    this.progress = const {},
     required this.onOpen,
     required this.onUpdate,
     required this.onDelete,
   });
 
-  bool _busy(GeoDataFile file) =>
-      busy || updating.contains(file.row.id) || deleting.contains(file.row.id);
+  static bool _idle(int id) => false;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -122,7 +203,6 @@ class GeoDataRows extends StatelessWidget {
 
   Widget _resourceRow(BuildContext context, GeoDataFile file) {
     final l = AppLocalizations.of(context)!;
-    final palette = ColorManager.palette(context);
     return Semantics(
       container: true,
       label: file.builtIn
@@ -136,41 +216,13 @@ class GeoDataRows extends StatelessWidget {
             titleTextDirection: TextDirection.ltr,
             onTap: () => onOpen(file),
             showChevron: true,
-            subtitleWidget: Wrap(
-              spacing: 12,
-              runSpacing: 4,
+            subtitleWidget: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
               children: [
-                Semantics(
-                  label: l.prototypeSource,
-                  child: Text(
-                    file.sourceHost,
-                    textDirection: TextDirection.ltr,
-                    style: AppTypography.supporting.copyWith(
-                      color: palette.mutedForeground,
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: l.prototypeSize,
-                  child: Text(
-                    file.bytes == null ? '—' : formatTraffic(file.bytes!),
-                    textDirection: TextDirection.ltr,
-                    style: AppTypography.supporting.copyWith(
-                      color: palette.mutedForeground,
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: l.prototypeLastSuccessfulUpdate,
-                  child: Text(
-                    DateFormat.yMd(Localizations.localeOf(context).toString())
-                        .add_Hm()
-                        .format(file.row.timestamp.toLocal()),
-                    style: AppTypography.supporting.copyWith(
-                      color: palette.mutedForeground,
-                    ),
-                  ),
-                ),
+                _metadata(context, file),
+                if (progress[file.row.id] case final progress?)
+                  GeoDataUpdateProgressView(progress: progress),
               ],
             ),
           ),
@@ -184,6 +236,44 @@ class GeoDataRows extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _metadata(BuildContext context, GeoDataFile file) {
+    final l = AppLocalizations.of(context)!;
+    final style = AppTypography.supporting.copyWith(
+      color: ColorManager.palette(context).mutedForeground,
+    );
+    return Wrap(
+      spacing: 12,
+      runSpacing: 4,
+      children: [
+        Semantics(
+          label: l.prototypeSource,
+          child: Text(
+            file.sourceHost,
+            textDirection: TextDirection.ltr,
+            style: style,
+          ),
+        ),
+        Semantics(
+          label: l.prototypeSize,
+          child: Text(
+            file.bytes == null ? '—' : formatTraffic(file.bytes!),
+            textDirection: TextDirection.ltr,
+            style: style,
+          ),
+        ),
+        Semantics(
+          label: l.prototypeLastSuccessfulUpdate,
+          child: Text(
+            DateFormat.yMd(Localizations.localeOf(context).toString())
+                .add_Hm()
+                .format(file.row.timestamp.toLocal()),
+            style: style,
+          ),
+        ),
+      ],
     );
   }
 
@@ -207,17 +297,13 @@ class GeoDataRows extends StatelessWidget {
             textStyle: AppTypography.geodataDesktopAction,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          onPressed: _busy(file) ? null : () => onUpdate(file),
-          child: AppActivityBuilder(
-            builder: (context, activity) => ButtonProgress(
-              busy:
-                  activity.downloading &&
-                  (busy || updating.contains(file.row.id)),
-              child: Text(
-                l.prototypeUpdate,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+          onPressed: busy(file.row.id) ? null : () => onUpdate(file),
+          child: ButtonProgress(
+            busy: processing(file.row.id),
+            child: Text(
+              l.prototypeUpdate,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ),
@@ -231,7 +317,7 @@ class GeoDataRows extends StatelessWidget {
             padding: EdgeInsets.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
-          onPressed: _busy(file) ? null : () => onDelete(file),
+          onPressed: busy(file.row.id) ? null : () => onDelete(file),
           icon: deleting.contains(file.row.id)
               ? const ButtonProgressIndicator()
               : const Icon(LucideIcons.trash2, size: 16),

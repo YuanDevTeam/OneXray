@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/db/database/database.dart';
+import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/model/geo_data_type.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
+import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
@@ -30,6 +32,7 @@ void main() {
   String? failDownload;
   String? failIndex;
   var downloads = 0;
+  var unknownLength = false;
   Future<void> Function()? beforeDownload;
 
   Future<void> count(String path, String name, GeoDataType type) async {
@@ -86,18 +89,30 @@ void main() {
     failDownload = null;
     failIndex = null;
     downloads = 0;
+    unknownLength = false;
     beforeDownload = null;
     service = GeoDataService.forTesting(
       database: db,
       directory: datRoot.path,
-      download: (url, file) async {
+      download: (url, file, onProgress) async {
         expect(AppEventBus.instance.state.downloading, isTrue);
         downloads++;
         await beforeDownload?.call();
         if (p.basenameWithoutExtension(file.path) == failDownload) {
           throw const SocketException('Fixture download failed');
         }
-        await file.writeAsString(revision);
+        final bytes = utf8.encode(revision);
+        final total = unknownLength ? null : bytes.length;
+        onProgress?.call(0, total);
+        final sink = file.openWrite();
+        try {
+          for (var offset = 0; offset < bytes.length; offset++) {
+            sink.add([bytes[offset]]);
+            onProgress?.call(offset + 1, total);
+          }
+        } finally {
+          await sink.close();
+        }
       },
       count: count,
       copyBundled: (path) async {
@@ -438,7 +453,7 @@ void main() {
         final cold = GeoDataService.forTesting(
           database: db,
           directory: datRoot.path,
-          download: (_, _) async => fail('Recovery must not download'),
+          download: (_, _, _) async => fail('Recovery must not download'),
           count: count,
           copyBundled: (_) async => fail('Defaults must be retained'),
         );
@@ -473,6 +488,298 @@ void main() {
     );
     expect(AppEventBus.instance.state.downloading, isFalse);
     await expectFlatRoot();
+  });
+
+  List<Map<int, GeoDataUpdateProgress>> recordProgress() {
+    final snapshots = <Map<int, GeoDataUpdateProgress>>[];
+    void record() => snapshots.add(service.updateProgress.value);
+    service.updateProgress.addListener(record);
+    addTearDown(() => service.updateProgress.removeListener(record));
+    return snapshots;
+  }
+
+  ({List<String> phases, Map<String, List<(int, int?)>> samples}) progressOf(
+    List<Map<int, GeoDataUpdateProgress>> snapshots,
+    int id,
+  ) {
+    final phases = <String>[];
+    final samples = <String, List<(int, int?)>>{};
+    for (final snapshot in snapshots) {
+      final phase = switch (snapshot[id]) {
+        null => 'removed',
+        GeoDataUpdateWaiting() => 'waiting',
+        GeoDataUpdateDownloading(:final fileName) => 'downloading $fileName',
+        GeoDataUpdateVerifying(:final fileName) => 'verifying $fileName',
+        GeoDataUpdatePublishing() => 'publishing',
+      };
+      if (snapshot[id] case GeoDataUpdateDownloading(
+        :final fileName,
+        :final receivedBytes,
+        :final totalBytes,
+        :final bytesPerSecond,
+      )) {
+        expect(bytesPerSecond ?? 0, greaterThanOrEqualTo(0));
+        final values = phases.lastOrNull == phase
+            ? samples[fileName]!
+            : samples[fileName] = [];
+        if (values.lastOrNull != (receivedBytes, totalBytes)) {
+          values.add((receivedBytes, totalBytes));
+        }
+      }
+      if (phases.lastOrNull != phase) phases.add(phase);
+    }
+    for (final values in samples.values) {
+      expect(values.first.$1, 0);
+      for (var i = 1; i < values.length; i++) {
+        expect(values[i].$1, greaterThanOrEqualTo(values[i - 1].$1));
+      }
+    }
+    return (phases: phases, samples: samples);
+  }
+
+  test('custom updates report bytes, verification and saving', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    revision = 'second revision';
+    final snapshots = recordProgress();
+    await service.updateCustom(row);
+    final progress = progressOf(snapshots, row.id);
+    expect(progress.phases, [
+      'downloading custom.dat',
+      'verifying custom.dat',
+      'publishing',
+      'removed',
+    ]);
+    expect(progress.samples['custom.dat']!.last, (15, 15));
+    expect(service.updateProgress.value, isEmpty);
+    expect(
+      await File(p.join(datRoot.path, 'custom.dat')).readAsString(),
+      'second revision',
+    );
+  });
+
+  test('an unknown download length reports received bytes only', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    unknownLength = true;
+    final snapshots = recordProgress();
+    await service.updateCustom(row);
+    final samples = progressOf(snapshots, row.id).samples['custom.dat']!;
+    expect(samples.map((sample) => sample.$2), everyElement(isNull));
+    expect(samples.last, (3, null));
+  });
+
+  test('update-all queues every source and processes one at a time', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    final snapshots = recordProgress();
+    expect(await service.updateAll(), isEmpty);
+    expect(snapshots.first, {
+      GeoDataUpdateProgress.defaultsId: isA<GeoDataUpdateWaiting>(),
+      row.id: isA<GeoDataUpdateWaiting>(),
+    });
+    expect(
+      snapshots.where(
+        (snapshot) => snapshot.values.where((value) => value.active).length > 1,
+      ),
+      isEmpty,
+    );
+    final defaults = progressOf(snapshots, GeoDataUpdateProgress.defaultsId);
+    expect(defaults.phases, [
+      'waiting',
+      'downloading geoip.dat',
+      'verifying geoip.dat',
+      'downloading geosite.dat',
+      'verifying geosite.dat',
+      'publishing',
+      'removed',
+    ]);
+    expect(defaults.samples['geoip.dat']!.last, (3, 3));
+    expect(defaults.samples['geosite.dat']!.last, (3, 3));
+    final custom = progressOf(snapshots, row.id);
+    expect(custom.phases, [
+      'waiting',
+      'downloading custom.dat',
+      'verifying custom.dat',
+      'publishing',
+      'removed',
+    ]);
+    final customStart = snapshots.indexWhere(
+      (snapshot) => snapshot[row.id] is GeoDataUpdateDownloading,
+    );
+    expect(
+      snapshots
+          .take(customStart)
+          .where((snapshot) => snapshot[row.id] is! GeoDataUpdateWaiting),
+      isEmpty,
+    );
+    expect(snapshots[customStart], isNot(contains(-1)));
+    expect(service.updateProgress.value, isEmpty);
+  });
+
+  test('failed updates remove their progress', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    final snapshots = recordProgress();
+    failDownload = 'custom';
+    await expectLater(
+      service.updateCustom(row),
+      throwsA(isA<SocketException>()),
+    );
+    expect(progressOf(snapshots, row.id).phases, [
+      'downloading custom.dat',
+      'removed',
+    ]);
+    expect(service.updateProgress.value, isEmpty);
+
+    snapshots.clear();
+    failDownload = null;
+    failIndex = 'geoip';
+    final errors = await service.updateAll();
+    expect(errors.keys, [GeoDataUpdateProgress.defaultsId]);
+    expect(progressOf(snapshots, GeoDataUpdateProgress.defaultsId).phases, [
+      'waiting',
+      'downloading geoip.dat',
+      'verifying geoip.dat',
+      'removed',
+    ]);
+    expect(progressOf(snapshots, row.id).phases.last, 'removed');
+    expect(service.updateProgress.value, isEmpty);
+  });
+
+  test('overlapping updates keep the progress of the source owner', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    final started = Completer<void>();
+    final release = Completer<void>();
+    beforeDownload = () async {
+      if (started.isCompleted) return;
+      started.complete();
+      await release.future;
+    };
+    final snapshots = recordProgress();
+    final single = service.updateCustom(row);
+    await started.future;
+    failIndex = 'custom';
+    expect((await service.updateAll()).keys, [row.id]);
+    expect(
+      snapshots.where((snapshot) => snapshot[row.id] is GeoDataUpdateWaiting),
+      isEmpty,
+    );
+    expect(service.updateProgress.value.keys, [row.id]);
+    expect(
+      service.updateProgress.value[row.id],
+      isA<GeoDataUpdateDownloading>(),
+    );
+    failIndex = null;
+    revision = 'held';
+    release.complete();
+    await single;
+    expect(service.updateProgress.value, isEmpty);
+    expect(
+      await File(p.join(datRoot.path, 'custom.dat')).readAsString(),
+      'held',
+    );
+  });
+
+  test(
+    'a later overlapping update stays visible after the first finishes',
+    () async {
+      await service.ensureInstalled();
+      await service.add(input());
+      final row = (await db.geoDataDao.allRows).single;
+      final started = [Completer<void>(), Completer<void>()];
+      final release = [Completer<void>(), Completer<void>()];
+      final previous = downloads;
+      beforeDownload = () async {
+        final call = downloads - previous - 1;
+        started[call].complete();
+        await release[call].future;
+      };
+      final first = service.updateCustom(row);
+      await started[0].future;
+      final second = service.updateCustom(row);
+      await started[1].future;
+      release[0].complete();
+      await first;
+      expect(service.updateProgress.value.keys, [row.id]);
+      expect(
+        service.updateProgress.value[row.id],
+        isA<GeoDataUpdateDownloading>().having(
+          (progress) => progress.receivedBytes,
+          'receivedBytes',
+          0,
+        ),
+      );
+      expect(service.updateProgress.value[row.id]!.active, isTrue);
+      failIndex = 'custom';
+      release[1].complete();
+      await expectLater(second, throwsFormatException);
+      expect(service.updateProgress.value, isEmpty);
+    },
+  );
+
+  test('a source queued by update-all shows another active update', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    final started = Completer<void>();
+    final release = Completer<void>();
+    beforeDownload = () async {
+      if (started.isCompleted) return;
+      started.complete();
+      await release.future;
+    };
+    final snapshots = recordProgress();
+    final all = service.updateAll();
+    await started.future;
+    expect(service.updateProgress.value[row.id], isA<GeoDataUpdateWaiting>());
+    await service.updateCustom(row);
+    expect(service.updateProgress.value[row.id], isA<GeoDataUpdateWaiting>());
+    failIndex = 'custom';
+    release.complete();
+    expect((await all).keys, [row.id]);
+    expect(progressOf(snapshots, row.id).phases, [
+      'waiting',
+      'downloading custom.dat',
+      'verifying custom.dat',
+      'publishing',
+      'waiting',
+      'downloading custom.dat',
+      'verifying custom.dat',
+      'removed',
+    ]);
+    expect(service.updateProgress.value, isEmpty);
+  });
+
+  test('cancelled update-all clears its waiting sources', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final row = (await db.geoDataDao.allRows).single;
+    final started = Completer<void>();
+    final release = Completer<void>();
+    beforeDownload = () async {
+      if (started.isCompleted) return;
+      started.complete();
+      await release.future;
+    };
+    final all = service.updateAll();
+    await started.future;
+    expect(service.updateProgress.value[row.id], isA<GeoDataUpdateWaiting>());
+    final paused = service.pauseForDataClear();
+    release.complete();
+    await expectLater(
+      all,
+      throwsA(predicate<Object>((error) => failureCancelled(error))),
+    );
+    await paused;
+    service.resumeAfterDataClear();
+    expect(service.updateProgress.value, isEmpty);
   });
 
   test(
@@ -565,11 +872,160 @@ void main() {
     );
   });
 
+  Future<void> untilPublishing(int id) async {
+    final reached = Completer<void>();
+    void check() {
+      if (service.updateProgress.value[id] is GeoDataUpdatePublishing &&
+          !reached.isCompleted) {
+        reached.complete();
+      }
+    }
+
+    service.updateProgress.addListener(check);
+    try {
+      check();
+      await reached.future.timeout(const Duration(seconds: 5));
+    } finally {
+      service.updateProgress.removeListener(check);
+    }
+  }
+
+  test(
+    'a published watch behind a file reader cancels without waiting',
+    () async {
+      await service.ensureInstalled();
+      await service.watchPublished().first;
+      final release = Completer<void>();
+      final held = service.withFiles(() => release.future);
+      var events = 0;
+      try {
+        final subscription = service.watchPublished().listen((_) => events++);
+        await pumpEventQueue();
+        expect(events, 0);
+        await subscription.cancel().timeout(const Duration(seconds: 5));
+      } finally {
+        release.complete();
+        await held;
+      }
+    },
+  );
+
+  test(
+    'a published watch behind an update publication cancels without waiting',
+    () async {
+      await service.ensureInstalled();
+      await service.watchPublished().first;
+      final release = Completer<void>();
+      final held = service.withFiles(() => release.future);
+      final update = service.updateDefaults();
+      final early = Completer<void>();
+      try {
+        await untilPublishing(GeoDataUpdateProgress.defaultsId);
+        final subscription = service.watchPublished().listen((_) {
+          if (!early.isCompleted) early.complete();
+        });
+        await early.future.timeout(const Duration(seconds: 5));
+        await pumpEventQueue();
+        await subscription.cancel().timeout(const Duration(seconds: 5));
+      } finally {
+        release.complete();
+        await held;
+        await update;
+      }
+    },
+  );
+
+  test(
+    'a watch reopened during another update reports a finished update size',
+    () async {
+      await service.ensureInstalled();
+      await service.add(input('first.dat'));
+      await service.add(input('second.dat'));
+      final custom = (await service.watchPublished().first)
+          .where((file) => !file.builtIn)
+          .toList();
+      expect(custom.map((file) => file.bytes), [3, 3]);
+      final [first, second] = custom;
+      revision = 'x' * 30;
+      await service.updateCustom(first.row);
+      final release = Completer<void>();
+      final held = service.withFiles(() => release.future);
+      final update = service.updateCustom(second.row);
+      try {
+        await untilPublishing(second.row.id);
+        final reopened = await service.watchPublished().first.timeout(
+          const Duration(seconds: 5),
+        );
+        final updated = reopened.singleWhere(
+          (file) => file.row.id == first.row.id,
+        );
+        expect(updated.row, await db.geoDataDao.searchRow(first.row.id));
+        expect(updated.bytes, 30);
+        expect(
+          reopened.singleWhere((file) => file.row.id == second.row.id).bytes,
+          3,
+        );
+      } finally {
+        release.complete();
+        await held;
+        await update;
+      }
+    },
+  );
+
+  test('an open watch never pairs an updated row with old bytes', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final added = (await db.geoDataDao.allRows).single;
+    final original = added.copyWith(timestamp: DateTime(2020));
+    expect(await db.geoDataDao.updateRow(original), isTrue);
+    final seen = <GeoDataFile>[];
+    final snapshots = service
+        .watchPublished()
+        .map((files) => files.firstWhere((file) => !file.builtIn))
+        .asBroadcastStream(onCancel: (source) => source.cancel());
+    final subscription = snapshots.listen(seen.add);
+    try {
+      revision = 'x' * 30;
+      await service.updateCustom(original);
+      final updated = await db.geoDataDao.searchRow(original.id);
+      bool refreshed(GeoDataFile file) =>
+          file.row == updated && file.bytes == 30;
+      if (!seen.any(refreshed)) {
+        await snapshots
+            .firstWhere(refreshed)
+            .timeout(const Duration(seconds: 5));
+      }
+      expect(
+        seen.where((file) => file.row == updated).map((file) => file.bytes),
+        everyElement(30),
+      );
+    } finally {
+      await subscription.cancel();
+    }
+  });
+
+  test('a watch opened after an update first reports the new size', () async {
+    await service.ensureInstalled();
+    await service.add(input());
+    final original = (await service.watchPublished().first).firstWhere(
+      (file) => !file.builtIn,
+    );
+    expect(original.bytes, 3);
+    revision = 'x' * 30;
+    await service.updateCustom(original.row);
+    final reopened = (await service.watchPublished().first).firstWhere(
+      (file) => !file.builtIn,
+    );
+    expect(reopened.row, await db.geoDataDao.searchRow(original.row.id));
+    expect(reopened.bytes, 30);
+  });
+
   GeoDataService createService(AppDatabase database) =>
       GeoDataService.forTesting(
         database: database,
         directory: datRoot.path,
-        download: (url, file) async {
+        download: (url, file, _) async {
           downloads++;
           await file.writeAsString(revision);
         },
