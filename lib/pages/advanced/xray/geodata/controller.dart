@@ -113,6 +113,7 @@ class GeoDataController extends PageCubit<GeoDataPageState> {
   final url = TextEditingController();
   StreamSubscription<List<GeoDataFile>>? _subscription;
   StreamSubscription<List<GeoDataData>>? _pendingSubscription;
+  var _attempt = 0;
 
   Future<void> initialize() async {
     if (!isPageActive) return;
@@ -126,27 +127,34 @@ class GeoDataController extends PageCubit<GeoDataPageState> {
         progress: service.updateProgress.value,
       ),
     );
+    final attempt = ++_attempt;
     await _subscription?.cancel();
     await _pendingSubscription?.cancel();
-    if (!isPageActive) return;
+    if (!isPageActive || attempt != _attempt) return;
+    bool current() => attempt == _attempt;
+    void fail(Object error) {
+      if (current()) {
+        emit(state.copyWith(loading: false, failed: true, failure: error));
+      }
+    }
+
     final installed = service.ensureInstalled();
-    _subscription = service.watchPublished().listen(
-      (files) =>
-          emit(state.copyWith(files: files, loading: false, failed: false)),
-      onError: (Object error) =>
-          emit(state.copyWith(loading: false, failed: true, failure: error)),
-    );
-    _pendingSubscription = service.watchPending().listen(
-      (rows) => emit(state.copyWith(pending: rows)),
-      onError: (Object error) =>
-          emit(state.copyWith(loading: false, failed: true, failure: error)),
-    );
+    final published = service.watchPublished().listen((files) {
+      if (current()) {
+        emit(state.copyWith(files: files, loading: false, failed: false));
+      }
+    }, onError: fail);
+    final pending = service.watchPending().listen((rows) {
+      if (current()) emit(state.copyWith(pending: rows));
+    }, onError: fail);
+    _subscription = published;
+    _pendingSubscription = pending;
     try {
       await installed;
     } catch (error) {
-      await _subscription?.cancel();
-      await _pendingSubscription?.cancel();
-      emit(state.copyWith(loading: false, failed: true, failure: error));
+      await published.cancel();
+      await pending.cancel();
+      fail(error);
     }
   }
 

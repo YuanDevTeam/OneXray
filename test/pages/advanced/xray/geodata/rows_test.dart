@@ -125,6 +125,42 @@ void main() {
     expect(controller.state.failure, isA<FileSystemException>());
   });
 
+  test('an earlier installation failure keeps a successful retry', () async {
+    final published = StreamController<List<PublishedGeoData>>.broadcast(
+      sync: true,
+    );
+    final pending = StreamController<List<GeoDataData>>.broadcast(sync: true);
+    addTearDown(published.close);
+    addTearDown(pending.close);
+    final first = _file(42, 'first', 100);
+    final second = _file(43, 'second', 100);
+    final firstInstall = Completer<void>();
+    final service = _PendingGeoDataService([first])
+      ..published = published
+      ..pendingRows = pending
+      ..installs.addAll([firstInstall.future, Future<void>.value()]);
+    final controller = GeoDataController(service: service);
+    addTearDown(controller.close);
+    final initial = controller.initialize();
+    await pumpEventQueue();
+    pending.addError(const FileSystemException('unavailable'));
+    expect(controller.state.failed, isTrue);
+
+    await controller.initialize();
+    published.add([first]);
+    pending.add(const []);
+    expect(controller.state.loading, isFalse);
+    expect(controller.state.failed, isFalse);
+    expect(controller.state.files, [first]);
+
+    firstInstall.completeError(const FileSystemException('late'));
+    await initial;
+    expect(controller.state.failed, isFalse);
+    expect(controller.state.files, [first]);
+    published.add([first, second]);
+    expect(controller.state.files, [first, second]);
+  });
+
   for (final metadataChanged in [false, true]) {
     test('a page reopened during publication shows its saving source '
         '(metadata changed: $metadataChanged)', () async {
@@ -654,7 +690,10 @@ class _PendingGeoDataService implements GeoDataService {
   @override
   Future<void> ensureInstalled({bool resetOrphanedFiles = false}) async {
     if (installError case final error?) throw error;
+    if (installs.isNotEmpty) await installs.removeAt(0);
   }
+
+  final installs = <Future<void>>[];
 
   StreamController<List<PublishedGeoData>>? published;
 
@@ -663,7 +702,10 @@ class _PendingGeoDataService implements GeoDataService {
       published?.stream ?? Stream.value(files);
 
   @override
-  Stream<List<GeoDataData>> watchPending() => Stream.value(const []);
+  Stream<List<GeoDataData>> watchPending() =>
+      pendingRows?.stream ?? Stream.value(const []);
+
+  StreamController<List<GeoDataData>>? pendingRows;
 
   @override
   Future<void> updateCustom(GeoDataData original) {
