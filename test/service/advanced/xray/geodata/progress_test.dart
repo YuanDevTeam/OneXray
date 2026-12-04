@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 
@@ -41,5 +42,35 @@ void main() {
       meter.add(ms(3000 + step * 500), 600 + step * 5000);
     }
     expect(meter.bytesPerSecond, closeTo(10000, 0.001));
+  });
+
+  test('speed expires after an idle period and returns with new bytes', () {
+    fakeAsync((async) {
+      var idleReports = 0;
+      final meter = GeoDataTransferMeter(onIdle: () => idleReports++);
+      for (var step = 0; step <= 2; step++) {
+        meter.add(ms(step * 500), step * 100);
+      }
+      expect(meter.bytesPerSecond, closeTo(200, 0.001));
+      async.elapse(ms(2999));
+      expect(meter.bytesPerSecond, closeTo(200, 0.001));
+      expect(idleReports, 0);
+      async.elapse(ms(1));
+      expect(meter.bytesPerSecond, isNull);
+      expect(idleReports, 1);
+
+      expect(meter.add(ms(4000), 500), isTrue);
+      expect(meter.bytesPerSecond, closeTo(100, 0.001));
+      expect(meter.add(ms(4100), 500), isFalse);
+      async.elapse(ms(3000));
+      expect(meter.bytesPerSecond, isNull);
+      expect(idleReports, 2);
+
+      meter.add(ms(7500), 600);
+      meter.close();
+      async.elapse(ms(3000));
+      expect(meter.bytesPerSecond, isNotNull);
+      expect(idleReports, 2);
+    });
   });
 }

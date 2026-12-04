@@ -188,7 +188,7 @@ class GeoDataService {
     File destination,
   ) async {
     final fileName = p.basename(destination.path);
-    final meter = GeoDataTransferMeter();
+    late final GeoDataTransferMeter meter;
     final clock = Stopwatch()..start();
     var received = 0;
     int? total;
@@ -202,14 +202,19 @@ class GeoDataService {
         bytesPerSecond: meter.bytesPerSecond,
       ),
     );
-    meter.add(clock.elapsed, received);
-    report();
-    await _download(url, destination, (bytes, size) {
-      received = bytes;
-      total = size;
-      if (meter.add(clock.elapsed, bytes, total: size)) report();
-    });
-    if (meter.flush()) report();
+    meter = GeoDataTransferMeter(onIdle: report);
+    try {
+      meter.add(clock.elapsed, received);
+      report();
+      await _download(url, destination, (bytes, size) {
+        received = bytes;
+        total = size;
+        if (meter.add(clock.elapsed, bytes, total: size)) report();
+      });
+      if (meter.flush()) report();
+    } finally {
+      meter.close();
+    }
     _report(id, owner, GeoDataUpdateVerifying(fileName: fileName));
   }
 

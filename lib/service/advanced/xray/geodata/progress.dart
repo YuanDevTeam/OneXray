@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 
 typedef GeoDataDownloadProgress = void Function(int received, int? total);
@@ -44,22 +45,30 @@ final class GeoDataUpdatePublishing extends GeoDataUpdateProgress {
 }
 
 /// Limits download reports to [interval], except for the final sample and a
-/// newly known size, and measures speed over [window].
+/// newly known size, and measures speed over [window]. Speed is hidden after
+/// [idle] without new bytes; [onIdle] then asks for a report of that change.
 final class GeoDataTransferMeter {
   GeoDataTransferMeter({
     this.interval = const Duration(milliseconds: 250),
     this.window = const Duration(seconds: 2),
+    this.idle = const Duration(seconds: 3),
+    this.onIdle,
   });
 
   final Duration interval;
   final Duration window;
+  final Duration idle;
+  final void Function()? onIdle;
   final _samples = Queue<({Duration at, int bytes})>();
   Duration? _reportedAt;
   int? _reportedBytes;
   int? _reportedTotal;
+  Timer? _idleTimer;
+  bool _idle = false;
 
   /// Records a sample and returns whether it should be reported now.
   bool add(Duration at, int bytes, {int? total}) {
+    if (_samples.isEmpty || bytes > _samples.last.bytes) _restartIdleTimer();
     _samples.addLast((at: at, bytes: bytes));
     while (_samples.length > 2 && _samples.elementAt(1).at <= at - window) {
       _samples.removeFirst();
@@ -86,12 +95,24 @@ final class GeoDataTransferMeter {
   }
 
   double? get bytesPerSecond {
-    if (_samples.length < 2) return null;
+    if (_idle || _samples.length < 2) return null;
     final span = _samples.last.at - _samples.first.at;
     if (span < const Duration(milliseconds: 500)) return null;
     return (_samples.last.bytes - _samples.first.bytes) *
         Duration.microsecondsPerSecond /
         span.inMicroseconds;
+  }
+
+  void close() => _idleTimer?.cancel();
+
+  void _restartIdleTimer() {
+    _idle = false;
+    _idleTimer?.cancel();
+    _idleTimer = Timer(idle, () {
+      final shown = bytesPerSecond != null;
+      _idle = true;
+      if (shown) onIdle?.call();
+    });
   }
 
   void _markReported() {
