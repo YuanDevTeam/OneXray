@@ -332,15 +332,11 @@ class GeoDataService {
     }
   });
 
-  /// Unchanged rows first reuse the last summary, so a page opened during a
-  /// publication renders before the file queue frees and reads them again.
+  /// Rows of known sources first reuse their last file summary, so a page
+  /// opened during a publication renders before the file queue frees.
   Stream<List<GeoDataFile>> watchPublished() =>
       _db.geoDataDao.publishedRowsStream.asyncExpand((rows) async* {
-        final previous = _publishedSummary;
-        if (previous != null &&
-            listEquals([for (final file in previous) file.row], rows)) {
-          yield previous;
-        }
+        if (_previousSummary(rows) case final previous?) yield previous;
         yield await withFiles(
           () async => _publishedSummary = [
             for (final row in await _db.geoDataDao.publishedRows)
@@ -348,6 +344,23 @@ class GeoDataService {
           ],
         );
       });
+
+  List<GeoDataFile>? _previousSummary(List<GeoDataData> rows) {
+    final summary = _publishedSummary;
+    if (summary == null) return null;
+    final previous = {for (final file in summary) file.row.id: file};
+    if (rows.any((row) => !previous.containsKey(row.id))) return null;
+    return [
+      for (final (row, file) in rows.map((row) => (row, previous[row.id]!)))
+        GeoDataFile(
+          row: row,
+          data: file.data,
+          indexFile: file.indexFile,
+          bytes: file.bytes,
+          failure: file.failure,
+        ),
+    ];
+  }
 
   Stream<PublishedGeoData?> watchFile(int id) => _db.geoDataDao
       .watchPublishedRow(id)

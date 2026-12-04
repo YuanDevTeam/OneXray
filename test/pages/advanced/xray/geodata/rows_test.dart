@@ -121,94 +121,114 @@ void main() {
     expect(controller.state.failure, isA<FileSystemException>());
   });
 
-  test('a page reopened during publication shows its saving source', () async {
-    final fixtures = await Directory('../references/onexray-tests').absolute
-        .create(recursive: true);
-    final workspace = await fixtures.createTemp('geodata-page-');
-    addTearDown(() => workspace.delete(recursive: true));
-    final db = AppDatabase.forTesting(NativeDatabase.memory());
-    addTearDown(db.close);
-    final service = GeoDataService.forTesting(
-      database: db,
-      directory: p.join(workspace.path, 'dat'),
-      download: (url, file, onProgress) async {
-        onProgress?.call(0, 3);
-        await file.writeAsString('new');
-        onProgress?.call(3, 3);
-      },
-      count: (path, name, type) => File(p.join(path, '$name.json'))
-          .writeAsString(
-            jsonEncode({
-              'categoryCount': 1,
-              'ruleCount': 2,
-              'codes': [
-                {'code': 'CN', 'ruleCount': 2},
-              ],
-            }),
+  for (final metadataChanged in [false, true]) {
+    test('a page reopened during publication shows its saving source '
+        '(metadata changed: $metadataChanged)', () async {
+      final fixtures = await Directory('../references/onexray-tests').absolute
+          .create(recursive: true);
+      final workspace = await fixtures.createTemp('geodata-page-');
+      addTearDown(() => workspace.delete(recursive: true));
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final service = GeoDataService.forTesting(
+        database: db,
+        directory: p.join(workspace.path, 'dat'),
+        download: (url, file, onProgress) async {
+          onProgress?.call(0, 3);
+          await file.writeAsString('new');
+          onProgress?.call(3, 3);
+        },
+        count: (path, name, type) => File(p.join(path, '$name.json'))
+            .writeAsString(
+              jsonEncode({
+                'categoryCount': 1,
+                'ruleCount': 2,
+                'codes': [
+                  {'code': 'CN', 'ruleCount': 2},
+                ],
+              }),
+            ),
+        copyBundled: (path) async {
+          for (final name in ['geoip', 'geosite']) {
+            await File(p.join(path, '$name.dat')).writeAsString('bundled');
+          }
+          await File(p.join(path, 'timestamp.txt')).writeAsString('123');
+        },
+      );
+      Future<GeoDataPageState> until(
+        GeoDataController controller,
+        bool Function(GeoDataPageState) test,
+      ) async => test(controller.state)
+          ? controller.state
+          : controller.stream
+                .firstWhere(test)
+                .timeout(const Duration(seconds: 5));
+
+      await service.ensureInstalled();
+      await service.add(
+        GeoDataInput(
+          fileName: 'custom.dat',
+          type: GeoDataType.domain,
+          url: 'https://example.com/custom.dat',
+        ),
+      );
+      if (metadataChanged) {
+        await service.add(
+          GeoDataInput(
+            fileName: 'other.dat',
+            type: GeoDataType.domain,
+            url: 'https://example.com/other.dat',
           ),
-      copyBundled: (path) async {
-        for (final name in ['geoip', 'geosite']) {
-          await File(p.join(path, '$name.dat')).writeAsString('bundled');
-        }
-        await File(p.join(path, 'timestamp.txt')).writeAsString('123');
-      },
-    );
-    Future<GeoDataPageState> until(
-      GeoDataController controller,
-      bool Function(GeoDataPageState) test,
-    ) async => test(controller.state)
-        ? controller.state
-        : controller.stream
-              .firstWhere(test)
-              .timeout(const Duration(seconds: 5));
-
-    await service.ensureInstalled();
-    await service.add(
-      GeoDataInput(
-        fileName: 'custom.dat',
-        type: GeoDataType.domain,
-        url: 'https://example.com/custom.dat',
-      ),
-    );
-    final row = (await db.geoDataDao.allRows).single;
-    final first = GeoDataController(service: service);
-    unawaited(first.initialize());
-    await until(first, (state) => state.custom.isNotEmpty);
-    await first.close();
-
-    final releaseFiles = Completer<void>();
-    final held = service.withFiles(() => releaseFiles.future);
-    final update = service.updateCustom(row);
-    final reopened = GeoDataController(service: service);
-    addTearDown(reopened.close);
-    try {
-      final publishing = Completer<void>();
-      void check() {
-        if (service.updateProgress.value[row.id] is GeoDataUpdatePublishing &&
-            !publishing.isCompleted) {
-          publishing.complete();
-        }
+        );
       }
+      final rows = await db.geoDataDao.allRows;
+      final row = rows.first;
+      final first = GeoDataController(service: service);
+      unawaited(first.initialize());
+      await until(first, (state) => state.custom.length == rows.length);
+      await first.close();
 
-      service.updateProgress.addListener(check);
-      check();
-      await publishing.future.timeout(const Duration(seconds: 5));
-      service.updateProgress.removeListener(check);
-      final initialized = reopened.initialize();
-      final state = await until(reopened, (state) => !state.loading);
-      expect(state.failed, isFalse);
-      expect(state.custom.map((file) => file.row.id), [row.id]);
-      expect(state.progress[row.id], isA<GeoDataUpdatePublishing>());
-      expect(state.fileBusy(row.id), isTrue);
-      releaseFiles.complete();
-      await held;
-      await update;
-      await initialized;
-      await until(reopened, (state) => state.progress.isEmpty);
-    } finally {
-      if (!releaseFiles.isCompleted) releaseFiles.complete();
-    }
-  });
+      final releaseFiles = Completer<void>();
+      final held = service.withFiles(() => releaseFiles.future);
+      final update = service.updateCustom(row);
+      final reopened = GeoDataController(service: service);
+      addTearDown(reopened.close);
+      try {
+        final publishing = Completer<void>();
+        void check() {
+          if (service.updateProgress.value[row.id] is GeoDataUpdatePublishing &&
+              !publishing.isCompleted) {
+            publishing.complete();
+          }
+        }
+
+        service.updateProgress.addListener(check);
+        check();
+        await publishing.future.timeout(const Duration(seconds: 5));
+        service.updateProgress.removeListener(check);
+        final changed = [
+          for (final other in rows.skip(1))
+            other.copyWith(timestamp: DateTime(2030)),
+        ];
+        for (final other in changed) {
+          expect(await db.geoDataDao.updateRow(other), isTrue);
+        }
+        final initialized = reopened.initialize();
+        final state = await until(reopened, (state) => !state.loading);
+        expect(state.failed, isFalse);
+        expect(state.custom.map((file) => file.row), [row, ...changed]);
+        expect(state.progress[row.id], isA<GeoDataUpdatePublishing>());
+        expect(state.fileBusy(row.id), isTrue);
+        releaseFiles.complete();
+        await held;
+        await update;
+        await initialized;
+        await until(reopened, (state) => state.progress.isEmpty);
+      } finally {
+        if (!releaseFiles.isCompleted) releaseFiles.complete();
+      }
+    });
+  }
 
   testWidgets(
     'busy Geodata row keeps other files and detail navigation enabled',
