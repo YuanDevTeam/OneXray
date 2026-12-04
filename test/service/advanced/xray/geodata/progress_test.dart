@@ -20,6 +20,15 @@ void main() {
     expect(unknown.flush(), isFalse);
   });
 
+  test('a newly known download size is reported immediately', () {
+    final meter = GeoDataTransferMeter();
+    expect(meter.add(ms(0), 0), isTrue);
+    expect(meter.add(ms(5), 0, total: 400), isTrue);
+    expect(meter.add(ms(10), 10, total: 400), isFalse);
+    expect(meter.add(ms(20), 20, total: 800), isTrue);
+    expect(meter.add(ms(30), 30, total: 800), isFalse);
+  });
+
   test('speed follows the recent window instead of the whole download', () {
     final meter = GeoDataTransferMeter();
     meter.add(ms(0), 0);

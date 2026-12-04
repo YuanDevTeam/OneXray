@@ -43,7 +43,8 @@ final class GeoDataUpdatePublishing extends GeoDataUpdateProgress {
   const GeoDataUpdatePublishing();
 }
 
-/// Limits download reports to [interval] and measures speed over [window].
+/// Limits download reports to [interval], except for the final sample and a
+/// newly known size, and measures speed over [window].
 final class GeoDataTransferMeter {
   GeoDataTransferMeter({
     this.interval = const Duration(milliseconds: 250),
@@ -55,6 +56,7 @@ final class GeoDataTransferMeter {
   final _samples = Queue<({Duration at, int bytes})>();
   Duration? _reportedAt;
   int? _reportedBytes;
+  int? _reportedTotal;
 
   /// Records a sample and returns whether it should be reported now.
   bool add(Duration at, int bytes, {int? total}) {
@@ -63,8 +65,14 @@ final class GeoDataTransferMeter {
       _samples.removeFirst();
     }
     final due =
-        _reportedAt == null || at - _reportedAt! >= interval || bytes == total;
-    if (due) _markReported();
+        _reportedAt == null ||
+        at - _reportedAt! >= interval ||
+        bytes == total ||
+        total != _reportedTotal;
+    if (due) {
+      _markReported();
+      _reportedTotal = total;
+    }
     return due;
   }
 
