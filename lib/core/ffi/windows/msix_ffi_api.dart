@@ -63,6 +63,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   bool _uplinkPending = false;
   int _uplinkGeneration = 0;
   bool _watchSuspended = false;
+  WindowsVpnUplinkBaseline? _uplinkBeforeStop;
   String? _migrationRequested;
   Future<void>? _checking;
   bool _commandActive = false;
@@ -160,6 +161,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   @override
   void disposeVpnStatus() {
     cancelUplinkRecovery();
+    _uplinkBeforeStop = null;
     _registrationRetry?.cancel();
     _registrationRetry = null;
     _statusSettlement?.cancel();
@@ -236,9 +238,12 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
       _uplink.observeProfile(state.snapshotToken, _status(state.status));
       if (state.status == WindowsVpnStatus.disconnected) {
         _migrationRequested = null;
+        _watchSuspended = false;
       }
       if (stale) {
         // Reconcile a restored provider session here, never inside a read.
+        _uplinkBeforeStop = null;
+        _uplink.clear();
         final result = await _stopVpn(reconcileAfterward: false);
         if (result.state != NativeVpnCommandState.success) {
           throw StateError(
@@ -247,6 +252,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
         }
         return;
       }
+      _restoreSurvivingUplink(state);
       await _emitWindowsStatus(state.status);
       if (generation != _uplinkGeneration) return;
       if (sampleUplink ||
@@ -280,18 +286,26 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     _readRetry ??= Timer(const Duration(seconds: 1), _requestUplinkSample);
   }
 
+  void _restoreSurvivingUplink(WindowsVpnProfileState state) {
+    final previous = _uplinkBeforeStop;
+    if (previous == null) return;
+    if (state.snapshotToken != previous.token ||
+        state.status == WindowsVpnStatus.connecting ||
+        state.status == WindowsVpnStatus.disconnected) {
+      _uplinkBeforeStop = null;
+    } else if (!_watchSuspended && state.status == WindowsVpnStatus.connected) {
+      // Reconcile has matched this live provider to the saved request.
+      _uplink.connected(previous.token, previous.key);
+      _uplinkBeforeStop = null;
+    }
+  }
+
   Future<void> _observeUplink(
     WindowsVpnProfileState state,
     StartVpnRequest? saved,
     int generation,
   ) async {
-    if (generation != _uplinkGeneration) return;
-    if (_watchSuspended) {
-      if (state.status == WindowsVpnStatus.disconnected) {
-        _watchSuspended = false;
-      }
-      return;
-    }
+    if (generation != _uplinkGeneration || _watchSuspended) return;
     final token = state.snapshotToken;
     if (token == null) {
       _uplink.clear();
@@ -330,13 +344,14 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   void cancelUplinkRecovery() {
     _uplinkGeneration++;
     _watchSuspended = true;
+    // The coordinator and the native command can both cancel the same session.
+    _uplinkBeforeStop = _uplink.suspend() ?? _uplinkBeforeStop;
     _eventWindow?.cancel();
     _eventWindow = null;
     _readRetry?.cancel();
     _readRetry = null;
     _uplinkPending = false;
     _checkedProfile = null;
-    _uplink.clear();
   }
 
   Future<String?> _sampleUplink() async {
@@ -380,6 +395,12 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     }
   }
 
+  Future<void> _stopProvider() async {
+    final state = await _native.stopVpn();
+    await _confirm(WindowsVpnStatus.disconnected, state.status);
+    _uplinkBeforeStop = null;
+  }
+
   @override
   Future<NativeVpnCommandResult> startVpn({
     String? configYaml,
@@ -402,8 +423,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     String? coreConfig;
     try {
       final request = await _readRequest();
-      final stopped = await _native.stopVpn();
-      await _confirm(WindowsVpnStatus.disconnected, stopped.status);
+      await _stopProvider();
       if ((await _coreProcess.findPids()).isNotEmpty) {
         throw StateError('The previous Windows Core process is still running.');
       }
@@ -443,7 +463,6 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
       await request.writeToStartFile();
       await _confirm(WindowsVpnStatus.connected, state.status);
       if (generation == _uplinkGeneration) {
-        _watchSuspended = false;
         if (uplink != null && uplink.isNotEmpty) {
           _uplink.connected(token, uplink);
         }
@@ -460,7 +479,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
             : error.toString(),
       );
     } finally {
-      _finishCommand();
+      _finishCommand(generation);
     }
   }
 
@@ -472,23 +491,23 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     required bool reconcileAfterward,
   }) async {
     cancelUplinkRecovery();
+    final generation = _uplinkGeneration;
     _commandActive = true;
     try {
       await _emitWindowsStatus(WindowsVpnStatus.disconnecting);
-      final state = await _native.stopVpn();
-      await _confirm(WindowsVpnStatus.disconnected, state.status);
-      _watchSuspended = false;
+      await _stopProvider();
       return commandSuccess(status: VpnStatus.disconnected);
     } catch (error, stackTrace) {
       ygLogger('stop Windows VPN failed: $error\n$stackTrace');
       return commandFailed(error.toString());
     } finally {
-      _finishCommand(reconcileAfterward: reconcileAfterward);
+      _finishCommand(generation, reconcileAfterward: reconcileAfterward);
     }
   }
 
-  void _finishCommand({bool reconcileAfterward = true}) {
+  void _finishCommand(int generation, {bool reconcileAfterward = true}) {
     _commandActive = false;
+    if (generation == _uplinkGeneration) _watchSuspended = false;
     // A failed command can leave its previous status in place with no RAS
     // event. A stale-session stop already belongs to the running reconcile.
     if (reconcileAfterward || _checkPending) unawaited(_check());
@@ -500,8 +519,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
       return;
     }
     try {
-      final state = await _native.stopVpn();
-      await _confirm(WindowsVpnStatus.disconnected, state.status);
+      await _stopProvider();
     } catch (error) {
       ygLogger('failed to clean up Windows VPN start: $error');
     }

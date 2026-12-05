@@ -4,6 +4,8 @@ import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 
+typedef WindowsVpnUplinkBaseline = ({String token, String key});
+
 /// Tracks only a confirmed provider session. Two identical samples debounce a
 /// handover. Vole may stop the old session before the new route is ready.
 class WindowsVpnUplinkWatch {
@@ -11,11 +13,13 @@ class WindowsVpnUplinkWatch {
 
   final void Function() _requestSample;
   Timer? _confirmation;
-  String? _token, _baseline, _candidate;
+  WindowsVpnUplinkBaseline? _baseline;
+  String? _candidate;
+  bool _sessionLive = false;
   bool _lostLink = false;
   WindowsUplinkChange? _pending;
 
-  bool get armed => _token != null;
+  bool get armed => _baseline != null;
 
   // Capture this before reading the OS. A query already in flight when the
   // timer fires cannot serve as the delayed confirmation.
@@ -31,14 +35,25 @@ class WindowsVpnUplinkWatch {
   void clear() {
     _cancelPending();
     discardCandidate();
-    _token = _baseline = null;
+    _baseline = null;
+    _sessionLive = false;
     _lostLink = false;
   }
 
-  void connected(String token, String key) {
+  /// Cancel every pending change and retain only a live provider's baseline.
+  WindowsVpnUplinkBaseline? suspend() {
+    final previous = _sessionLive ? _baseline : null;
     clear();
-    _token = token;
-    _baseline = key;
+    return previous;
+  }
+
+  void connected(String token, String key) =>
+      _setBaseline(token, key, live: true);
+
+  void _setBaseline(String token, String key, {required bool live}) {
+    clear();
+    _baseline = (token: token, key: key);
+    _sessionLive = live;
   }
 
   void _cancelPending() {
@@ -47,6 +62,11 @@ class WindowsVpnUplinkWatch {
   }
 
   void observeProfile(String? token, VpnStatus status) {
+    _sessionLive =
+        token != null &&
+        token == _baseline?.token &&
+        (status == VpnStatus.connected ||
+            (status == VpnStatus.disconnecting && _sessionLive));
     if (_pending?.canRestart(token, status) == false) _cancelPending();
   }
 
@@ -55,7 +75,7 @@ class WindowsVpnUplinkWatch {
     String key, {
     bool linkRestored = false,
   }) {
-    connected(token, key);
+    _setBaseline(token, key, live: !linkRestored);
     return _pending = linkRestored
         ? WindowsUplinkChange.linkRestored(token)
         : WindowsUplinkChange.handover(token);
@@ -67,7 +87,7 @@ class WindowsVpnUplinkWatch {
     String? confirming,
   ) {
     final token = state.snapshotToken;
-    if (token != _token) clear();
+    if (token != _baseline?.token) clear();
     if (token == null) return null;
     if (!armed) {
       if (state.status == WindowsVpnStatus.connected &&
@@ -96,7 +116,7 @@ class WindowsVpnUplinkWatch {
     }
     // A live provider on a restored route has survived this outage.
     if (state.status == WindowsVpnStatus.connected) _lostLink = false;
-    if (key == _baseline && !_lostLink) {
+    if (key == _baseline?.key && !_lostLink) {
       discardCandidate();
       return null;
     }

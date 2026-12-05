@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
 import 'package:onexray/core/ffi/windows/uplink_notifications.dart';
@@ -399,7 +400,153 @@ void main() {
     final reads = session.statusReads;
     await tester.pump(const Duration(minutes: 1));
     expect(session.statusReads, reads);
+    session.key = 'wifi';
+    session.signal!();
+    await tester.pump(_window);
+    await tester.pump(_confirm);
+    expect(session.restarts, [session.token]);
   });
+
+  for (final starting in [false, true]) {
+    _testSession(
+      starting
+          ? 'a failed stop during startup detects a route change during the command'
+          : 'a failed user stop detects a route change during the command',
+      (tester, session) async {
+        session.key = 'wifi';
+        session.signal!();
+        await tester.pump(_window);
+        await tester.pump(_confirm);
+        final old = session.changes.single;
+        expect(old.canRestart(session.token, VpnStatus.connected), isTrue);
+
+        // The coordinator cancels handovers before entering a user stop.
+        if (!starting) session.api.cancelUplinkRecovery();
+        final gate = session.stopReply = Completer<void>();
+        final command = starting
+            ? session.api.startVpn(
+                configYaml: 'fixture',
+                networkSettings: const WindowsVpnNetworkSettings(
+                  ipv4Address: '172.19.0.1',
+                  ipv6Address: '',
+                  dnsIpv4Address: '127.0.0.1',
+                  dnsIpv6Address: '',
+                ),
+              )
+            : session.api.stopVpn();
+        await tester.pump();
+        expect(old.canRestart(session.token, VpnStatus.connected), isFalse);
+        final reads = session.samples;
+        session.key = 'cellular';
+        session.signal!();
+        await tester.pump(_window);
+        expect(session.samples, reads);
+
+        gate.completeError(StateError('old provider refused stop'));
+        final result = await command;
+        expect(result.state, NativeVpnCommandState.failed);
+        expect(result.message, contains('old provider refused stop'));
+        await tester.pump();
+        expect(session.notified.last, VpnStatus.connected);
+        await tester.pump(_confirm - const Duration(milliseconds: 1));
+        expect(session.changes, [old]);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(session.changes, hasLength(2));
+        expect(old.canRestart(session.token, VpnStatus.connected), isFalse);
+        expect(
+          session.changes.last.canRestart(session.token, VpnStatus.connected),
+          isTrue,
+        );
+        session.signal!();
+        await tester.pump(_window);
+        await tester.pump(_confirm);
+        expect(session.changes, hasLength(2));
+      },
+    );
+  }
+
+  _testSession(
+    'a failed stop retains the last live baseline after a status read error',
+    (tester, session) async {
+      final query = session.nextStatus = Completer<void>();
+      session.statusEvents.add(null);
+      await tester.pump();
+      query.completeError(StateError('status temporarily unavailable'));
+      await tester.pump();
+      expect(
+        session.errors.single.toString(),
+        contains('temporarily unavailable'),
+      );
+      session.errors.clear();
+
+      await session.rejectStop(tester, () => session.key = 'wifi');
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession('a newer cancellation supersedes a failed stop', (
+    tester,
+    session,
+  ) async {
+    await session.rejectStop(tester, () {
+      session.key = 'wifi';
+      session.api.cancelUplinkRecovery();
+    });
+    await session.api.observeVpnStatus();
+    await tester.pump(_confirm);
+    expect(session.notified.last, VpnStatus.connected);
+    expect(session.changes, isEmpty);
+  });
+
+  _testSession(
+    'a replacement session gets a fresh baseline after a failed stop',
+    (tester, session) async {
+      await session.rejectStop(tester, () {
+        session.token = 'vole-session-v2:${'b' * 64}';
+        session.key = 'wifi';
+      });
+      await tester.pump(_confirm);
+      expect(session.changes, isEmpty);
+
+      session.key = 'dock';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession(
+    'a failed stop cannot recover a provider that actually disconnected',
+    (tester, session) async {
+      await session.rejectStop(tester, () {
+        session.status = 'disconnected';
+        session.key = '';
+      });
+      expect(session.notified.last, VpnStatus.disconnected);
+      session.key = 'wifi';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.changes, isEmpty);
+    },
+  );
+
+  _testSession(
+    'a failed stop cannot carry an offline session baseline into a new connection with the same token',
+    (tester, session) async {
+      session.status = 'disconnected';
+      session.key = '';
+      await session.api.observeVpnStatus();
+      await session.rejectStop(tester, () {
+        session.status = 'connected';
+        session.key = 'wifi';
+      });
+      await tester.pump(_confirm);
+      expect(session.changes, isEmpty);
+    },
+  );
 
   _testSession('a status subscription error retries while the tray is idle', (
     tester,
@@ -483,6 +630,16 @@ class _Session {
   Completer<void>? stopReply;
   bool registrationUnavailable;
   late final WindowsMsixFfiApi api;
+
+  Future<void> rejectStop(WidgetTester tester, VoidCallback duringStop) async {
+    final gate = stopReply = Completer<void>();
+    final stopping = api.stopVpn();
+    await tester.pump();
+    duringStop();
+    gate.completeError(StateError('stop failed'));
+    expect((await stopping).state, NativeVpnCommandState.failed);
+    await tester.pump();
+  }
 
   _Session({required this.registrationUnavailable}) {
     api = WindowsMsixFfiApi(
