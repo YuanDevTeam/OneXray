@@ -5,9 +5,6 @@ maintainer:
   email: yuan@yuandev.net
 priority: optional
 section: net
-# Fallback for direct Fastforge use. The App build script replaces this with
-# the release bundle's actual size before creating the DEB.
-installed_size: 130000
 dependencies:
   - procps
   - libcap2-bin

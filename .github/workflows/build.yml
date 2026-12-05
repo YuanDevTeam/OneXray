@@ -525,9 +525,12 @@ jobs:
           }
           $binPath | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Install Fastforge
+      - name: Install native Fastforge
         if: matrix.mode == 'exe'
-        run: dart pub global activate fastforge
+        shell: pwsh
+        run: |
+          iwr https://fastforge.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\fastforge\bin" >> $env:GITHUB_PATH
 
       - name: Resolve stable Inno Setup release
         if: matrix.mode == 'exe'
@@ -652,18 +655,13 @@ jobs:
             ninja-build clang cmake pkg-config \
             libgtk-3-dev liblzma-dev libblkid-dev libsecret-1-dev \
             libayatana-appindicator3-dev \
-            file rpm patchelf libarchive-tools zstd
+            file dpkg-dev rpm patchelf libarchive-tools zstd
 
-      - name: Install fastforge
-        run: dart pub global activate fastforge
-
-      - name: Install native Fastforge for pacman
-        env:
-          FASTFORGE_VERSION: "0.7.0-dev.7"
+      - name: Install native Fastforge
+        shell: bash
         run: |
-          export FASTFORGE_INSTALL_DIR="$RUNNER_TEMP/fastforge-native"
-          curl -fsSL "https://raw.githubusercontent.com/fastforgedev/fastforge/v$FASTFORGE_VERSION/install.sh" | sh
-          echo "ONEXRAY_FASTFORGE_PACMAN=$FASTFORGE_INSTALL_DIR/fastforge" >> "$GITHUB_ENV"
+          curl -fsSL https://fastforge.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build
         run: uv run --project build_scripts python build_scripts/main.py OneXray linux

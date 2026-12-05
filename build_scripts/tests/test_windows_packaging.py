@@ -63,30 +63,20 @@ class WindowsPackagingTest(unittest.TestCase):
             file.write_bytes(b"fixture")
         return source
 
-    def test_exe_and_zip_share_one_build_and_restore_installer_inputs(self):
+    def test_exe_and_zip_share_one_native_build_with_the_full_flutter_version(self):
         original_config, original_pubspec = self.config.read_bytes(), self.pubspec.read_bytes()
-        for architecture, inno, processor in (
-            ("x64", "x64os", "AMD64"),
-            ("arm64", "arm64", "ARM64"),
-        ):
+        for architecture, processor in (("x64", "AMD64"), ("arm64", "ARM64")):
             builder = self.builder(architecture, "exe")
-            calls = []
 
-            def command(
-                args, calls=calls, processor=processor, builder=builder, inno=inno, **kwargs
-            ):
-                calls.append(args)
+            def command(args, processor=processor, builder=builder, **kwargs):
+                self.assertEqual(args[0], "fastforge.exe")
                 self.assertIn("exe,zip", args)
                 self.assertIn("--skip-clean", args)
                 self.assertIn("ONEXRAY_WINDOWS_MODE=exe", args)
-                self.assertIn("build-number=412", args)
                 self.assertEqual(kwargs["env"], {"PROCESSOR_ARCHITECTURE": processor})
-                self.assertEqual(builder.read_version(), "26.7.3")
-                self.assertIn(f"architectures_allowed: {inno}\n", self.config.read_text())
-                self.assertIn(
-                    f"architectures_install_in_64bit_mode: {inno}\n", self.config.read_text()
-                )
-                dist = self.root / "dist/26.7.3"
+                self.assertEqual(self.pubspec.read_bytes(), original_pubspec)
+                self.assertEqual(self.config.read_bytes(), original_config)
+                dist = self.root / "dist/26.7.3+412"
                 dist.mkdir(parents=True, exist_ok=True)
                 for extension in ("exe", "zip"):
                     (dist / f"OneXray-{builder.package_suffix}.{extension}").write_bytes(
@@ -94,9 +84,12 @@ class WindowsPackagingTest(unittest.TestCase):
                     )
                 (dist / "unrelated.msix").write_bytes(b"other channel")
 
-            with patch("app.builder.run_command", side_effect=command):
+            with (
+                patch("app.command_line.is_windows", return_value=True),
+                patch("app.builder.run_command", side_effect=command) as run,
+            ):
                 builder.build_app()
-            self.assertEqual(len(calls), 1)
+            run.assert_called_once()
             for extension in ("exe", "zip"):
                 self.assertEqual(
                     (self.output / f"OneXray-{builder.package_suffix}.{extension}").read_bytes(),
@@ -109,7 +102,7 @@ class WindowsPackagingTest(unittest.TestCase):
     def test_failed_or_incomplete_fastforge_output_is_not_collected(self):
         builder = self.builder(mode="exe")
         original_config, original_pubspec = self.config.read_bytes(), self.pubspec.read_bytes()
-        dist = self.root / "dist/26.7.3"
+        dist = self.root / "dist/26.7.3+412"
         dist.mkdir(parents=True)
         (dist / "OneXray-windows-amd64.exe").write_bytes(b"incomplete")
         for failure, expected in (

@@ -8,7 +8,5 @@ create_desktop_icon: true
 setup_icon_file: windows\runner\resources\app_icon.ico
 install_dir_name: '{autopf}\OneXray'
 privileges_required: lowest
-architectures_allowed: x64os
-architectures_install_in_64bit_mode: x64os
 locales:
   - en

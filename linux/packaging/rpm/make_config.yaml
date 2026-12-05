@@ -15,7 +15,7 @@ requires:
   - procps-ng
   - libayatana-appindicator-gtk3
 postinstall_scripts:
-  - setcap cap_net_admin,cap_net_raw+eip /usr/share/onexray/OneXrayCore
+  - setcap cap_net_admin,cap_net_raw+eip /opt/OneXray/OneXrayCore
 keywords:
   - OneXray
   - Xray

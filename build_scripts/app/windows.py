@@ -1,5 +1,4 @@
 import os
-import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -100,60 +99,12 @@ class WindowsBuilder(Builder):
             run_command(command, cwd=self.root_dir)
             self.package_msix()
         else:
-            self.package_exe_and_zip()
-
-    def package_exe_and_zip(self):
-        config_path = Path(self.project_dir) / "packaging/exe/make_config.yaml"
-        original_config = config_path.read_bytes()
-        pubspec_path = Path(self.root_dir) / "pubspec.yaml"
-        original_pubspec = pubspec_path.read_bytes()
-        marketing_version, _, build_number = self.read_version().partition("+")
-        config = original_config.decode("utf-8")
-        architecture = "x64os" if self.target_architecture == "x64" else "arm64"
-        for key in ("architectures_allowed", "architectures_install_in_64bit_mode"):
-            config, count = re.subn(
-                rf"(?m)^{key}:.*$",
-                f"{key}: {architecture}",
-                config,
-                count=1,
-            )
-            if count != 1:
-                raise ValueError(f"Fastforge EXE configuration is missing {key}")
-
-        try:
-            config_path.write_bytes(config.encode("utf-8"))
-            # Inno Setup needs a numeric version; keep Flutter's build number
-            # explicitly, while Fastforge builds once for both package targets.
-            self.write_version(marketing_version)
             self.fastforge_build(
-                "exe,zip",
-                arguments=(
-                    "--build-dart-define",
-                    "ONEXRAY_WINDOWS_MODE=exe",
-                    "--flutter-build-args",
-                    f"build-number={build_number or self.build_number}",
-                    "--artifact-name",
-                    f"{self.project}-{self.package_suffix}." + "{{ext}}",
-                ),
-                # Fastforge resolves the bundle directory from this variable.
-                env={"PROCESSOR_ARCHITECTURE": "AMD64" if architecture == "x64os" else "ARM64"},
+                ("exe", "zip"),
+                arguments=("--build-dart-define", "ONEXRAY_WINDOWS_MODE=exe"),
+                # Fastforge uses this value to locate Flutter's release bundle.
+                env={"PROCESSOR_ARCHITECTURE": self.package_architecture.upper()},
             )
-        finally:
-            config_path.write_bytes(original_config)
-            pubspec_path.write_bytes(original_pubspec)
-
-        packages = [
-            Path(self.root_dir)
-            / "dist"
-            / marketing_version
-            / f"{self.project}-{self.package_suffix}.{extension}"
-            for extension in ("exe", "zip")
-        ]
-        for package in packages:
-            if not package.is_file():
-                raise FileNotFoundError(f"Fastforge package missing: {package}")
-        for package in packages:
-            shutil.copy2(package, self.output_dir)
 
     def package_msix(self):
         source = Path(self.root_dir) / "build/windows" / self.target_architecture / "runner/Release"
