@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show AsyncCallback;
 import 'package:flutter/widgets.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
@@ -107,6 +108,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   final Stream<VpnStatus> _statusEvents;
   final Future<void> Function() _observeStatus;
   final void Function() _disposeStatus;
+  final VoidCallback? Function() _cancelUplinkRecovery;
   final _commands = CommandSerialExecutor();
   final state = ValueNotifier(const ConnectionView());
   final startupProbeFailure = ValueNotifier<int?>(null);
@@ -130,6 +132,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   int _trafficGeneration = 0;
   bool _commandActive = false;
   Completer<void>? _cancel;
+  VoidCallback? _resumeUplinkAfterDataClear;
   _NativePreparation? _nativePreparation;
   ConnectionRuntime? _pendingRuntime;
   Set<int> _preparingNodeIds = {};
@@ -152,6 +155,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     Stream<VpnStatus>? statusEvents,
     Future<void> Function()? observeStatus,
     void Function()? disposeStatus,
+    VoidCallback? Function()? cancelUplinkRecovery,
     Future<String?> Function()? beginPreparation,
     Future<void> Function(String)? finishPreparation,
     Future<void> Function(bool)? setApnsPresetPending,
@@ -159,7 +163,9 @@ class ConnectionCoordinator with WidgetsBindingObserver {
        _statusEvents =
            statusEvents ?? AppFlutterApi().vpnStatusController.stream,
        _observeStatus = observeStatus ?? AppHostApi().observeVpnStatus,
-       _disposeStatus = disposeStatus ?? AppHostApi().disposeVpnStatus {
+       _disposeStatus = disposeStatus ?? AppHostApi().disposeVpnStatus,
+       _cancelUplinkRecovery =
+           cancelUplinkRecovery ?? AppHostApi().cancelUplinkRecovery {
     final host = ConnectionRuntimeHost(
       prefersProxy: () async =>
           (await configuration).policy.usesProxy(connectionPlatform),
@@ -875,9 +881,14 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   }
 
   void cancel() {
-    AppHostApi().cancelUplinkRecovery();
+    _cancelPendingCommands();
+  }
+
+  VoidCallback? _cancelPendingCommands() {
+    final resumeUplink = _cancelUplinkRecovery();
     _cancellationGeneration++;
     if (_cancel?.isCompleted == false) _cancel!.complete();
+    return resumeUplink;
   }
 
   /// Native Stop already handled the tunnel; retire only its old Dart work.
@@ -906,21 +917,33 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     }
   }
 
-  Future<void> disconnect() {
+  Future<T> _queueStop<T>(
+    Future<T> Function(AsyncCallback stop) enqueue,
+  ) async {
+    // Data cleanup owns the uplink suspension while the queue is paused.
+    if (_commands.isPaused) return enqueue(_stopForMaintenance);
     _invalidateStartupProbe();
-    cancel();
-    return _run(_stopForMaintenance);
+    var resumeUplink = _cancelPendingCommands();
+    try {
+      return await enqueue(() async {
+        await _stopForMaintenance();
+        resumeUplink = null;
+      });
+    } catch (_) {
+      resumeUplink?.call();
+      rethrow;
+    }
   }
+
+  Future<void> disconnect() => _queueStop(_run);
 
   /// Keep platform maintenance in the same queue as connection changes. Data
   /// cleanup waits for this command too, rather than sharing its pause marker.
   Future<T> withStoppedVpn<T>(Future<T> Function() action) {
-    _invalidateStartupProbe();
-    cancel();
-    Future<T> run() => _commands.run(() async {
+    Future<T> run(AsyncCallback stop) => _commands.run(() async {
       late T result;
       await _executeCommand(() async {
-        await _stopForMaintenance();
+        await stop();
         state.value = const ConnectionView(
           phase: ConnectionPhase.disconnecting,
         );
@@ -936,20 +959,29 @@ class ConnectionCoordinator with WidgetsBindingObserver {
       });
       return result;
     });
-    return _ready ? run() : initialize().then((_) => run());
+    return _queueStop(
+      (stop) => _ready ? run(stop) : initialize().then((_) => run(stop)),
+    );
   }
 
   Future<void> pauseForDataClear() {
     _invalidateStartupProbe();
-    cancel();
+    _resumeUplinkAfterDataClear = _cancelPendingCommands();
     return _commands.pause();
   }
 
-  void resumeAfterDataClear() => _commands.resume();
+  void resumeAfterDataClear() {
+    _commands.resume();
+    _resumeUplinkAfterDataClear?.call();
+    _resumeUplinkAfterDataClear = null;
+  }
 
   /// Clear-data already drained the connection queue. Do not take it again
   /// from inside the Geodata file queue.
-  Future<void> stopForMaintenance() => _executeCommand(_stopForMaintenance);
+  Future<void> stopForMaintenance() async {
+    await _executeCommand(_stopForMaintenance);
+    _resumeUplinkAfterDataClear = null;
+  }
 
   Future<void> _stopForMaintenance() async {
     _invalidateStartupProbe();

@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
@@ -12,6 +14,8 @@ import 'package:onexray/core/ffi/windows/vpn_status_notifications.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
+import 'package:onexray/service/connect/coordinator.dart';
+import 'package:onexray/service/connect/runtime_host.dart';
 
 const _window = Duration(milliseconds: 200);
 const _confirm = Duration(milliseconds: 300);
@@ -465,6 +469,22 @@ void main() {
     );
   }
 
+  _testStopInspection(
+    'a failed Stop inspection detects a route change during the command',
+  );
+  _testStopInspection(
+    'a second cancellation supersedes a failed Stop inspection',
+    cancelAgain: true,
+  );
+  _testStopInspection(
+    'a failed maintenance Stop inspection restores uplink observation',
+    request: _StopRequest.maintenance,
+  );
+  _testStopInspection(
+    'a failed clear-data Stop inspection waits for the queue to resume',
+    request: _StopRequest.dataClear,
+  );
+
   _testSession(
     'a failed stop retains the last live baseline after a status read error',
     (tester, session) async {
@@ -591,6 +611,102 @@ void main() {
     },
     skip: !Platform.isWindows,
   );
+}
+
+enum _StopRequest { disconnect, maintenance, dataClear }
+
+void _testStopInspection(
+  String name, {
+  _StopRequest request = _StopRequest.disconnect,
+  bool cancelAgain = false,
+}) {
+  _testSession(name, (tester, session) async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    Completer<HostConnection>? nextInspection;
+    var nativeStops = 0;
+    final coordinator = ConnectionCoordinator(
+      database: db,
+      readRuntime: () async => null,
+      inspect: (_, {observedStatus}) async {
+        final pending = nextInspection;
+        nextInspection = null;
+        if (pending != null) return pending.future;
+        return HostConnection((await session.api.readVpnStatus()).status!);
+      },
+      stop: () async {
+        nativeStops++;
+        return const HostConnection(VpnStatus.disconnected);
+      },
+      cancelUplinkRecovery: session.api.cancelUplinkRecovery,
+      disposeStatus: () {},
+    );
+    addTearDown(coordinator.dispose);
+    await coordinator.initialize(observe: false, registerReferences: false);
+
+    session.key = 'wifi';
+    session.signal!();
+    await tester.pump(_window);
+    await tester.pump(_confirm);
+    final old = session.changes.single;
+    expect(old.canRestart(session.token, VpnStatus.connected), isTrue);
+
+    if (request == _StopRequest.dataClear) {
+      await coordinator.pauseForDataClear();
+    }
+    final gate = nextInspection = Completer<HostConnection>();
+    final stopping = switch (request) {
+      _StopRequest.disconnect => coordinator.disconnect(),
+      _StopRequest.maintenance => coordinator.withStoppedVpn<void>(
+        () async => fail('Maintenance requires a successful Stop'),
+      ),
+      _StopRequest.dataClear => coordinator.stopForMaintenance(),
+    };
+    final error = StateError('Stop inspection failed');
+    final failed = expectLater(stopping, throwsA(same(error)));
+    await tester.pump();
+    expect(nextInspection, isNull);
+    expect(old.canRestart(session.token, VpnStatus.connected), isFalse);
+    final before = session.samples;
+    session.key = 'cellular';
+    session.signal!();
+    await tester.pump(_window);
+    expect(session.samples, before);
+    if (cancelAgain) coordinator.cancel();
+    gate.completeError(error);
+    await failed;
+    await tester.pump();
+    expect(nativeStops, 0);
+    expect(coordinator.state.value.issue, 'stopFailed');
+    expect(session.notified.last, VpnStatus.connected);
+
+    if (request == _StopRequest.dataClear) {
+      await expectLater(coordinator.disconnect(), throwsStateError);
+      await tester.pump(_confirm);
+      expect(session.samples, before);
+      coordinator.resumeAfterDataClear();
+      await tester.pump();
+    }
+    await tester.pump(_confirm - const Duration(milliseconds: 1));
+    expect(session.changes, [old]);
+    await tester.pump(const Duration(milliseconds: 1));
+    final expected = cancelAgain ? 1 : 2;
+    expect(session.changes, hasLength(expected));
+    await session.api.observeVpnStatus();
+    session.signal!();
+    await tester.pump(_window);
+    await tester.pump(_confirm);
+    expect(session.changes, hasLength(expected));
+    expect(old.canRestart(session.token, VpnStatus.connected), isFalse);
+    if (cancelAgain) {
+      expect(session.samples, before);
+    } else {
+      expect(
+        session.changes.last.canRestart(session.token, VpnStatus.connected),
+        isTrue,
+      );
+    }
+  });
 }
 
 void _testSession(

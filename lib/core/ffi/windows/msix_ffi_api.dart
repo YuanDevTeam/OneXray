@@ -341,8 +341,8 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   }
 
   @override
-  void cancelUplinkRecovery() {
-    _uplinkGeneration++;
+  VoidCallback cancelUplinkRecovery() {
+    final generation = ++_uplinkGeneration;
     _watchSuspended = true;
     // The coordinator and the native command can both cancel the same session.
     _uplinkBeforeStop = _uplink.suspend() ?? _uplinkBeforeStop;
@@ -352,6 +352,13 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     _readRetry = null;
     _uplinkPending = false;
     _checkedProfile = null;
+    return () {
+      if (generation != _uplinkGeneration || !_watchSuspended) return;
+      // Discard reads started during the suspension and check the live session.
+      _uplinkGeneration++;
+      _watchSuspended = false;
+      _requestUplinkSample();
+    };
   }
 
   Future<String?> _sampleUplink() async {

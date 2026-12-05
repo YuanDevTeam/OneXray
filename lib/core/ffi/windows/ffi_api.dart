@@ -19,7 +19,8 @@ abstract class WindowsFfiApi extends BaseFfiApi {
 
   WindowsFfiApi.base();
 
-  void cancelUplinkRecovery() {}
+  /// The caller can resume observation if its stop request fails before native Stop.
+  VoidCallback? cancelUplinkRecovery() => null;
 
   Future<void> ensureRuntime();
 
