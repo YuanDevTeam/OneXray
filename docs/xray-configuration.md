@@ -428,8 +428,8 @@ TUN 地址只读，隧道 IPv4/IPv6 DNS 与 Apple DoT 域名可编辑，独立�
 Windows Wintun 与 Linux 的托管 TUN 入站显式设置 `autoOutboundsInterface: "auto"`。新建出站连接跟随 Xray 更新后的物理出口。v26.11.9 的 Wintun 在 Wi-Fi 和以太网均有可用默认路由时优先 Wi-Fi，Linux 优先选择 IPv4 默认路由，再在同一地址族内按 metric 选卡。编译运行配置时清除出站和独立下载流中的固定接口名，已有 TCP 连接仍由原连接的生命周期管理。
 Linux 的进程 DNS 使用同一组 Xray socket 控制器。Windows EXE 使用 `-set-dns=false`，由 Wintun 管理进程解析器。
 
-Windows MSIX 使用私有 SOCKS 和 Vole UWP 系统隧道。每次会话启动时，OneXrayCore 从活动以太网、Wi-Fi 或移动宽带的默认路由中选卡，优先 IPv4，再按路由和接口的合计 metric 选择。Core 按地址族绑定出站和进程 DNS，系统保存的 Core 启动参数仅包含 DNS 和配置等运行信息。
-MSIX 的 Flutter 主进程在前台和托盘订阅 Windows 的 IPv4/IPv6 路由、IP 接口和单播地址变化。首个通知开启 200 毫秒合并窗口，到期读取物理出口指纹。出现新出口时，300 毫秒后主动复查。只有两次读到同一新出口且仍是原会话时，连接协调器才串行停止和启动 VPN。切换期间若所有物理出口暂时不可用，Flutter 会等待网络恢复。应用内主动停止、普通断开和过期快照会撤销恢复。
+Windows MSIX 使用私有 SOCKS 和 Vole UWP 系统隧道。每次会话启动时，OneXrayCore 分别为 IPv4 和 IPv6 选择路由与接口合计 metric 最低的可用默认路由。候选网卡包括活动的以太网、Wi-Fi、移动宽带硬件，以及 Hyper-V 登记的宿主机以太网端口。Core 按地址族绑定出站和进程 DNS，系统保存的 Core 启动参数仅包含 DNS 和配置等运行信息。
+MSIX 的 Flutter 主进程在前台和托盘订阅 Windows 的 IPv4/IPv6 路由、IP 接口和单播地址变化。首个通知开启 200 毫秒合并窗口，到期读取包含两个地址族出口的指纹。任一地址族的出口变化时，300 毫秒后主动复查。只有两次读到同一新指纹且仍是原会话时，连接协调器才串行停止和启动 VPN。切换期间若所有出口暂时不可用，Flutter 会等待网络恢复。应用内主动停止、普通断开和过期快照会撤销恢复。
 
 Flutter 订阅 Windows Application 日志中与当前 profile 名匹配的 RasClient 拨号、连接成功、失败和终止事件。订阅就绪、收到事件或回到前台时，Flutter 向 Vole 读取该包的系统 VPN 状态与快照 token。收到通知后还会在 300 毫秒后复查一次，覆盖日志先于 WinRT 状态更新的情况。状态和物理出口稳定时没有周期性查询。订阅失败会在 10 秒后重试注册，回到前台时也会重试。VPN 状态或快照变化时会重新检查物理出口。
 
