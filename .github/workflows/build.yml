@@ -529,7 +529,9 @@ jobs:
         if: matrix.mode == 'exe'
         shell: pwsh
         run: |
-          iwr https://fastforge.dev/install.ps1 | iex
+          $installer = Join-Path $env:RUNNER_TEMP 'install-fastforge.ps1'
+          Invoke-WebRequest https://fastforge.dev/install.ps1 -OutFile $installer
+          & $installer
           "$env:LOCALAPPDATA\fastforge\bin" >> $env:GITHUB_PATH
 
       - name: Resolve stable Inno Setup release

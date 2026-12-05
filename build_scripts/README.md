@@ -38,10 +38,12 @@ set -o pipefail
 curl -fsSL https://fastforge.dev/install.sh | sh
 ```
 
-On Windows, run in PowerShell:
+On Windows, save the script before running it so PowerShell reads its UTF-8 encoding.
 
 ```powershell
-iwr https://fastforge.dev/install.ps1 | iex
+$installer = Join-Path $env:TEMP 'install-fastforge.ps1'
+Invoke-WebRequest https://fastforge.dev/install.ps1 -OutFile $installer
+& $installer
 ```
 
 The installers place the executable in `~/.local/bin` on Linux and
