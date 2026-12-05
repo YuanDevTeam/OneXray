@@ -210,8 +210,8 @@ void main() {
         expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
         expect((await coordinator.configuration).encode(), selected.encode());
         expect(
-          (await coordinator.configuration).policy.xrayOutboundInterfaceName,
-          isEmpty,
+          (await coordinator.configuration).policy.toJson(),
+          isNot(contains('xrayOutboundInterfaceName')),
         );
         expect(validated.last, text);
         expect(

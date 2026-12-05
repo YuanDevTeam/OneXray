@@ -324,11 +324,7 @@ void main() {
 
 class _DialingService extends PolicyEditorService {
   _DialingService(ConnectionCoordinator coordinator)
-    : super(
-        coordinator: coordinator,
-        platform: ConnectionPlatform.macos,
-        validateInterface: false,
-      );
+    : super(coordinator: coordinator, platform: ConnectionPlatform.macos);
 
   ConnectionConfiguration configuration = ConnectionConfiguration();
   bool requireConfirmation = false;

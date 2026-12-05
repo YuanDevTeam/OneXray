@@ -227,7 +227,7 @@ void main() {
     }
   });
 
-  test('Windows and Linux bind fragment helpers to the selected interface', () {
+  test('Windows and Linux let the session bind fragment helpers', () {
     for (final platform in [
       ConnectionPlatform.windows,
       ConnectionPlatform.linux,
@@ -248,17 +248,14 @@ void main() {
           custom: state,
           entries: [node(1)],
           regions: catalog,
-          options: options(
-            platform: platform,
-            interfaceName: 'selected-interface',
-          ),
+          options: options(platform: platform),
         ).config;
         expect(
           _outbound(
             config,
             'fragment',
-          )['streamSettings']['sockopt']['interface'],
-          'selected-interface',
+          )['streamSettings']?['sockopt']?['interface'],
+          isNull,
         );
         expect(state?.toJson(), saved);
       }

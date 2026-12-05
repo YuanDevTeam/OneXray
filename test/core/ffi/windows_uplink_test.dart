@@ -1,0 +1,420 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
+import 'package:onexray/core/ffi/windows/native_api.dart';
+import 'package:onexray/core/ffi/windows/uplink_notifications.dart';
+import 'package:onexray/core/ffi/windows/vpn_status_notifications.dart';
+import 'package:onexray/core/pigeon/messages.g.dart';
+import 'package:onexray/core/pigeon/model.dart';
+
+const _window = Duration(milliseconds: 200);
+const _confirm = Duration(milliseconds: 300);
+
+void main() {
+  _testSession(
+    'one route notification confirms a handover after an idle period',
+    (tester, session) async {
+      await tester.pump(const Duration(seconds: 5));
+      expect(session.statusReads, 1);
+      expect(session.samples, 1);
+      session.key = 'wifi';
+      session.signal!();
+      await tester.pump(const Duration(milliseconds: 199));
+      expect(session.samples, 1);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(session.samples, 2);
+      await tester.pump(const Duration(milliseconds: 299));
+      expect(session.restarts, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(session.restarts, [session.token]);
+      // The VPN's own routes can also generate notifications.
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token]);
+      session.key = 'dock'; // Wi-Fi can stay up when Ethernet wins.
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token, session.token]);
+    },
+  );
+
+  _testSession('bursts are bounded and a transient candidate is discarded', (
+    tester,
+    session,
+  ) async {
+    session.key = 'wifi';
+    for (var i = 0; i < 4; i++) {
+      session.signal!();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(session.samples, 2);
+    session.key = 'dock';
+    session.signal!();
+    await tester.pump(_window);
+    await tester.pump(_confirm);
+    expect(session.restarts, isEmpty);
+  });
+
+  _testSession('a sample begun before the confirmation timer cannot confirm', (
+    tester,
+    session,
+  ) async {
+    session.key = 'wifi';
+    session.signal!();
+    await tester.pump(_window);
+    final blocked = session.nextRead = Completer<String>();
+    session.signal!();
+    await tester.pump(_window);
+    await tester.pump(const Duration(milliseconds: 100));
+    session.key = 'dock';
+    blocked.complete('wifi');
+    await tester.pump();
+    expect(session.samples, 4);
+    expect(session.restarts, isEmpty);
+  });
+
+  _testSession('a notification during a pending sample gets a fresh read', (
+    tester,
+    session,
+  ) async {
+    final blocked = session.nextRead = Completer<String>();
+    session.signal!();
+    await tester.pump(_window);
+    expect(session.samples, 2);
+    session.key = 'wifi';
+    session.signal!();
+    await tester.pump(_window);
+    expect(session.samples, 2);
+    blocked.complete('dock');
+    await tester.pump();
+    expect(session.samples, 3);
+    await tester.pump(_confirm);
+    expect(session.restarts, [session.token]);
+  });
+
+  _testSession(
+    'a stopped provider can recover when the physical route returns',
+    (tester, session) async {
+      session.status = 'disconnecting';
+      session.signal!();
+      await tester.pump(_window);
+      session.status = 'disconnected';
+      session.key = '';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, isEmpty);
+      session.key = 'wifi';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token]);
+
+      session.status = 'connected';
+      await session.api.observeVpnStatus();
+      session.status =
+          'disconnected'; // Ordinary system stop on a working link.
+      session.statusEvents.add(null);
+      await tester.pump();
+      session.key = 'dock';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession('user cancellation and disposal discard pending confirmations', (
+    tester,
+    session,
+  ) async {
+    session.key = 'wifi';
+    session.signal!();
+    await tester.pump(_window);
+    session.api.cancelUplinkRecovery();
+    await tester.pump(_confirm);
+    expect(session.restarts, isEmpty);
+    final oldSignal = session.signal!;
+    session.api.disposeVpnStatus();
+    expect(session.stops, 1);
+    await session.api.observeVpnStatus();
+    final samples = session.samples;
+    session.key = 'dock';
+    oldSignal();
+    await tester.pump(_window);
+    await tester.pump(_confirm);
+    expect(session.samples, samples);
+    expect(session.restarts, isEmpty);
+  });
+
+  _testSession('a new profile cannot confirm an earlier session candidate', (
+    tester,
+    session,
+  ) async {
+    session.key = 'wifi';
+    session.signal!();
+    await tester.pump(_window);
+    session.token = 'vole-session-v2:${'b' * 64}';
+    await tester.pump(_confirm);
+    expect(session.restarts, isEmpty);
+    session.key = 'dock';
+    session.signal!();
+    await tester.pump(_window);
+    await tester.pump(_confirm);
+    expect(session.restarts, [session.token]);
+  });
+
+  _testSession(
+    'failed uplink registration retries without querying a stable VPN',
+    (tester, session) async {
+      session.key = 'wifi';
+      await tester.pump(const Duration(seconds: 10));
+      expect(session.statusReads, 1);
+      expect(session.samples, 1);
+      session.registrationUnavailable = false;
+      await tester.pump(const Duration(seconds: 10));
+      expect(session.signal, isNotNull);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token]);
+      final samples = session.samples;
+      await tester.pump(const Duration(minutes: 1));
+      expect(session.samples, samples);
+    },
+    failRegistration: true,
+  );
+
+  _testSession('a transient uplink read failure gets one delayed retry', (
+    tester,
+    session,
+  ) async {
+    session.key = 'wifi';
+    session.signal!();
+    await tester.pump(_window);
+    final blocked = session.nextRead = Completer<String>();
+    await tester.pump(_confirm);
+    blocked.completeError(StateError('temporarily unavailable'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.restarts, isEmpty);
+    await tester.pump(_confirm);
+    expect(session.restarts, [session.token]);
+  });
+
+  _testSession(
+    'tray notifications and returning to the foreground both sample the route',
+    (tester, session) async {
+      final binding = tester.binding;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      session.key = 'wifi';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token]);
+      session.key = 'new network identity';
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token, session.token]);
+    },
+  );
+
+  _testSession(
+    'a late route event during an explicit stop cannot restart the VPN',
+    (tester, session) async {
+      final gate = session.stopReply = Completer<void>();
+      final stopping = session.api.stopVpn();
+      await tester.pump();
+      session.key = 'wifi';
+      session.statusEvents.add(null);
+      session.signal!();
+      await tester.pump(_window);
+      session.status = 'disconnected';
+      gate.complete();
+      await stopping;
+      await tester.pump();
+      expect(session.statusReads, 2); // Process the queued events after stop.
+      await tester.pump(_confirm);
+      expect(session.statusReads, 3); // Delayed WinRT snapshot.
+      expect(session.samples, 1);
+      expect(session.restarts, isEmpty);
+    },
+  );
+
+  _testSession('status events during a snapshot queue a fresh profile read', (
+    tester,
+    session,
+  ) async {
+    session.status = 'disconnecting';
+    final pending = session.nextStatus = Completer<void>();
+    session.statusEvents.add(null);
+    await tester.pump();
+    session.status = 'disconnected';
+    session.statusEvents.add(null);
+    await tester.pump();
+    expect(session.statusReads, 2);
+    pending.complete();
+    await tester.pump();
+    expect(session.statusReads, 3);
+    expect(session.notified, [
+      VpnStatus.connected,
+      VpnStatus.disconnecting,
+      VpnStatus.disconnected,
+    ]);
+  });
+
+  _testSession('a failed stop restores the true state without a RAS event', (
+    tester,
+    session,
+  ) async {
+    final gate = session.stopReply = Completer<void>();
+    final stopping = session.api.stopVpn();
+    await tester.pump();
+    gate.completeError(StateError('disconnect rejected'));
+    expect((await stopping).state, NativeVpnCommandState.failed);
+    await tester.pump();
+    expect(session.notified, [
+      VpnStatus.connected,
+      VpnStatus.disconnecting,
+      VpnStatus.connected,
+    ]);
+    final reads = session.statusReads;
+    await tester.pump(const Duration(minutes: 1));
+    expect(session.statusReads, reads);
+  });
+
+  _testSession('a status subscription error retries while the tray is idle', (
+    tester,
+    session,
+  ) async {
+    final failed = session.statusEvents;
+    session.statusEvents = StreamController<void>.broadcast(sync: true);
+    failed.addError(StateError('event log temporarily unavailable'));
+    await tester.pump();
+    expect(failed.hasListener, isFalse);
+    await tester.pump(const Duration(seconds: 10));
+    expect(session.statusEvents.hasListener, isTrue);
+    // A new native subscription signals once after registration to catch gaps.
+    session.status = 'disconnected';
+    session.statusEvents.add(null);
+    await tester.pump();
+    expect(session.notified.last, VpnStatus.disconnected);
+    await tester.pump(_confirm);
+    final reads = session.statusReads;
+    await tester.pump(const Duration(minutes: 10));
+    expect(session.statusReads, reads);
+    await failed.close();
+  });
+
+  test('Windows IP Helper subscriptions can be opened and disposed twice', () {
+    for (var i = 0; i < 2; i++) {
+      final stop = listenWindowsUplinkChanges(() {});
+      stop();
+      stop();
+    }
+  }, skip: !Platform.isWindows);
+
+  test(
+    'Windows registers and cancels both real RasClient profile watches',
+    () async {
+      for (final profile in ['OneXray', 'OneXray Dev']) {
+        // The initial signal is sent only after EvtSubscribe succeeds. first
+        // also waits for cancellation to wake and release the worker.
+        await windowsVpnStatusNotifications(profile).first
+            .timeout(const Duration(seconds: 10));
+      }
+    },
+    skip: !Platform.isWindows,
+  );
+}
+
+void _testSession(
+  String name,
+  Future<void> Function(WidgetTester, _Session) body, {
+  bool failRegistration = false,
+}) {
+  testWidgets(name, (tester) async {
+    final session = _Session(registrationUnavailable: failRegistration);
+    try {
+      await session.api.observeVpnStatus();
+      await body(tester, session);
+      expect(session.errors, isEmpty);
+    } finally {
+      session.api.disposeVpnStatus();
+      await session.statusEvents.close();
+    }
+  });
+}
+
+class _Session {
+  var status = 'connected';
+  var key = 'dock';
+  var token = 'vole-session-v2:${'a' * 64}';
+  var statusReads = 0;
+  var samples = 0;
+  var stops = 0;
+  final restarts = <String>[];
+  final errors = <Object>[];
+  final notified = <VpnStatus>[];
+  var statusEvents = StreamController<void>.broadcast(sync: true);
+  VoidCallback? signal;
+  Completer<String>? nextRead;
+  Completer<void>? nextStatus;
+  Completer<void>? stopReply;
+  bool registrationUnavailable;
+  late final WindowsMsixFfiApi api;
+
+  _Session({required this.registrationUnavailable}) {
+    api = WindowsMsixFfiApi(
+      statusNotifications: (_) => statusEvents.stream,
+      subscribeUplink: (callback) {
+        if (registrationUnavailable) {
+          throw StateError('registration unavailable');
+        }
+        signal = callback;
+        return () {
+          signal = null;
+          stops++;
+        };
+      },
+      native: WindowsNativeApi.forTest((request) async {
+        final method = jsonDecode(request)['method'];
+        var snapshot = status;
+        if (method == 'stopVpn') {
+          await stopReply!.future;
+          snapshot = status;
+        } else {
+          expectSync(method, 'getVpnStatus');
+          statusReads++;
+          final pending = nextStatus;
+          nextStatus = null;
+          if (pending != null) await pending.future;
+        }
+        return jsonEncode({
+          'success': true,
+          'error': '',
+          'data': {'status': snapshot, 'snapshotToken': token},
+        });
+      }),
+      readRequest: () async =>
+          StartVpnRequest(null, null, null, null)..snapshotToken = token,
+      readUplink: () async {
+        samples++;
+        final blocked = nextRead;
+        nextRead = null;
+        return blocked == null ? key : await blocked.future;
+      },
+      uplinkChanged: restarts.add,
+      notify: (status) async => notified.add(status),
+      notifyError: errors.add,
+    );
+  }
+}

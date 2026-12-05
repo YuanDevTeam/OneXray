@@ -206,7 +206,7 @@ void main() {
     () {
       final policy = PlatformPolicy.defaults();
       expect(policy.ipv6Enabled, true);
-      expect(policy.xrayOutboundInterfaceName, '');
+      expect(policy.toJson(), isNot(contains('xrayOutboundInterfaceName')));
       expect(policy.logEnabled, false);
       expect(policy.logLevel, 'warning');
       expect(policy.recordDns, true);
@@ -565,58 +565,44 @@ void main() {
     },
   );
 
-  test(
-    'desktop interface selection and Windows policy are explicit and isolated',
-    () {
-      final defaults = PlatformPolicy.defaults();
-      for (final platform in [
+  test('desktop tunnels ignore legacy adapter preferences and preserve Windows policy', () {
+    final defaults = PlatformPolicy.defaults();
+    for (final platform in [
+      ConnectionPlatform.windows,
+      ConnectionPlatform.linux,
+    ]) {
+      expect(
+        defaults.toTun(platform).toJson(),
+        isNot(contains('autoOutboundsInterface')),
+      );
+    }
+    final policy = PlatformPolicy.fromJson({
+      'xrayOutboundInterfaceName': 'Ethernet 2',
+      'windows': {
+        'alwaysOn': true,
+        'allowLocalNetwork': false,
+        'excludedCidrs': ['192.0.2.0/24', '2001:db8::/64'],
+      },
+    });
+    expect(policy.toJson(), isNot(contains('xrayOutboundInterfaceName')));
+    expect(policy.toTun(ConnectionPlatform.windows).onDemandEnabled, isNull);
+    expect(policy.toWindowsPolicy().toJson(), policy.toJson()['windows']);
+    final ipv4 = policy.toJson()..['ipv6Enabled'] = false;
+    final ipv4Policy = PlatformPolicy.fromJson(ipv4);
+    expect(() => ipv4Policy.toWindowsPolicy(), throwsFormatException);
+    expect(
+      () => ipv4Policy.toTun(
         ConnectionPlatform.windows,
-        ConnectionPlatform.linux,
-      ]) {
-        expect(() => defaults.toTun(platform), throwsFormatException);
-      }
-      final policy = PlatformPolicy.fromJson({
-        'xrayOutboundInterfaceName': 'Ethernet 2',
-        'windows': {
-          'alwaysOn': true,
-          'allowLocalNetwork': false,
-          'excludedCidrs': ['192.0.2.0/24', '2001:db8::/64'],
-        },
-      });
-      expect(
-        policy.toTun(ConnectionPlatform.windows).autoOutboundsInterface,
-        'Ethernet 2',
-      );
-      expect(
-        policy.toTun(ConnectionPlatform.linux).autoOutboundsInterface,
-        'Ethernet 2',
-      );
-      for (final platform in [
-        ConnectionPlatform.ios,
-        ConnectionPlatform.macos,
-        ConnectionPlatform.android,
-      ]) {
-        expect(policy.toTun(platform).autoOutboundsInterface, isNull);
-      }
-      expect(policy.toTun(ConnectionPlatform.windows).onDemandEnabled, isNull);
-      expect(policy.toWindowsPolicy().toJson(), policy.toJson()['windows']);
-      final ipv4 = policy.toJson()..['ipv6Enabled'] = false;
-      final ipv4Policy = PlatformPolicy.fromJson(ipv4);
-      expect(() => ipv4Policy.toWindowsPolicy(), throwsFormatException);
-      expect(
-        () => ipv4Policy.toTun(
-          ConnectionPlatform.windows,
-          windowsMode: WindowsMode.msix,
-        ),
-        throwsFormatException,
-      );
-      expect(() => ipv4Policy.toTun(ConnectionPlatform.ios), returnsNormally);
-      expect(ipv4Policy.toJson()['windows']['excludedCidrs'], [
-        '192.0.2.0/24',
-        '2001:db8::/64',
-      ]);
-    },
-  );
+        windowsMode: WindowsMode.msix,
+      ),
+      throwsFormatException,
+    );
+    expect(() => ipv4Policy.toTun(ConnectionPlatform.ios), returnsNormally);
+    expect(ipv4Policy.toJson()['windows']['excludedCidrs'], [
+      '192.0.2.0/24',
+      '2001:db8::/64',
+    ]);
+  });
 
   test(
     'Windows CIDRs reject broad, duplicate, host-bit and DNS exclusions',

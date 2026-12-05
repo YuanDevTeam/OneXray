@@ -5,7 +5,7 @@ import 'package:onexray/service/connect/dialing.dart';
 
 class ServerDialingController extends PolicyEditorController {
   ServerDialingController({super.draft, PolicyEditorService? service})
-    : super(service: service ?? PolicyEditorService(validateInterface: false));
+    : super(service: service ?? PolicyEditorService());
 
   ServerDialingSettings get dialing =>
       ServerDialingSettings.fromJson(group('dialing'));

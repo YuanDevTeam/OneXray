@@ -20,7 +20,6 @@ class SetupView extends StatelessWidget {
   const SetupView({
     super.key,
     required this.state,
-    required this.requiresInterface,
     this.supportsProxy = false,
     this.desktop = false,
     this.failureText,
@@ -28,15 +27,11 @@ class SetupView extends StatelessWidget {
   });
 
   final SetupPageState state;
-  final bool requiresInterface;
   final bool supportsProxy;
   final bool desktop;
   final String? failureText;
   final ValueChanged<SetupAction> onAction;
   bool get _storageBlocked => state.failure?.component == 'database';
-  bool get _requiresInterface =>
-      requiresInterface &&
-      !(supportsProxy && state.captureMode == CaptureMode.proxy);
 
   @override
   Widget build(BuildContext context) {
@@ -165,18 +160,6 @@ class SetupView extends StatelessWidget {
         ),
         const SizedBox(height: 16),
       ],
-      if (_requiresInterface) ...[
-        _SetupRow(
-          icon: LucideIcons.network,
-          title: l.prototypeXrayOutboundInterface,
-          value: state.interfaceName.isEmpty
-              ? l.prototypeNotSelected
-              : state.interfaceName,
-          busy: state.activeAction == SetupAction.chooseInterface,
-          onTap: _action(SetupAction.chooseInterface),
-        ),
-        const SizedBox(height: 16),
-      ],
       _SetupRow(
         icon: LucideIcons.globe2,
         title: l.prototypeDirectRegions,
@@ -249,9 +232,7 @@ class SetupView extends StatelessWidget {
       SetupActionButton(
         label: l.prototypeGoToHome,
         busy: state.activeAction == SetupAction.finish,
-        onPressed: state.ready(requiresInterface: _requiresInterface)
-            ? _action(SetupAction.finish)
-            : null,
+        onPressed: state.localReady ? _action(SetupAction.finish) : null,
       ),
     ],
     SetupStep.complete => const [],

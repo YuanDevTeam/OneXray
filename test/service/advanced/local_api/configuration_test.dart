@@ -540,16 +540,14 @@ void main() {
       };
       expect((await api.compile(request))['status'], 'failed');
       (request['options'] as Map)['windowsMode'] = 'msix';
-      expect((await api.compile(request))['status'], 'failed');
-      (request['options'] as Map)['interfaceName'] = 'Ethernet';
       final result = await api.compile(request);
       expect(result['status'], 'passed');
       final config = jsonDecode(result['compiledConfig'] as String);
       expect(config['inbounds'].single['protocol'], 'socks');
       expect(config['dns']['servers'].length, 1);
       expect(
-        config['outbounds'].first['streamSettings']['sockopt']['interface'],
-        'Ethernet',
+        config['outbounds'].first['streamSettings']?['sockopt']?['interface'],
+        isNull,
       );
     },
   );

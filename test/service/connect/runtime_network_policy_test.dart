@@ -177,10 +177,11 @@ void main() {
           },
         };
         expect(
-          () => validateLocalDnsNetworkPolicy(config, requiresInterface: true),
+          () =>
+              validateLocalDnsNetworkPolicy(config, requiresProtectedDns: true),
           throwsFormatException,
         );
-        validateLocalDnsNetworkPolicy(config, requiresInterface: false);
+        validateLocalDnsNetworkPolicy(config, requiresProtectedDns: false);
       }
     }
   });
@@ -198,7 +199,7 @@ void main() {
       },
     };
     final source = jsonEncode(config);
-    validateLocalDnsNetworkPolicy(config, requiresInterface: true);
+    validateLocalDnsNetworkPolicy(config, requiresProtectedDns: true);
     expect(jsonEncode(config), source);
   });
 }

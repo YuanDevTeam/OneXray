@@ -173,7 +173,7 @@ Alive 只表示探测 URL 的 HTTP 可达性，不表示 Netflix 解锁、AI 服
 `streamSettings.finalmask.tcp` 中的 `type: fragment`，其 settings 为
 `packets: tlshello`、`length: 100-200`、`delay: 10-20`。
 运行把接入节点接到该出站；智能最终出口链路保持 `最终出口 → 接入 → fragment`，balancer 仍选择完整链路。
-Windows/Linux 给 fragment 的物理 socket 绑定已选网卡。
+Windows/Linux 的 fragment 物理连接使用当前会话的自动出口。
 
 常规路由导入后保留辅助出站的自定义参数，编辑其他字段不重写它们。
 高级模板存在该 freedom 出站即开启，填槽时自动接入所选节点，参数仍由模板管理。
@@ -420,16 +420,20 @@ Core 与本地入口就绪后，先保存本设备私有恢复记录，再写入
 自动模式只读观察系统代理设置变化，不把 metrics 不可用或外部改代理当作 Core 已停止。
 崩溃/掉电后的记录在下次同用户启动时恢复，不能承诺即时清理；手动填写的系统/浏览器代理不由 App 自动还原。
 
-以下网卡、隧道 DNS 与原生平台选项适用于 TUN；代理保留相应草稿供切回时使用。
+以下隧道 DNS 与原生平台选项适用于 TUN；代理保留相应草稿供切回时使用。
 
 TUN 地址只读，隧道 IPv4/IPv6 DNS 与 Apple DoT 域名可编辑，独立于路由 DNS，保存在平台策略 JSON。
 原生 DNS 必须是对应地址族 IP；DoT 域名不是搜索域，需与服务器证书匹配。
 有效设置变化按已连接确认重连；停用的域名/IPv6 设置保留，不因其变化重连。
-Windows/Linux 给 Xray 明确绑定已选网卡，Vole 不新增绑定要求，Raw 不能覆盖。
-Windows EXE 使用 Xray 原生 TUN/Wintun，MSIX 使用私有 SOCKS 和 Vole UWP 系统隧道。
-两种 Windows 模式均使用 libXray 桌面 Core：MSIX 传入 `-set-dns=true`，
-用隧道 DNS 和所选物理网卡设置进程 resolver；EXE 传入 `-set-dns=false`，由 Xray 原生 TUN 管理 resolver。
-该开关不修改系统网卡 DNS。
+Windows Wintun 与 Linux 的托管 TUN 入站显式设置 `autoOutboundsInterface: "auto"`。新建出站连接跟随 Xray 更新后的物理出口。v26.11.9 的 Wintun 在 Wi-Fi 和以太网均有可用默认路由时优先 Wi-Fi，Linux 优先选择 IPv4 默认路由，再在同一地址族内按 metric 选卡。编译运行配置时清除出站和独立下载流中的固定接口名，已有 TCP 连接仍由原连接的生命周期管理。
+Linux 的进程 DNS 使用同一组 Xray socket 控制器。Windows EXE 使用 `-set-dns=false`，由 Wintun 管理进程解析器。
+
+Windows MSIX 使用私有 SOCKS 和 Vole UWP 系统隧道。每次会话启动时，OneXrayCore 从活动以太网、Wi-Fi 或移动宽带的默认路由中选卡，优先 IPv4，再按路由和接口的合计 metric 选择。Core 按地址族绑定出站和进程 DNS，系统保存的 Core 启动参数仅包含 DNS 和配置等运行信息。
+MSIX 的 Flutter 主进程在前台和托盘订阅 Windows 的 IPv4/IPv6 路由、IP 接口和单播地址变化。首个通知开启 200 毫秒合并窗口，到期读取物理出口指纹。出现新出口时，300 毫秒后主动复查。只有两次读到同一新出口且仍是原会话时，连接协调器才串行停止和启动 VPN。切换期间若所有物理出口暂时不可用，Flutter 会等待网络恢复。应用内主动停止、普通断开和过期快照会撤销恢复。
+
+Flutter 订阅 Windows Application 日志中与当前 profile 名匹配的 RasClient 拨号、连接成功、失败和终止事件。订阅就绪、收到事件或回到前台时，Flutter 向 Vole 读取该包的系统 VPN 状态与快照 token。收到通知后还会在 300 毫秒后复查一次，覆盖日志先于 WinRT 状态更新的情况。状态和物理出口稳定时没有周期性查询。订阅失败会在 10 秒后重试注册，回到前台时也会重试。VPN 状态或快照变化时会重新检查物理出口。
+
+Flutter 完全退出后由 Windows 管理 VPN 生命周期，系统下次启动该配置时 Core 会重新选卡。升级前已保存的系统 VPN 配置若包含旧版网卡参数，从 OneXray 连接一次即可重新发布，之后可直接从 Windows 设置连接。App 发现仍在运行的旧版固定网卡会话时也会重新发布。
 
 EXE 默认 `autoSystemWfpBlockLeak: ["dns"]`，Raw/提供方显式列表保留，`[]` 可关闭该项；不启用 `misconfigtun`。
 Core v26.10.31 起，`dns` 包含 UDP/TCP 53、Windows DNS Client、TCP/UDP 853（DoT/DoQ）；
@@ -539,7 +543,7 @@ Geodata 始终使用唯一平铺 datDir，启动不复制文件；SE 跨容器�
 业务层无统一状态轮询或启停缓存，操作前查询平台；UI 状态只展示。
 Apple 使用 NE 状态通知，Android 使用资源查询/生命周期广播/进程退出通知；EXE 用进程句柄退出，
 Linux 用自身 exitCode 或接管 pidfd（不支持时报错，不降级轮询）。
-仅 MSIX 内部每 5 秒检查系统 VPN，启停有界快速确认，不随隐藏/失焦停止。
+MSIX 在前台和托盘均由系统通知触发状态读取。应用内启停命令在返回前做有超时的快速确认。
 startVpn/stopVpn 成功返回已确认状态，不仅是“提交命令”；只读返回不通过回调绕行，运行描述来自已确认 backend 的对应启动快照。
 
 Android 每次原生启动使用内部单调 request ID，启动 Intent、Binder 查询和状态广播携带相同身份，

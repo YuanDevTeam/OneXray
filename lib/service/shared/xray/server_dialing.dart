@@ -13,7 +13,6 @@ abstract final class ManagedServerDialing {
   static List<String> apply({
     required List<Map<String, dynamic>> outbounds,
     required EffectiveServerDialing settings,
-    String? interfaceName,
   }) {
     final domains = <String>{};
     final fragment = outbounds.where(XrayFragment.matches).firstOrNull;
@@ -34,7 +33,6 @@ abstract final class ManagedServerDialing {
       } else {
         sockopt.remove('happyEyeballs');
       }
-      if (interfaceName != null) sockopt['interface'] = interfaceName;
     }
 
     void collect(List<String> addresses) {

@@ -63,7 +63,6 @@ enum AppPageDestination {
   androidAutomation("android-automation"),
   androidApps("android-apps"),
   windowsVpn("windows-vpn"),
-  outboundInterface("outbound-interface"),
   routingData("routing-data"),
   routingDataAdd("routing-data-add"),
   routingDataFile("routing-data-file"),

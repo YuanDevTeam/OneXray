@@ -15,6 +15,10 @@ class StartVpnRequest {
   String captureMode;
   bool autoSetSystemProxy;
 
+  // A saved MSIX profile from before automatic binding needs one new snapshot.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  bool legacyWindowsUplink = false;
+
   StartVpnRequest(
     this.tun,
     this.socksPort,
@@ -28,6 +32,9 @@ class StartVpnRequest {
 
   factory StartVpnRequest.fromJson(Map<String, dynamic> json) {
     final request = _$StartVpnRequestFromJson(json);
+    final tun = json['tun'];
+    request.legacyWindowsUplink =
+        tun is Map && tun['autoOutboundsInterface'] is String;
     if (!const {'tun', 'proxy'}.contains(request.captureMode)) {
       throw const FormatException('Invalid capture mode');
     }
@@ -202,6 +209,8 @@ class TestXrayRequest {
 }
 
 enum LibXrayMethod {
+  @JsonValue("getWindowsVpnUplink")
+  getWindowsVpnUplink,
   @JsonValue("getFreePorts")
   getFreePorts,
   @JsonValue("convertShareLinksToXrayJson")

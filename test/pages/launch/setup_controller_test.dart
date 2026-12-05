@@ -8,7 +8,6 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/service/settings/language/locale.dart';
 import 'package:onexray/pages/launch/setup/controller.dart';
-import 'package:onexray/pages/launch/setup/selectors.dart';
 import 'package:onexray/pages/launch/setup/view.dart';
 import 'package:onexray/pages/connect/routing/smart/regions.dart';
 import 'package:onexray/pages/main/url.dart';
@@ -18,7 +17,6 @@ import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/connect/routing/region_catalog.dart';
 import 'package:onexray/service/launch/setup.dart';
-import 'package:onexray/service/advanced/tunnel/interface.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
@@ -108,7 +106,7 @@ void main() {
       addTearDown(controller.close);
       await _idle(controller);
       expect(controller.state.regions, isNull);
-      expect(controller.state.ready(requiresInterface: false), isTrue);
+      expect(controller.state.localReady, isTrue);
       expect(service.finishes, 0);
       await controller.finish();
       expect(service.savedRegions, isNull);
@@ -166,10 +164,7 @@ void main() {
       final controller = SetupController(service: service);
       addTearDown(controller.close);
       await _idle(controller);
-      expect(
-        controller.state.ready(requiresInterface: service.requiresInterface),
-        !service.requiresInterface,
-      );
+      expect(controller.state.localReady, isTrue);
 
       final router = GoRouter(
         initialLocation: '/setup',
@@ -181,7 +176,6 @@ void main() {
                   bloc: controller,
                   builder: (context, state) => SetupView(
                     state: state,
-                    requiresInterface: service.requiresInterface,
                     onAction: (action) =>
                         controller.handleAction(context, action),
                   ),
@@ -189,38 +183,29 @@ void main() {
           ),
           ...RouterPath.router.configuration.routes
               .whereType<GoRoute>()
-              .where(
-                (route) =>
-                    route.path == '/setup/interface' ||
-                    route.path == '/setup/region',
-              )
+              .where((route) => route.path == '/setup/region')
               .map(
-                (route) => route.path == '/setup/region'
-                    ? GoRoute(
-                        path: route.path,
-                        redirect: route.redirect,
-                        builder: (context, state) {
-                          final page = route.builder!(
-                            context,
-                            state,
-                          ) as DirectRegionsPage;
-                          return DirectRegionsPage(
-                            selectedCodes: page.selectedCodes,
-                            loadRegions: () async => RegionCatalog.fromJson(
-                              {
-                                'geosite': <String, dynamic>{},
-                                'geoip': {
-                                  for (final code in ['CN', 'RU', 'US'])
-                                    code: [code],
-                                },
-                              },
-                              geositeCodes: [],
-                              geoipCodes: ['CN', 'RU', 'US'],
-                            ),
-                          );
+                (route) => GoRoute(
+                  path: route.path,
+                  redirect: route.redirect,
+                  builder: (context, state) {
+                    final page =
+                        route.builder!(context, state) as DirectRegionsPage;
+                    return DirectRegionsPage(
+                      selectedCodes: page.selectedCodes,
+                      loadRegions: () async => RegionCatalog.fromJson(
+                        {
+                          'geosite': <String, dynamic>{},
+                          'geoip': {
+                            for (final code in ['CN', 'RU', 'US']) code: [code],
+                          },
                         },
-                      )
-                    : route,
+                        geositeCodes: [],
+                        geoipCodes: ['CN', 'RU', 'US'],
+                      ),
+                    );
+                  },
+                ),
               ),
         ],
       );
@@ -238,16 +223,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      if (service.requiresInterface) {
-        await tester.tap(find.text('Xray outbound interface'));
-        await tester.pumpAndSettle();
-        expect(find.byType(SetupInterfacePage), findsOneWidget);
-        await tester.tap(find.text('Ethernet').last);
-        await tester.pumpAndSettle();
-        expect(controller.state.interfaceName, 'Ethernet');
-        expect(controller.state.step, SetupStep.configuration);
-        expect(service.savedInterface, '');
-      }
+      expect(find.text('Xray outbound interface'), findsNothing);
 
       await tester.tap(find.text('Choose your country or region'));
       await tester.pumpAndSettle();
@@ -272,10 +248,6 @@ void main() {
       await tester.tap(find.text('Go to Home'));
       await tester.pumpAndSettle();
       expect(service.savedRegions, ['CN']);
-      expect(
-        service.savedInterface,
-        service.requiresInterface ? 'Ethernet' : '',
-      );
       expect(controller.state.step, SetupStep.complete);
       expect(tester.takeException(), isNull);
     });
@@ -310,7 +282,6 @@ class _SetupService extends SetupService {
   bool saveFailure = false;
   String? suggestedRegion = 'RU';
   List<String>? savedRegions;
-  String savedInterface = '';
   int preparations = 0;
   int finishes = 0;
 
@@ -328,31 +299,17 @@ class _SetupService extends SetupService {
 
   @override
   Future<ConnectionConfiguration> configuration() async =>
-      ConnectionConfiguration(
-        policy: PlatformPolicy.fromJson({
-          'xrayOutboundInterfaceName': savedInterface,
-        }),
-      );
+      ConnectionConfiguration();
 
   @override
   Future<List<String>> regionCodes() async => ['CN', 'RU', 'US'];
 
   @override
-  Future<List<OutboundInterfaceOption>> interfaces() async => [
-    const OutboundInterfaceOption('Ethernet', ['192.0.2.2'], true),
-  ];
-
-  @override
   Future<String?> suggestRegion() async => suggestedRegion;
 
   @override
-  Future<void> finish({
-    required String interfaceName,
-    List<String>? regions,
-    CaptureMode? captureMode,
-  }) async {
+  Future<void> finish({List<String>? regions, CaptureMode? captureMode}) async {
     if (saveFailure) throw StateError('Cannot save');
-    savedInterface = interfaceName;
     savedRegions = regions;
     finishes++;
     step = SetupStep.complete;

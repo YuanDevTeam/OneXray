@@ -305,7 +305,7 @@ void main() {
       expect(find.byKey(const ValueKey('tunnel-open-apple')), findsNothing);
       expect(find.text(l.prototypeIpv4TunAddress), findsNothing);
       expect(find.text(l.desktopSystemProxyUnavailable), findsOneWidget);
-      expect(controller.value['xrayOutboundInterfaceName'], 'Ethernet');
+      expect(controller.value, isNot(contains('xrayOutboundInterfaceName')));
       final field = find.descendant(
         of: find.byKey(const ValueKey('desktop-proxy-port')),
         matching: find.byType(TextField),

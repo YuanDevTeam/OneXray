@@ -13,11 +13,10 @@ import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/advanced/policy_editor.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
 import 'package:onexray/service/connect/settings.dart';
-import 'package:onexray/service/advanced/tunnel/interface.dart';
 import 'package:onexray/service/advanced/tunnel/apple/removal.dart';
 import 'package:onexray/service/shared/failure.dart';
 
-enum TunnelDestination { dns, network, apple, android, windows, interface }
+enum TunnelDestination { dns, network, apple, android, windows }
 
 typedef OpenTunnelPage = Future<bool?> Function(
   BuildContext context,
@@ -49,9 +48,6 @@ class PolicyEditorPageState {
   final bool appleCapabilitiesLoading;
   final bool? apnsPresetApplicable;
   final bool apnsPresetChecking;
-  final List<OutboundInterfaceOption> interfaces;
-  final bool interfacesLoading;
-  final bool interfacesFailed;
   final bool? appleSystemExtension;
   final bool appleVpnRemovalLoading;
   final bool appleVpnRemovalBusy;
@@ -72,9 +68,6 @@ class PolicyEditorPageState {
     this.appleCapabilitiesLoading = false,
     this.apnsPresetApplicable,
     this.apnsPresetChecking = false,
-    List<OutboundInterfaceOption> interfaces = const [],
-    this.interfacesLoading = true,
-    this.interfacesFailed = false,
     this.appleSystemExtension,
     this.appleVpnRemovalLoading = false,
     this.appleVpnRemovalBusy = false,
@@ -82,8 +75,7 @@ class PolicyEditorPageState {
     this.appleVpnRemovalRestartRequired = false,
     this.systemProxySupported,
     this.systemProxyLoading = false,
-  }) : androidAppNames = Map<String, String>.unmodifiable(androidAppNames),
-       interfaces = List<OutboundInterfaceOption>.unmodifiable(interfaces);
+  }) : androidAppNames = Map<String, String>.unmodifiable(androidAppNames);
 
   PolicyEditorPageState copyWith({
     Object? draft = _notProvided,
@@ -97,9 +89,6 @@ class PolicyEditorPageState {
     bool? appleCapabilitiesLoading,
     Object? apnsPresetApplicable = _notProvided,
     bool? apnsPresetChecking,
-    List<OutboundInterfaceOption>? interfaces,
-    bool? interfacesLoading,
-    bool? interfacesFailed,
     Object? appleSystemExtension = _notProvided,
     bool? appleVpnRemovalLoading,
     bool? appleVpnRemovalBusy,
@@ -130,9 +119,6 @@ class PolicyEditorPageState {
         ? this.apnsPresetApplicable
         : apnsPresetApplicable as bool?,
     apnsPresetChecking: apnsPresetChecking ?? this.apnsPresetChecking,
-    interfaces: interfaces ?? this.interfaces,
-    interfacesLoading: interfacesLoading ?? this.interfacesLoading,
-    interfacesFailed: interfacesFailed ?? this.interfacesFailed,
     appleSystemExtension: identical(appleSystemExtension, _notProvided)
         ? this.appleSystemExtension
         : appleSystemExtension as bool?,
@@ -610,10 +596,6 @@ class PolicyEditorController extends PageCubit<PolicyEditorPageState> {
     }
     if (wifiConflict) {
       return l.prototypeWifiActionConflict;
-    }
-    if (service.requiresInterface &&
-        (value['xrayOutboundInterfaceName'] as String).trim().isEmpty) {
-      return l.prototypeChooseInterfaceBeforeSaving;
     }
     return null;
   }

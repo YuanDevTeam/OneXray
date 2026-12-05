@@ -13,7 +13,6 @@ import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/shared/share/configuration_transfer.dart';
-import 'package:onexray/service/connect/platform_requirements.dart';
 import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
@@ -213,11 +212,6 @@ class ConnectionPreparation {
       originalSelectionName = source.name;
     }
     final proxyMode = policy.usesProxy(platform);
-    final requirements = ConnectionPlatformRequirements(platform: platform);
-    await requirements.ensureOutboundInterface(
-      policy.xrayOutboundInterfaceName,
-      proxyMode: proxyMode,
-    );
     String? raw = rawDraft;
     String? rawName;
     RoutingConfiguration? custom = customDraft;
@@ -433,7 +427,6 @@ class ConnectionPreparation {
         dialing: effectivePolicy.dialing,
         tunDnsIpv4Address: runtimeDns.ipv4Address,
         tunDnsIpv6Address: runtimeDns.ipv6Address,
-        interfaceName: proxyMode ? '' : policy.xrayOutboundInterfaceName,
         logEnabled: policy.logEnabled,
         logLevel: policy.logLevel,
         dnsLog: policy.recordDns,

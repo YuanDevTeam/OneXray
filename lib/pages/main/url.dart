@@ -22,7 +22,6 @@ import 'package:onexray/pages/advanced/tunnel/android/page.dart';
 import 'package:onexray/pages/advanced/tunnel/android/automation/page.dart';
 import 'package:onexray/pages/advanced/tunnel/android/apps.dart';
 import 'package:onexray/pages/advanced/tunnel/windows/page.dart';
-import 'package:onexray/pages/advanced/tunnel/interface/page.dart';
 import 'package:onexray/pages/advanced/xray/geodata/page.dart';
 import 'package:onexray/pages/advanced/xray/geodata/add.dart';
 import 'package:onexray/pages/advanced/xray/geodata/detail.dart';
@@ -41,7 +40,6 @@ import 'package:onexray/pages/shared/widgets/adaptive_dialog.dart';
 import 'package:onexray/pages/shared/widgets/page_app_bar.dart';
 import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/launch/setup/page.dart';
-import 'package:onexray/pages/launch/setup/selectors.dart';
 import 'package:onexray/pages/servers/import/page.dart';
 import 'package:onexray/pages/servers/page.dart';
 import 'package:onexray/pages/servers/details.dart';
@@ -103,13 +101,6 @@ abstract final class RouterPath {
       GoRoute(
         path: '/setup/privacy',
         builder: (_, _) => const SetupPrivacyPage(),
-      ),
-      GoRoute(
-        path: '/setup/interface',
-        redirect: (_, state) =>
-            state.extra is SetupInterfaceParams ? null : RouterPath.setup,
-        builder: (_, state) =>
-            SetupInterfacePage(params: state.extra as SetupInterfaceParams),
       ),
       GoRoute(
         path: '/setup/region',
@@ -342,20 +333,7 @@ final _pageRoutes = <_PageRoute>[
     AppPageDestination.windowsVpn,
     (_, state) => _withExtra<PolicyEditorDraft>(
       state,
-      (draft) => WindowsVpnPage(
-        draft: draft,
-        openInterface: (context, draft) => context.pushScoped<bool>(
-          AppPageDestination.outboundInterface,
-          extra: draft,
-        ),
-      ),
-    ),
-  ),
-  _route(
-    AppPageDestination.outboundInterface,
-    (_, state) => _withExtra<PolicyEditorDraft>(
-      state,
-      (draft) => OutboundInterfacePage(draft: draft),
+      (draft) => WindowsVpnPage(draft: draft),
     ),
   ),
   _route(

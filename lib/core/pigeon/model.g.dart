@@ -178,6 +178,7 @@ Map<String, dynamic> _$LibXrayInvokeRequestToJson(
 };
 
 const _$LibXrayMethodEnumMap = {
+  LibXrayMethod.getWindowsVpnUplink: 'getWindowsVpnUplink',
   LibXrayMethod.getFreePorts: 'getFreePorts',
   LibXrayMethod.convertShareLinksToXrayJson: 'convertShareLinksToXrayJson',
   LibXrayMethod.decodeSubscriptionText: 'decodeSubscriptionText',

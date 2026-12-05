@@ -34,7 +34,6 @@ class PolicyEditorService {
   final ConnectionCoordinator coordinator;
   final ConnectionPlatform platform;
   final WindowsMode windowsMode;
-  final bool validateInterface;
   final Future<int?> Function() _reservedApiPort;
   final Future<({bool supported, String? reason})> Function()? _proxyCapability;
   final Future<bool> Function()? _supportsApnsProxyPreset;
@@ -43,7 +42,6 @@ class PolicyEditorService {
     ConnectionCoordinator? coordinator,
     ConnectionPlatform? platform,
     WindowsMode? windowsMode,
-    this.validateInterface = true,
     Future<int?> Function()? reservedApiPort,
     Future<({bool supported, String? reason})> Function()? proxyCapability,
     Future<bool> Function()? supportsApnsProxyPreset,
@@ -77,11 +75,6 @@ class PolicyEditorService {
           AppHostApi().appleVpnCapabilities().then(
             (value) => value.serviceExclusions,
           ));
-
-  bool get requiresInterface =>
-      validateInterface &&
-      (platform == ConnectionPlatform.windows ||
-          platform == ConnectionPlatform.linux);
 
   bool get supportsProxy =>
       platform == ConnectionPlatform.macos ||
@@ -118,11 +111,6 @@ class PolicyEditorService {
               .toList();
     }
     final policy = PlatformPolicy.fromJson(value);
-    if (!policy.usesProxy(platform) &&
-        requiresInterface &&
-        policy.xrayOutboundInterfaceName.trim().isEmpty) {
-      throw const FormatException('Network interface is required');
-    }
     if (policy.usesProxy(platform)) {
       // Tunnel-only drafts stay stored without becoming proxy requirements.
     } else if (supportsWindowsSystemVpn) {
@@ -339,12 +327,9 @@ class PolicyEditorService {
       final tun = policy.toTun(platform).toJson();
       if (tun['enableDot'] != true) tun.remove('dnsServerName');
       result['apple'] = tun;
-    } else {
-      result['interface'] = policy.xrayOutboundInterfaceName;
-      if (platform == ConnectionPlatform.windows &&
-          (windowsMode ?? windowsBuildMode) == WindowsMode.msix) {
-        result['windows'] = json['windows'];
-      }
+    } else if (platform == ConnectionPlatform.windows &&
+        (windowsMode ?? windowsBuildMode) == WindowsMode.msix) {
+      result['windows'] = json['windows'];
     }
     return result;
   }

@@ -19,6 +19,8 @@ abstract class WindowsFfiApi extends BaseFfiApi {
 
   WindowsFfiApi.base();
 
+  void cancelUplinkRecovery() {}
+
   Future<void> ensureRuntime();
 
   Future<bool?> cleanupStaleCore() async => null;

@@ -117,6 +117,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   Future<void>? _initializing;
   Future<void>? _connectRequested;
   StreamSubscription<VpnStatus>? _statusSubscription;
+  StreamSubscription<String>? _uplinkSubscription;
   Timer? _trafficPoll;
   bool _refreshing = false;
   bool _readingTraffic = false;
@@ -228,6 +229,8 @@ class ConnectionCoordinator with WidgetsBindingObserver {
               _onNativeStatus,
               onError: _onStatusError,
             );
+            _uplinkSubscription ??= AppFlutterApi().windowsUplinkChanged.stream
+                .listen(_onWindowsUplinkChanged);
             await _observeStatus();
           }
           var current = await _inspect(await _currentRuntime());
@@ -259,6 +262,8 @@ class ConnectionCoordinator with WidgetsBindingObserver {
         .catchError((Object error, StackTrace stack) {
           unawaited(_statusSubscription?.cancel());
           _statusSubscription = null;
+          unawaited(_uplinkSubscription?.cancel());
+          _uplinkSubscription = null;
           _initializing = null;
           _disposeStatus();
           state.value = ConnectionView(
@@ -538,6 +543,19 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _onWindowsUplinkChanged(String token) async {
+    if (_closed) return;
+    final generation = _cancellationGeneration;
+    try {
+      await initialize();
+      final next = await configuration;
+      if (_closed || generation != _cancellationGeneration) return;
+      await apply(next, connect: true, windowsSessionToken: token);
+    } catch (error) {
+      ygLogger('Windows VPN uplink reconnect: $error');
+    }
+  }
+
   Future<void> connect() =>
       _connectRequested ??= _connectOnce(_cancellationGeneration)
           .whenComplete(() => _connectRequested = null);
@@ -567,6 +585,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     bool affectsRuntime = true,
     bool allowReconnect = true,
     String? expectedConfiguration,
+    String? windowsSessionToken,
     Future<void> Function()? writeAssets,
     Future<void> Function()? validateAssets,
     ConfigurationImportDraft? imported,
@@ -585,8 +604,22 @@ class ConnectionCoordinator with WidgetsBindingObserver {
           stored.encode() != expectedConfiguration) {
         throw const ConnectionHostException('configurationChanged');
       }
+      if (windowsSessionToken != null) {
+        if (stored.policy.usesProxy(ConnectionPlatform.windows)) return;
+        // A harmless edit may have committed while the handover was queued.
+        next = stored;
+      }
       next = await OrdinaryPlanService(db).retain(stored, next);
-      final knownRuntime = await _currentRuntime();
+      final knownRuntime = windowsSessionToken == null
+          ? await _currentRuntime()
+          : await _readRuntime();
+      if (windowsSessionToken != null &&
+          (knownRuntime == null ||
+              knownRuntime.platform != ConnectionPlatform.windows ||
+              knownRuntime.isProxy ||
+              knownRuntime.request.snapshotToken != windowsSessionToken)) {
+        return;
+      }
       late final HostConnection current;
       var reconnectAfterCleanup = false;
       try {
@@ -824,6 +857,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   }
 
   void cancel() {
+    AppHostApi().cancelUplinkRecovery();
     _cancellationGeneration++;
     if (_cancel?.isCompleted == false) _cancel!.complete();
   }
@@ -1225,6 +1259,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     if (_observingLifecycle) WidgetsBinding.instance.removeObserver(this);
     cancel();
     unawaited(_statusSubscription?.cancel());
+    unawaited(_uplinkSubscription?.cancel());
     _disposeStatus();
     _trafficPoll?.cancel();
     startupProbeFailure.dispose();

@@ -445,15 +445,7 @@ Map<String, dynamic> _compileSmart(
   settings: ConnectionSettings(smart: smart),
   entries: [node(1)],
   regions: regions ?? catalog,
-  options: options(
-    platform: platform,
-    ipv6: ipv6,
-    interfaceName: switch (platform) {
-      ConnectionPlatform.windows => 'Ethernet',
-      ConnectionPlatform.linux => 'eth0',
-      _ => '',
-    },
-  ),
+  options: options(platform: platform, ipv6: ipv6),
 ).config;
 
 List<Map<String, dynamic>> _rules(Map<String, dynamic> config) =>

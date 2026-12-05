@@ -1,11 +1,9 @@
-/// Local DNS URLs dial outside Xray routing and do not receive outbound
-/// sockopt.interface. Reject them when an outbound interface is required;
-/// never silently change the user's transport or address.
+/// Desktop tunnels require DNS to use their protected outbound path.
 void validateLocalDnsNetworkPolicy(
   Map<String, dynamic> config, {
-  required bool requiresInterface,
+  required bool requiresProtectedDns,
 }) {
-  if (!requiresInterface) return;
+  if (!requiresProtectedDns) return;
   final dns = config['dns'];
   if (dns is! Map) return;
   final servers = dns['servers'];

@@ -156,7 +156,6 @@ class LinuxFfiApi extends BaseFfiApi {
       await errorFile.writeAsString('', flush: true);
       final arguments = desktopCoreRunArguments(
         dns: tun?.tunDnsIPv4 ?? '',
-        interfaceName: tun?.autoOutboundsInterface ?? '',
         configPath: inputs,
         errorFile: errorFile.path,
       );

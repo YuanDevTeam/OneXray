@@ -27,7 +27,6 @@ void main() {
       ManagedServerDialing.apply(
         outbounds: values,
         settings: const EffectiveServerDialing(domainStrategy: 'AsIs'),
-        interfaceName: 'eth0',
       ),
       isEmpty,
     );
@@ -128,16 +127,12 @@ void main() {
       value['streamSettings']['tlsSettings'] = {'serverName': 'sni.example'};
       value['streamSettings']['wsSettings'] = {'host': 'header.example'};
       expect(
-        ManagedServerDialing.apply(
-          outbounds: [value],
-          settings: dualStack,
-          interfaceName: 'eth0',
-        ),
+        ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
         ['entry.example'],
       );
       expect(_sockopt(value), {
         'mark': 7,
-        'interface': 'eth0',
+        'interface': 'old0',
         'tcpFastOpen': true,
         'domainStrategy': 'UseIP',
         'happyEyeballs': {'tryDelayMs': 250},
@@ -272,18 +267,13 @@ void main() {
           final settingsBefore = JsonTool.copyMap(value['settings']);
           final storageBefore = JsonTool.copyMap(stream['xdriveSettings']);
           expect(
-            ManagedServerDialing.apply(
-              outbounds: [value],
-              settings: dualStack,
-              interfaceName: 'eth0',
-            ),
+            ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
             [pathStyle == false ? 'tunnel.storage.example' : 'storage.example'],
           );
           expect(_sockopt(value), {
             'mark': 7,
             'domainStrategy': 'UseIP',
             'happyEyeballs': {'tryDelayMs': 250},
-            'interface': 'eth0',
           });
           expect(value['settings'], settingsBefore);
           expect(stream['xdriveSettings'], storageBefore);
@@ -363,7 +353,6 @@ void main() {
       ManagedServerDialing.apply(
         outbounds: [value, helper],
         settings: dualStack,
-        interfaceName: 'eth0',
       ),
       ['tunnel.storage.example'],
     );
@@ -371,7 +360,6 @@ void main() {
     expect(_sockopt(helper), {
       'domainStrategy': 'UseIP',
       'happyEyeballs': {'tryDelayMs': 250},
-      'interface': 'eth0',
     });
     expect(helper['streamSettings']['finalmask'], maskBefore);
   });
@@ -471,7 +459,6 @@ void main() {
         ManagedServerDialing.apply(
           outbounds: [first, second, helper, direct],
           settings: dualStack,
-          interfaceName: 'eth0',
         ),
         ['first.example', 'second.example'],
       );
@@ -480,7 +467,6 @@ void main() {
       expect(_sockopt(helper), {
         'domainStrategy': 'UseIP',
         'happyEyeballs': {'tryDelayMs': 250},
-        'interface': 'eth0',
       });
       expect(helper['settings'], {
         'fragment': {
@@ -526,18 +512,13 @@ void main() {
       final download = _download('download.example', sockopt: {'mark': 9});
       final value = _xhttp(download, alias: alias);
       expect(
-        ManagedServerDialing.apply(
-          outbounds: [value],
-          settings: dualStack,
-          interfaceName: 'eth0',
-        ),
+        ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
         ['entry.example', 'download.example'],
       );
       expect(_streamSockopt(download), {
         'mark': 9,
         'domainStrategy': 'UseIP',
         'happyEyeballs': {'tryDelayMs': 250},
-        'interface': 'eth0',
       });
       expect(download['address'], 'download.example');
     }

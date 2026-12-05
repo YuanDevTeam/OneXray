@@ -221,6 +221,7 @@ class _Coordinator extends ConnectionCoordinator {
     bool affectsRuntime = true,
     bool allowReconnect = true,
     String? expectedConfiguration,
+    String? windowsSessionToken,
     Future<void> Function()? writeAssets,
     Future<void> Function()? validateAssets,
     ConfigurationImportDraft? imported,

@@ -10,6 +10,7 @@ class AppFlutterApi extends BridgeFlutterApi {
 
   AppFlutterApi._internal();
 
+  final windowsUplinkChanged = StreamController<String>.broadcast(sync: true);
   final vpnStatusController = StreamController<VpnStatus>.broadcast();
   final openSettingsController = StreamController<void>.broadcast(sync: true);
   final appleWidgetActions = StreamController<void>.broadcast(sync: true);

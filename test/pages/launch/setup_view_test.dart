@@ -52,7 +52,6 @@ void main() {
             localReady: true,
             captureMode: CaptureMode.proxy,
           ),
-          requiresInterface: true,
           supportsProxy: true,
           onAction: actions.add,
         ),
@@ -63,7 +62,7 @@ void main() {
     final l = AppLocalizations.of(tester.element(find.byType(SetupView)))!;
     expect(find.byKey(const ValueKey('setup-capture-mode')), findsOneWidget);
     expect(find.text(l.desktopLocalProxy), findsOneWidget);
-    expect(find.text(l.prototypeXrayOutboundInterface), findsNothing);
+    expect(find.text('Xray outbound interface'), findsNothing);
     await tester.ensureVisible(find.text(l.prototypeGoToHome));
     await tester.tap(find.text(l.prototypeGoToHome));
     expect(actions, [SetupAction.finish]);
@@ -85,7 +84,6 @@ void main() {
         _app(
           SetupView(
             state: const SetupPageState(busy: false),
-            requiresInterface: false,
             onAction: actions.add,
           ),
           locale: locale,
@@ -155,10 +153,8 @@ void main() {
                 step: SetupStep.configuration,
                 busy: false,
                 localReady: true,
-                interfaceName: 'Ethernet',
                 regions: ['RU'],
               ),
-              requiresInterface: true,
               onAction: actions.add,
             ),
             locale: locale,
@@ -167,8 +163,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         final l = AppLocalizations.of(tester.element(find.byType(SetupView)))!;
-        expect(find.text(l.prototypeXrayOutboundInterface), findsOneWidget);
-        expect(find.text('Ethernet'), findsOneWidget);
+        expect(find.text('Xray outbound interface'), findsNothing);
         expect(find.text(l.prototypeDirectRegions), findsOneWidget);
         expect(find.text(l.prototypeSetUpVpn), findsNothing);
         expect(find.text(l.prototypeAddServers), findsNothing);
@@ -198,45 +193,36 @@ void main() {
     }
   }
 
-  for (final requiresInterface in [true, false]) {
-    testWidgets(
-      'only applicable platforms require an interface: $requiresInterface',
-      (tester) async {
-        _size(tester, true);
-        final actions = <SetupAction>[];
-        await tester.pumpWidget(
-          _app(
-            SetupView(
-              state: const SetupPageState(
-                step: SetupStep.configuration,
-                busy: false,
-                localReady: true,
-              ),
-              requiresInterface: requiresInterface,
-              onAction: actions.add,
-            ),
+  testWidgets('tunnel setup can finish without an adapter preference', (
+    tester,
+  ) async {
+    _size(tester, true);
+    final actions = <SetupAction>[];
+    await tester.pumpWidget(
+      _app(
+        SetupView(
+          state: const SetupPageState(
+            step: SetupStep.configuration,
+            busy: false,
+            localReady: true,
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(
-          find.text('Xray outbound interface'),
-          requiresInterface ? findsOneWidget : findsNothing,
-        );
-        expect(find.text('Choose your country or region'), findsOneWidget);
-        expect(
-          tester
-              .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Go to Home'),
-              )
-              .onPressed,
-          requiresInterface ? isNull : isNotNull,
-        );
-        await tester.tap(find.text('Choose your country or region'));
-        expect(actions, [SetupAction.chooseRegion]);
-        expect(tester.takeException(), isNull);
-      },
+          onAction: actions.add,
+        ),
+      ),
     );
-  }
+    await tester.pumpAndSettle();
+    expect(find.text('Xray outbound interface'), findsNothing);
+    expect(find.text('Choose your country or region'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Go to Home'))
+          .onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.text('Choose your country or region'));
+    expect(actions, [SetupAction.chooseRegion]);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'finishing uses button loading and preparation failures allow retry',
@@ -251,7 +237,6 @@ void main() {
               localReady: true,
               activeAction: SetupAction.finish,
             ),
-            requiresInterface: false,
             onAction: actions.add,
           ),
         ),
@@ -269,7 +254,6 @@ void main() {
               failure: SetupFailure('local'),
             ),
             failureText: 'Temporarily unavailable',
-            requiresInterface: false,
             onAction: actions.add,
           ),
         ),
@@ -305,7 +289,6 @@ void main() {
             failure: SetupFailure('database'),
           ),
           failureText: 'Could not open app data',
-          requiresInterface: true,
           desktop: true,
           onAction: actions.add,
         ),

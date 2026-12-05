@@ -85,7 +85,7 @@ void main() {
         final policy = restored.toJson();
         expect(policy['ipv6Enabled'], false);
         expect(policy['dnsIpv4Address'], '1.1.1.1');
-        expect(policy['xrayOutboundInterfaceName'], 'target-interface');
+        expect(policy, isNot(contains('xrayOutboundInterfaceName')));
         expect(policy['dialing'], source.toJson()['dialing']);
         expect(policy['lanProxy'], source.toJson()['lanProxy']);
         expect(policy['log'], source.toJson()['log']);
@@ -130,7 +130,7 @@ void main() {
         expect(restored['ipv6Enabled'], false);
         expect(restored['log']['level'], 'debug');
         expect(restored['log']['enabled'], original.logEnabled);
-        expect(restored['xrayOutboundInterfaceName'], 'target-interface');
+        expect(restored, isNot(contains('xrayOutboundInterfaceName')));
       },
     );
 
@@ -206,7 +206,7 @@ void main() {
       expect(restored['windows'], source.toJson()['windows']);
       expect(restored['log']['recordDns'], true);
       expect(restored['log']['level'], 'info');
-      expect(restored['xrayOutboundInterfaceName'], 'source-interface');
+      expect(restored, isNot(contains('xrayOutboundInterfaceName')));
     },
   );
 
