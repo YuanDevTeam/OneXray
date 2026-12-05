@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:onexray/core/db/database/database.dart';
+import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/servers/controller.dart';
@@ -221,7 +222,7 @@ class _Coordinator extends ConnectionCoordinator {
     bool affectsRuntime = true,
     bool allowReconnect = true,
     String? expectedConfiguration,
-    String? windowsSessionToken,
+    WindowsUplinkChange? windowsUplinkChange,
     Future<void> Function()? writeAssets,
     Future<void> Function()? validateAssets,
     ConfigurationImportDraft? imported,
@@ -235,6 +236,7 @@ class _Coordinator extends ConnectionCoordinator {
       affectsRuntime: affectsRuntime,
       allowReconnect: allowReconnect,
       expectedConfiguration: expectedConfiguration,
+      windowsUplinkChange: windowsUplinkChange,
       writeAssets: writeAssets,
       validateAssets: () async {
         await validateAssets?.call();

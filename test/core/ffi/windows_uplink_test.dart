@@ -8,6 +8,7 @@ import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
 import 'package:onexray/core/ffi/windows/uplink_notifications.dart';
 import 'package:onexray/core/ffi/windows/vpn_status_notifications.dart';
+import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
 
@@ -99,6 +100,47 @@ void main() {
   });
 
   _testSession(
+    'a Windows Settings disconnect cancels a handover awaiting confirmation',
+    (tester, session) async {
+      session.key = 'wifi';
+      session.signal!();
+      await tester.pump(_window);
+      expect(session.restarts, isEmpty);
+
+      // Windows keeps the profile token and the new physical route.
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+      expect(session.notified.last, VpnStatus.disconnected);
+      await tester.pump(_confirm);
+      expect(session.restarts, isEmpty);
+
+      session.key = 'dock';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, isEmpty);
+    },
+  );
+
+  _testSession(
+    'a live provider on a restored route cannot reuse that loss after a Settings disconnect',
+    (tester, session) async {
+      session.key = '';
+      session.signal!();
+      await tester.pump(_window);
+      session.key = 'wifi';
+      session.signal!();
+      await tester.pump(_window);
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+      await tester.pump(_confirm);
+      expect(session.restarts, isEmpty);
+    },
+  );
+
+  _testSession(
     'a stopped provider can recover when the physical route returns',
     (tester, session) async {
       session.status = 'disconnecting';
@@ -115,6 +157,17 @@ void main() {
       await tester.pump(_window);
       await tester.pump(_confirm);
       expect(session.restarts, [session.token]);
+      final recovery = session.changes.single;
+      expect(
+        recovery.canRestart(session.token, VpnStatus.disconnected),
+        isTrue,
+      );
+      await session.api.observeVpnStatus();
+      expect(session.changes, hasLength(1));
+      expect(
+        recovery.canRestart(session.token, VpnStatus.disconnected),
+        isTrue,
+      );
 
       session.status = 'connected';
       await session.api.observeVpnStatus();
@@ -127,6 +180,63 @@ void main() {
       await tester.pump(_window);
       await tester.pump(_confirm);
       expect(session.restarts, [session.token]);
+      expect(
+        recovery.canRestart(session.token, VpnStatus.disconnected),
+        isFalse,
+      );
+    },
+  );
+
+  _testSession(
+    'losing the restored route revokes a queued recovery until it returns',
+    (tester, session) async {
+      session.status = 'disconnected';
+      session.key = '';
+      await session.api.observeVpnStatus();
+      session.key = 'wifi';
+      await session.api.observeVpnStatus();
+      await tester.pump(_confirm);
+      final first = session.changes.single;
+      await session.api.observeVpnStatus();
+
+      session.key = '';
+      await session.api.observeVpnStatus();
+      expect(first.canRestart(session.token, VpnStatus.disconnected), isFalse);
+      session.key = 'wifi';
+      await session.api.observeVpnStatus();
+      await tester.pump(_confirm);
+      expect(session.changes, hasLength(2));
+      expect(
+        session.changes.last.canRestart(session.token, VpnStatus.disconnected),
+        isTrue,
+      );
+    },
+  );
+
+  _testSession(
+    'restoring the same physical route can recover a stopped provider',
+    (tester, session) async {
+      session.key = '';
+      session.signal!();
+      await tester.pump(_window);
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+      expect(session.restarts, isEmpty);
+
+      session.key = 'dock';
+      session.signal!();
+      await tester.pump(_window);
+      expect(session.restarts, isEmpty);
+      await tester.pump(_confirm);
+      expect(session.restarts, [session.token]);
+      expect(
+        session.changes.single.canRestart(
+          session.token,
+          VpnStatus.disconnected,
+        ),
+        isTrue,
+      );
     },
   );
 
@@ -361,7 +471,9 @@ class _Session {
   var statusReads = 0;
   var samples = 0;
   var stops = 0;
-  final restarts = <String>[];
+  final changes = <WindowsUplinkChange>[];
+  Iterable<String> get restarts =>
+      changes.map((change) => change.snapshotToken);
   final errors = <Object>[];
   final notified = <VpnStatus>[];
   var statusEvents = StreamController<void>.broadcast(sync: true);
@@ -412,7 +524,7 @@ class _Session {
         nextRead = null;
         return blocked == null ? key : await blocked.future;
       },
-      uplinkChanged: restarts.add,
+      uplinkChanged: changes.add,
       notify: (status) async => notified.add(status),
       notifyError: errors.add,
     );

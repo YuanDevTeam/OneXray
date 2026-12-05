@@ -117,7 +117,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   Future<void>? _initializing;
   Future<void>? _connectRequested;
   StreamSubscription<VpnStatus>? _statusSubscription;
-  StreamSubscription<String>? _uplinkSubscription;
+  StreamSubscription<WindowsUplinkChange>? _uplinkSubscription;
   Timer? _trafficPoll;
   bool _refreshing = false;
   bool _readingTraffic = false;
@@ -543,14 +543,14 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _onWindowsUplinkChanged(String token) async {
+  Future<void> _onWindowsUplinkChanged(WindowsUplinkChange change) async {
     if (_closed) return;
     final generation = _cancellationGeneration;
     try {
       await initialize();
       final next = await configuration;
       if (_closed || generation != _cancellationGeneration) return;
-      await apply(next, connect: true, windowsSessionToken: token);
+      await apply(next, connect: true, windowsUplinkChange: change);
     } catch (error) {
       ygLogger('Windows VPN uplink reconnect: $error');
     }
@@ -585,7 +585,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     bool affectsRuntime = true,
     bool allowReconnect = true,
     String? expectedConfiguration,
-    String? windowsSessionToken,
+    WindowsUplinkChange? windowsUplinkChange,
     Future<void> Function()? writeAssets,
     Future<void> Function()? validateAssets,
     ConfigurationImportDraft? imported,
@@ -594,7 +594,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     // Capture before entering the queue: Stop also invalidates requests still
     // waiting for configuration, native inspection or the Geodata file queue.
     final generation = _cancellationGeneration;
-    return _run(() async {
+    Future<void> applyConfiguration() async {
       if (connect && disconnect) {
         throw ArgumentError('Conflicting connection action');
       }
@@ -604,20 +604,21 @@ class ConnectionCoordinator with WidgetsBindingObserver {
           stored.encode() != expectedConfiguration) {
         throw const ConnectionHostException('configurationChanged');
       }
-      if (windowsSessionToken != null) {
+      if (windowsUplinkChange != null) {
         if (stored.policy.usesProxy(ConnectionPlatform.windows)) return;
         // A harmless edit may have committed while the handover was queued.
         next = stored;
       }
       next = await OrdinaryPlanService(db).retain(stored, next);
-      final knownRuntime = windowsSessionToken == null
+      final knownRuntime = windowsUplinkChange == null
           ? await _currentRuntime()
           : await _readRuntime();
-      if (windowsSessionToken != null &&
+      if (windowsUplinkChange != null &&
           (knownRuntime == null ||
               knownRuntime.platform != ConnectionPlatform.windows ||
               knownRuntime.isProxy ||
-              knownRuntime.request.snapshotToken != windowsSessionToken)) {
+              knownRuntime.request.snapshotToken !=
+                  windowsUplinkChange.snapshotToken)) {
         return;
       }
       late final HostConnection current;
@@ -638,6 +639,15 @@ class ConnectionCoordinator with WidgetsBindingObserver {
         current = await _stopKnownProxy(knownRuntime!);
         _publish(current);
         reconnectAfterCleanup = affectsRuntime;
+      }
+      if (windowsUplinkChange != null &&
+          !windowsUplinkChange.canRestart(
+            (current.connected ? current.runtime : knownRuntime)
+                ?.request
+                .snapshotToken,
+            current.status,
+          )) {
+        return;
       }
       final shouldStart =
           !disconnect &&
@@ -853,7 +863,15 @@ class ConnectionCoordinator with WidgetsBindingObserver {
       return GeoDataService().withFiles(
         () => imported?.save(save) ?? save(() async {}),
       );
-    });
+    }
+
+    // Inspect Windows after both queues have drained. A Settings disconnect
+    // can leave the saved token intact while an earlier command holds either.
+    return _run(
+      windowsUplinkChange == null
+          ? applyConfiguration
+          : () => GeoDataService().withFiles(applyConfiguration),
+    );
   }
 
   void cancel() {

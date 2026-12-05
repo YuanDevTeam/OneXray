@@ -8,6 +8,7 @@ import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
 import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
 import 'package:onexray/core/model/tun_json.dart';
+import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
 
@@ -23,30 +24,36 @@ void main() {
     },
   });
 
-  test(
-    'adopting a live legacy profile requests a single automatic restart',
-    () async {
-      final restart = <String>[];
-      final request = StartVpnRequest.fromJson({
-        'tun': {'autoOutboundsInterface': 'Unplugged adapter'},
-        'snapshotToken': token,
-      });
-      expect(request.tun!.toJson(), isNot(contains('autoOutboundsInterface')));
-      final api = WindowsMsixFfiApi(
-        native: WindowsNativeApi.forTest((_) async => response('connected')),
-        readRequest: () async => request,
-        readUplink: () async => 'wifi',
-        uplinkChanged: restart.add,
-        notify: (_) async {},
-        statusNotifications: (_) => const Stream.empty(),
-        subscribeUplink: (_) => () {},
-      );
-      addTearDown(api.disposeVpnStatus);
-      await api.observeVpnStatus();
-      await api.observeVpnStatus();
-      expect(restart, [token]);
-    },
-  );
+  test('a live legacy profile requests one migration per connection', () async {
+    final restart = <WindowsUplinkChange>[];
+    var status = 'connected';
+    final request = StartVpnRequest.fromJson({
+      'tun': {'autoOutboundsInterface': 'Unplugged adapter'},
+      'snapshotToken': token,
+    });
+    expect(request.tun!.toJson(), isNot(contains('autoOutboundsInterface')));
+    final api = WindowsMsixFfiApi(
+      native: WindowsNativeApi.forTest((_) async => response(status)),
+      readRequest: () async => request,
+      readUplink: () async => 'wifi',
+      uplinkChanged: restart.add,
+      notify: (_) async {},
+      statusNotifications: (_) => const Stream.empty(),
+      subscribeUplink: (_) => () {},
+    );
+    addTearDown(api.disposeVpnStatus);
+    await api.observeVpnStatus();
+    await api.observeVpnStatus();
+    expect(restart.single.canRestart(token, VpnStatus.connected), isTrue);
+    expect(restart.single.canRestart(token, VpnStatus.disconnected), isFalse);
+    status = 'disconnected';
+    await api.observeVpnStatus();
+    status = 'connected';
+    await api.observeVpnStatus();
+    expect(restart, hasLength(2));
+    expect(restart.first.canRestart(token, VpnStatus.connected), isFalse);
+    expect(restart.last.canRestart(token, VpnStatus.connected), isTrue);
+  });
 
   test('status reads are pure and never return the last successful status on error', () async {
     var failQuery = false;

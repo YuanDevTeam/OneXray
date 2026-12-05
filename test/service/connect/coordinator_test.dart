@@ -31,55 +31,107 @@ void main() {
     addTearDown(db.close);
   });
 
-  test('Windows handover restarts the matching tunnel through the normal command queue', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final old = _runtime('a', platform: ConnectionPlatform.windows);
-    old.request.snapshotToken = 'old-token';
-    final replacement = _runtime('b', platform: ConnectionPlatform.windows);
-    replacement.request.snapshotToken = 'new-token';
-    var stored = old;
-    var status = VpnStatus.connected;
-    final calls = <String>[];
-    final coordinator = ConnectionCoordinator(
-      database: db,
-      observeStatus: () async {},
-      disposeStatus: () {},
-      readRuntime: () async => stored,
-      inspect: (runtime, {observedStatus}) async =>
-          HostConnection(status, runtime: runtime),
-      prepare: (_, _) async {
-        calls.add('prepare');
-        return replacement;
-      },
-      start: (runtime) async {
-        calls.add('start');
-        stored = runtime;
-        status = VpnStatus.connected;
-        return HostConnection(status, runtime: runtime);
-      },
-      stop: () async {
-        calls.add('stop');
-        status = VpnStatus.disconnected;
-        return HostConnection(status);
-      },
-    );
-    addTearDown(coordinator.dispose);
-    await coordinator.initialize(registerReferences: false);
-    final done = Completer<void>();
-    coordinator.state.addListener(() {
-      if (!done.isCompleted && coordinator.state.value.runtime == replacement) {
-        done.complete();
-      }
+  group('Windows handover', () {
+    late ConnectionCoordinator coordinator;
+    late ConnectionRuntime replacement;
+    late VpnStatus status;
+    late List<String> calls;
+
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      var stored = _runtime('a', platform: ConnectionPlatform.windows);
+      stored.request.snapshotToken = 'old-token';
+      replacement = _runtime('b', platform: ConnectionPlatform.windows);
+      replacement.request.snapshotToken = 'new-token';
+      status = VpnStatus.connected;
+      calls = [];
+      coordinator = ConnectionCoordinator(
+        database: db,
+        observeStatus: () async {},
+        disposeStatus: () {},
+        readRuntime: () async => stored,
+        inspect: (runtime, {observedStatus}) async => HostConnection(
+          status,
+          runtime: status == VpnStatus.connected ? runtime : null,
+        ),
+        prepare: (_, _) async {
+          calls.add('prepare');
+          return replacement;
+        },
+        start: (runtime) async {
+          calls.add('start');
+          stored = runtime;
+          status = VpnStatus.connected;
+          return HostConnection(status, runtime: runtime);
+        },
+        stop: () async {
+          calls.add('stop');
+          status = VpnStatus.disconnected;
+          return HostConnection(status);
+        },
+      );
+      addTearDown(coordinator.dispose);
+      await coordinator.initialize(registerReferences: false);
     });
-    AppFlutterApi().windowsUplinkChanged.add('old-token');
-    await done.future.timeout(const Duration(seconds: 5));
-    expect(calls, ['stop', 'prepare', 'start']);
-    await coordinator.apply(
-      await coordinator.configuration,
-      connect: true,
-      windowsSessionToken: 'old-token',
-    );
-    expect(calls, ['stop', 'prepare', 'start']);
+
+    for (final recovering in [false, true]) {
+      test(
+        recovering
+            ? 'a link-loss recovery starts the stopped tunnel once'
+            : 'restarts the matching tunnel through the normal command queue',
+        () async {
+          final change = recovering
+              ? WindowsUplinkChange.linkRestored('old-token')
+              : WindowsUplinkChange.handover('old-token');
+          if (recovering) status = VpnStatus.disconnected;
+          final done = Completer<void>();
+          coordinator.state.addListener(() {
+            if (!done.isCompleted &&
+                coordinator.state.value.runtime == replacement) {
+              done.complete();
+            }
+          });
+          AppFlutterApi().windowsUplinkChanged.add(change);
+          await done.future.timeout(const Duration(seconds: 5));
+          final expected = [if (!recovering) 'stop', 'prepare', 'start'];
+          expect(calls, expected);
+          await coordinator.apply(
+            await coordinator.configuration,
+            connect: true,
+            windowsUplinkChange: change,
+          );
+          expect(calls, expected);
+          expect(status, VpnStatus.connected);
+        },
+      );
+    }
+
+    test('a Windows Settings disconnect cancels a queued handover', () async {
+      final config = await coordinator.configuration;
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final blocker = coordinator.apply(
+        config,
+        affectsRuntime: false,
+        writeAssets: () async {
+          entered.complete();
+          await release.future;
+        },
+      );
+      await entered.future;
+      final queued = coordinator.apply(
+        config,
+        connect: true,
+        windowsUplinkChange: WindowsUplinkChange.handover('old-token'),
+      );
+      // The host already stopped; its RasClient notification can arrive later.
+      status = VpnStatus.disconnected;
+      release.complete();
+      await blocker;
+      await queued;
+      expect(calls, isEmpty);
+      expect(status, VpnStatus.disconnected);
+    });
   });
 
   test('a failed connection with retained runtime can still be stopped', () {

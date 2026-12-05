@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:onexray/core/ffi/windows/model.dart';
+import 'package:onexray/core/pigeon/flutter_api.dart';
+import 'package:onexray/core/pigeon/messages.g.dart';
 
 /// Tracks only a confirmed provider session. Two identical samples debounce a
 /// handover. Vole may stop the old session before the new route is ready.
@@ -11,6 +13,7 @@ class WindowsVpnUplinkWatch {
   Timer? _confirmation;
   String? _token, _baseline, _candidate;
   bool _lostLink = false;
+  WindowsUplinkChange? _pending;
 
   bool get armed => _token != null;
 
@@ -26,6 +29,7 @@ class WindowsVpnUplinkWatch {
   }
 
   void clear() {
+    _cancelPending();
     discardCandidate();
     _token = _baseline = null;
     _lostLink = false;
@@ -37,40 +41,78 @@ class WindowsVpnUplinkWatch {
     _baseline = key;
   }
 
-  bool changed(WindowsVpnProfileState state, String key, String? confirming) {
+  void _cancelPending() {
+    _pending?.cancel();
+    _pending = null;
+  }
+
+  void observeProfile(String? token, VpnStatus status) {
+    if (_pending?.canRestart(token, status) == false) _cancelPending();
+  }
+
+  WindowsUplinkChange confirm(
+    String token,
+    String key, {
+    bool linkRestored = false,
+  }) {
+    connected(token, key);
+    return _pending = linkRestored
+        ? WindowsUplinkChange.linkRestored(token)
+        : WindowsUplinkChange.handover(token);
+  }
+
+  WindowsUplinkChange? changed(
+    WindowsVpnProfileState state,
+    String? key,
+    String? confirming,
+  ) {
     final token = state.snapshotToken;
     if (token != _token) clear();
-    if (token == null) return false;
+    if (token == null) return null;
     if (!armed) {
-      if (state.status == WindowsVpnStatus.connected && key.isNotEmpty) {
+      if (state.status == WindowsVpnStatus.connected &&
+          key != null &&
+          key.isNotEmpty) {
         connected(token, key);
       }
-      return false;
+      return null;
     }
-    if (state.status == WindowsVpnStatus.connecting) return false;
-    if (key.isEmpty) {
+    // Windows keeps the saved profile token after a Settings disconnect.
+    // Only an observed empty route can arm recovery for a stopped provider.
+    if (key == '') {
+      _cancelPending();
       _lostLink = true;
-      discardCandidate();
-      return false;
     }
-    if (key == _baseline &&
-        (!_lostLink || state.status == WindowsVpnStatus.connected)) {
-      _lostLink = false;
+    if (state.status == WindowsVpnStatus.connecting ||
+        (state.status == WindowsVpnStatus.disconnected &&
+            !_lostLink &&
+            _pending == null)) {
+      clear();
+      return null;
+    }
+    if (key == null || key.isEmpty) {
       discardCandidate();
-      // A stopping provider may report the old route until the interface goes down.
-      if (state.status == WindowsVpnStatus.disconnected) clear();
-      return false;
+      return null;
+    }
+    // A live provider on a restored route has survived this outage.
+    if (state.status == WindowsVpnStatus.connected) _lostLink = false;
+    if (key == _baseline && !_lostLink) {
+      discardCandidate();
+      return null;
     }
     if (_candidate != key) {
       _confirmation?.cancel();
       _candidate = key;
       _confirmation = Timer(const Duration(milliseconds: 300), _requestSample);
-      return false;
+      return null;
     }
     if (confirming != key || state.status == WindowsVpnStatus.disconnecting) {
-      return false;
+      return null;
     }
-    connected(token, key);
-    return true;
+    return confirm(
+      token,
+      key,
+      linkRestored: state.status == WindowsVpnStatus.disconnected,
+    );
   }
 }

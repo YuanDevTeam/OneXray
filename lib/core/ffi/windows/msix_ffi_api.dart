@@ -25,7 +25,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     Future<void> Function(VpnStatus)? notify,
     void Function(Object)? notifyError,
     this._readUplink,
-    void Function(String)? uplinkChanged,
+    void Function(WindowsUplinkChange)? uplinkChanged,
     this._subscribeUplink = listenWindowsUplinkChanges,
     this._statusNotifications = windowsVpnStatusNotifications,
     this.confirmInterval = const Duration(milliseconds: 200),
@@ -50,7 +50,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   final void Function(Object) _notifyError;
   final Duration confirmInterval, startTimeout, stopTimeout;
   final Future<String> Function()? _readUplink;
-  final void Function(String) _uplinkChanged;
+  final void Function(WindowsUplinkChange) _uplinkChanged;
   final VoidCallback Function(VoidCallback) _subscribeUplink;
   final Stream<void> Function(String) _statusNotifications;
   late final _uplink = WindowsVpnUplinkWatch(_requestUplinkSample);
@@ -233,6 +233,10 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
           generation != _uplinkGeneration) {
         return;
       }
+      _uplink.observeProfile(state.snapshotToken, _status(state.status));
+      if (state.status == WindowsVpnStatus.disconnected) {
+        _migrationRequested = null;
+      }
       if (stale) {
         // Reconcile a restored provider session here, never inside a read.
         final result = await _stopVpn(reconcileAfterward: false);
@@ -298,23 +302,28 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     final key = await _sampleUplink();
     if (generation != _uplinkGeneration || _lifecycle == null) return;
     if (key == null) {
-      _uplink.discardCandidate();
       _checkedProfile = null;
       _retryRead();
-      return;
     }
+    final WindowsUplinkChange? change;
     if (state.status == WindowsVpnStatus.connected &&
+        key != null &&
         key.isNotEmpty &&
         saved?.legacyWindowsUplink == true &&
         _migrationRequested != token) {
       _migrationRequested = token;
-      _uplinkChanged(token);
-    } else if (_uplink.changed(state, key, confirming)) {
-      final matching = saved ?? await _matchingSession(token);
-      if (matching != null && generation == _uplinkGeneration) {
-        _uplinkChanged(token);
-      }
+      change = _uplink.confirm(token, key);
+    } else {
+      change = _uplink.changed(state, key, confirming);
     }
+    if (change == null) return;
+    final matching = saved ?? await _matchingSession(token);
+    if (generation != _uplinkGeneration) return;
+    if (matching == null) {
+      _uplink.clear();
+      return;
+    }
+    _uplinkChanged(change);
   }
 
   @override
