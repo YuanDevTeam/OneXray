@@ -131,22 +131,6 @@ class VpnTunnelPane extends StatelessWidget {
                           title: l.prototypeWindowsSystemVpn,
                           icon: LucideIcons.monitor,
                         ),
-                      if (!controller.proxyMode &&
-                          controller.service.requiresInterface)
-                        _entry(
-                          context,
-                          controller,
-                          destination: TunnelDestination.interface,
-                          title: l.prototypeXrayOutboundInterface,
-                          subtitle:
-                              (controller.value['xrayOutboundInterfaceName']
-                                      as String)
-                                  .isEmpty
-                              ? l.prototypeChooseInterface
-                              : controller.value['xrayOutboundInterfaceName']
-                                    as String,
-                          icon: LucideIcons.network,
-                        ),
                     ],
                   ),
                   SettingSection(

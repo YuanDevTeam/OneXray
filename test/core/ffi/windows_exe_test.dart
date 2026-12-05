@@ -29,10 +29,7 @@ void main() {
         readRequest:
             readRequest ??
             () async => StartVpnRequest(
-              TunJson.fromJson({
-                'tunDnsIPv4': '8.8.8.8',
-                'autoOutboundsInterface': 'Ethernet 2',
-              }),
+              TunJson.fromJson({'tunDnsIPv4': '8.8.8.8'}),
               '18187',
               '18186',
               jsonEncode(
@@ -212,10 +209,6 @@ void main() {
     expect(arguments, [
       'run',
       '-set-dns=false',
-      '-dns',
-      '8.8.8.8:53',
-      '-interface',
-      'Ethernet 2',
       '-config',
       config,
       '-error-file',

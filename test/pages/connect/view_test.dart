@@ -937,25 +937,6 @@ void main() {
     expect(find.text(l.prototypeVpnPermissionRequired), findsNothing);
   });
 
-  testWidgets('missing desktop interface shows the interface prompt', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      app(
-        screen(
-          view: const ConnectionView(
-            phase: ConnectionPhase.disconnected,
-            issue: 'interfaceRequired',
-          ),
-        ),
-      ),
-    );
-    final l = AppLocalizations.of(tester.element(find.byType(ConnectView)))!;
-
-    expect(find.text(l.prototypeChooseInterfaceNotice), findsOneWidget);
-    expect(find.text(l.prototypeCheckNetwork), findsNothing);
-  });
-
   testWidgets(
     'connection status shows resolver counts instead of a network error',
     (tester) async {

@@ -6,16 +6,13 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/service/settings/language/locale.dart';
 import 'package:onexray/pages/advanced/tunnel/controller.dart';
-import 'package:onexray/pages/advanced/tunnel/interface/page.dart';
 import 'package:onexray/pages/advanced/tunnel/windows/page.dart';
-import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/theme.dart';
 import 'package:onexray/pages/shared/widgets/setting_row.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/advanced/policy_editor.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
-import 'package:onexray/service/advanced/tunnel/interface.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 PolicyEditorService _service(ConnectionPlatform platform) {
@@ -62,18 +59,7 @@ void main() {
         service: _service(ConnectionPlatform.windows),
       );
       addTearDown(controller.close);
-      var openedInterfaces = 0;
-      await tester.pumpWidget(
-        _app(
-          WindowsVpnView(
-            controller: controller,
-            openInterface: (_, _) async {
-              openedInterfaces++;
-              return null;
-            },
-          ),
-        ),
-      );
+      await tester.pumpWidget(_app(WindowsVpnView(controller: controller)));
       await tester.pumpAndSettle();
       final l = AppLocalizations.of(
         tester.element(find.byType(WindowsVpnView)),
@@ -99,13 +85,7 @@ void main() {
       );
       expect(find.text('0 / 64'), findsOneWidget);
       expect(find.text(l.prototypeNoBypassNetworks), findsOneWidget);
-      expect(save().onPressed, isNull);
-      await tester.ensureVisible(
-        find.text(l.prototypeChooseInterfaceBeforeSaving),
-      );
-      await tester.tap(find.text(l.prototypeChooseInterfaceBeforeSaving));
-      await tester.pumpAndSettle();
-      expect(openedInterfaces, 1);
+      expect(save().onPressed, isNotNull);
       await tester.ensureVisible(find.text(l.prototypeAddNetwork));
       await tester.tap(find.text(l.prototypeAddNetwork));
       await tester.pumpAndSettle();
@@ -137,7 +117,6 @@ void main() {
       expect(controller.strings('windows', 'excludedCidrs'), [
         ' 192.168.1.0/24 ',
       ]);
-      controller.update('xrayOutboundInterfaceName', 'Ethernet');
       await tester.pumpAndSettle();
       expect(save().onPressed, isNotNull);
       expect(
@@ -158,7 +137,10 @@ void main() {
       expect(find.text('0 / 64'), findsOneWidget);
       expect(controller.strings('windows', 'excludedCidrs'), isEmpty);
       expect(original.policy.toJson()['windows']['excludedCidrs'], isEmpty);
-      expect(original.policy.xrayOutboundInterfaceName, isEmpty);
+      expect(
+        original.policy.toJson(),
+        isNot(contains('xrayOutboundInterfaceName')),
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -178,10 +160,7 @@ void main() {
       ], section: 'windows');
       await tester.pumpWidget(
         _app(
-          WindowsVpnView(
-            controller: controller,
-            openInterface: (_, _) async => null,
-          ),
+          WindowsVpnView(controller: controller),
           locale: const Locale('fa'),
         ),
       );
@@ -210,85 +189,4 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  for (final platform in [
-    ConnectionPlatform.windows,
-    ConnectionPlatform.linux,
-  ]) {
-    testWidgets(
-      '$platform interface selection preserves names, addresses and retry',
-      (tester) async {
-        _viewport(tester);
-        final original = ConnectionConfiguration();
-        var fail = false;
-        final controller = OutboundInterfaceController(
-          draft: PolicyEditorDraft(original),
-          service: _service(platform),
-          loadInterfaces: () async {
-            if (fail) throw StateError('interface read failed');
-            return const [
-              OutboundInterfaceOption('Wi-Fi (en0)', [
-                '192.0.2.10',
-                '2001:db8::10',
-              ], true),
-              OutboundInterfaceOption('Ethernet', ['192.0.2.20'], false),
-            ];
-          },
-        );
-        await controller.readInterfaces();
-        addTearDown(controller.close);
-        var retries = 0;
-        await tester.pumpWidget(
-          _app(
-            OutboundInterfaceView(
-              controller: controller,
-              onRetry: () => retries++,
-            ),
-            locale: const Locale('fa'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final context = tester.element(find.byType(OutboundInterfaceView));
-        final l = AppLocalizations.of(context)!;
-        FilledButton save() => tester.widget<FilledButton>(
-          find.widgetWithText(FilledButton, l.prototypeSave),
-        );
-        expect(controller.value['xrayOutboundInterfaceName'], isEmpty);
-        expect(save().onPressed, isNull);
-        expect(find.text('Wi-Fi (en0)'), findsOneWidget);
-        expect(find.text('192.0.2.10\n2001:db8::10'), findsOneWidget);
-        expect(
-          tester
-              .widget<Text>(find.text('192.0.2.10\n2001:db8::10'))
-              .textDirection,
-          TextDirection.ltr,
-        );
-        expect(
-          tester
-              .widget<Text>(find.text(l.prototypeCurrentInternetInterface))
-              .style!
-              .color,
-          ColorManager.palette(context).primary,
-        );
-        expect(
-          tester.getSize(find.byType(ShadRadio<String>).first),
-          const Size(17, 17),
-        );
-        await tester.tap(find.text('Ethernet'));
-        await tester.pumpAndSettle();
-        expect(controller.value['xrayOutboundInterfaceName'], 'Ethernet');
-        expect(save().onPressed, isNotNull);
-        expect(original.policy.xrayOutboundInterfaceName, isEmpty);
-        fail = true;
-        await controller.readInterfaces();
-        await tester.pumpAndSettle();
-        expect(save().onPressed, isNull);
-        expect(find.text('interface read failed'), findsOneWidget);
-        await tester.tap(find.text(l.prototypeRetry));
-        await tester.pumpAndSettle();
-        expect(retries, 1);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
 }

@@ -10,45 +10,30 @@ import 'package:path/path.dart' as p;
 import '../../support/test_directory.dart';
 
 void main() {
-  test(
-    'a proxy CLI needs only config while existing TUN arguments stay intact',
-    () {
-      expect(
-        desktopCoreRunArguments(
-          dns: '',
-          interfaceName: '',
-          configPath: '/proxy.json',
-          setDns: false,
-        ),
-        ['run', '-set-dns=false', '-config', '/proxy.json'],
-      );
-      expect(
-        desktopCoreRunArguments(
-          dns: '8.8.8.8',
-          interfaceName: 'Ethernet',
-          configPath: '/tun.json',
-          setDns: false,
-        ),
-        [
-          'run',
-          '-set-dns=false',
-          '-dns',
-          '8.8.8.8:53',
-          '-interface',
-          'Ethernet',
-          '-config',
-          '/tun.json',
-        ],
-      );
-    },
-  );
+  test('proxy and Wintun delegate DNS to the host or Core', () {
+    expect(
+      desktopCoreRunArguments(
+        dns: '',
+        configPath: '/proxy.json',
+        setDns: false,
+      ),
+      ['run', '-set-dns=false', '-config', '/proxy.json'],
+    );
+    expect(
+      desktopCoreRunArguments(
+        dns: '8.8.8.8',
+        configPath: '/tun.json',
+        setDns: false,
+      ),
+      ['run', '-set-dns=false', '-config', '/tun.json'],
+    );
+  });
 
   test('builds protected desktop Core arguments', () {
     expect(
       desktopCoreRunArguments(
         setDns: true,
         dns: '8.8.8.8',
-        interfaceName: 'Ethernet',
         configPath: r'C:\run\xray.json',
         errorFile: r'C:\run\xray.json.error',
       ),
@@ -57,8 +42,6 @@ void main() {
         '-set-dns=true',
         '-dns',
         '8.8.8.8:53',
-        '-interface',
-        'Ethernet',
         '-config',
         r'C:\run\xray.json',
         '-error-file',
@@ -68,18 +51,9 @@ void main() {
     expect(
       desktopCoreRunArguments(
         dns: '8.8.8.8',
-        interfaceName: 'eth0',
         configPath: '/runtime-input/xray.json',
       ),
-      [
-        'run',
-        '-dns',
-        '8.8.8.8:53',
-        '-interface',
-        'eth0',
-        '-config',
-        '/runtime-input/xray.json',
-      ],
+      ['run', '-dns', '8.8.8.8:53', '-config', '/runtime-input/xray.json'],
     );
   });
 
@@ -130,7 +104,6 @@ void main() {
       );
       final arguments = desktopCoreRunArguments(
         dns: '8.8.8.8',
-        interfaceName: 'eth0',
         configPath: second,
       );
       expect(arguments, isNot(contains('-runtime')));

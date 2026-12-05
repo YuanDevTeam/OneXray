@@ -131,27 +131,17 @@ void main() {
     expect(
       desktopCoreRunArguments(
         dns: '',
-        interfaceName: '',
         configPath: '/proxy/xray.json',
         setDns: false,
       ),
       ['run', '-set-dns=false', '-config', '/proxy/xray.json'],
     );
     expect(
-      () => desktopCoreRunArguments(
-        dns: '',
-        interfaceName: '',
-        configPath: '/tun/xray.json',
-      ),
+      () => desktopCoreRunArguments(dns: '', configPath: '/tun/xray.json'),
       throwsFormatException,
     );
     expect(
-      () => desktopCoreRunArguments(
-        dns: '',
-        interfaceName: '',
-        configPath: '',
-        setDns: false,
-      ),
+      () => desktopCoreRunArguments(dns: '', configPath: '', setDns: false),
       throwsFormatException,
     );
   });

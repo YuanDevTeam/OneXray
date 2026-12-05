@@ -44,6 +44,9 @@ class AppHostApi {
     }
   }
 
+  void Function()? cancelUplinkRecovery() =>
+      AppPlatform.isWindows ? WindowsFfiApi().cancelUplinkRecovery() : null;
+
   void disposeVpnStatus() {
     if (AppPlatform.isWindows) {
       WindowsFfiApi().disposeVpnStatus();

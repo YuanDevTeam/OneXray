@@ -358,7 +358,6 @@ void main() {
                 platform: platform,
                 windowsMode: windowsMode,
                 ipv6: ipv6,
-                interfaceName: 'Ethernet',
               ),
             );
             final runtime = result.config;

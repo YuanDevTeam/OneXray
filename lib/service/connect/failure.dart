@@ -1,6 +1,5 @@
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
-import 'package:onexray/service/connect/platform_requirements.dart';
 import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/shared/failure.dart';
@@ -11,7 +10,6 @@ String connectionFailureReason(
 }) => switch (error) {
   ConnectionResolutionException() => error.reason.name,
   ConnectionHostException() => error.reason,
-  ConnectionPlatformRequirementException() => error.reason,
   AppFailure() => error.code,
   _ => fallback,
 };
@@ -45,8 +43,6 @@ String connectionFailureMessage(
         l.prototypeSystemApprovalRequired,
       _ => l.prototypeVpnPermissionRequired,
     },
-    'interfaceRequired' ||
-    'interfaceUnavailable' => l.prototypeChooseInterfaceNotice,
     'readFailed' ||
     'runtimeUnavailable' ||
     'nativeStatusFailed' => l.prototypeTemporarilyUnavailable,

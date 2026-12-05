@@ -109,8 +109,7 @@ class WindowsExeFfiApi extends WindowsFfiApi {
       await errorFile.writeAsString('', flush: true);
       final arguments = desktopCoreRunArguments(
         setDns: false,
-        dns: request.tun?.tunDnsIPv4 ?? '',
-        interfaceName: request.tun?.autoOutboundsInterface ?? '',
+        dns: '',
         configPath: config,
         errorFile: errorFile.path,
       );

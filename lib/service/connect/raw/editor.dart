@@ -269,7 +269,6 @@ class RawEditorService {
       ipv6: policy.ipv6Enabled,
       tunDnsIpv4Address: runtimeDns.ipv4Address,
       tunDnsIpv6Address: runtimeDns.ipv6Address,
-      interfaceName: proxyMode ? '' : policy.xrayOutboundInterfaceName,
       logEnabled: policy.logEnabled,
       logLevel: policy.logLevel,
       dnsLog: policy.recordDns,

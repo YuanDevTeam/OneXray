@@ -177,8 +177,6 @@ abstract final class AppTypography {
   static final setupAction = _style(16, 600);
   static final setupDesktopAction = _style(17, 600);
   static final setupChildTitle = _style(23, 700);
-  static final setupSelectorTitle = _style(15, 600);
-  static final setupSelectorDetail = _style(13, 400);
   static final setupSearch = _style(15, 400);
   static final setupError = _style(13, 400);
   static final setupPrivacyLink = _style(14, 600);

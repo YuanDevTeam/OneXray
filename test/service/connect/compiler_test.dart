@@ -37,7 +37,6 @@ RuntimeOptions options({
   ConnectionPlatform platform = ConnectionPlatform.android,
   WindowsMode windowsMode = WindowsMode.exe,
   bool ipv6 = true,
-  String interfaceName = '',
   String tunDnsIpv4Address = '8.8.8.8',
   String tunDnsIpv6Address = '2001:4860:4860::8888',
   bool lanProxyEnabled = false,
@@ -51,7 +50,6 @@ RuntimeOptions options({
   metricsPort: 18186,
   socksPort: 18187,
   ipv6: ipv6,
-  interfaceName: interfaceName,
   tunDnsIpv4Address: tunDnsIpv4Address,
   tunDnsIpv6Address: tunDnsIpv6Address,
   lanProxyEnabled: lanProxyEnabled,
@@ -297,7 +295,6 @@ void main() {
         options: options(
           platform: platform,
           windowsMode: WindowsMode.msix,
-          interfaceName: 'Ethernet',
           lanProxyEnabled: true,
         ),
       );
@@ -439,7 +436,6 @@ void main() {
         options: options(
           platform: platform,
           windowsMode: windowsMode,
-          interfaceName: 'Ethernet',
           ipv6: false,
         ),
       ).config;
@@ -458,7 +454,7 @@ void main() {
         expect(tunnel['settings']['name'], 'OneXrayTun');
         expect(tunnel['settings']['mtu'], VpnConstants.tunMtu);
         expect(tunnel['settings']['gateway'], ['198.18.0.1/15']);
-        expect(tunnel['settings']['autoOutboundsInterface'], 'Ethernet');
+        expect(tunnel['settings']['autoOutboundsInterface'], 'auto');
         expect(tunnel['settings']['userLevel'], 5);
         expect(tunnel['settings']['autoSystemDnsToGateway'], true);
       }
@@ -478,15 +474,14 @@ void main() {
         'provider-dns',
       ]);
       expect(outbounds.first['streamSettings']['sockopt'], {
-        'interface': 'Ethernet',
         'dialerProxy': 'direct',
       });
-      expect(
-        outbounds[1]['streamSettings']['sockopt']['interface'],
-        'Ethernet',
-      );
+      expect(outbounds[1]['streamSettings']?['sockopt']?['interface'], isNull);
       expect(outbounds[1]['settings'], source['outbounds'][1]['settings']);
-      expect(outbounds.last, source['outbounds'][3]);
+      expect(
+        outbounds.last,
+        Map.of(source['outbounds'][3] as Map)..remove('streamSettings'),
+      );
     }
     expect(jsonEncode(source), before);
   });
@@ -620,7 +615,6 @@ void main() {
             options: options(
               platform: platform,
               windowsMode: WindowsMode.msix,
-              interfaceName: 'Ethernet',
               lanProxyEnabled: enabled,
               lanProxyCredentials: credentials,
             ),
@@ -777,11 +771,7 @@ void main() {
           raw: source,
           entries: [],
           regions: catalog,
-          options: options(
-            platform: platform,
-            windowsMode: windowsMode,
-            interfaceName: 'Ethernet',
-          ),
+          options: options(platform: platform, windowsMode: windowsMode),
         ).config;
         expect(result['inbounds'][0], source['inbounds'][0]);
         final tun = result['inbounds'][1];
@@ -838,11 +828,7 @@ void main() {
                 ),
                 entries: [node(1)],
                 regions: catalog,
-                options: options(
-                  platform: platform,
-                  ipv6: ipv6,
-                  interfaceName: 'Ethernet',
-                ),
+                options: options(platform: platform, ipv6: ipv6),
               ).config;
               final active = enabled && mode != TrafficMode.allVpn;
               final servers = config['dns']['servers'] as List;
@@ -896,7 +882,6 @@ void main() {
       options: options(
         platform: ConnectionPlatform.windows,
         windowsMode: WindowsMode.msix,
-        interfaceName: 'Ethernet',
       ),
     ).config;
     expect(config['inbounds'].single['protocol'], 'socks');
@@ -1086,7 +1071,6 @@ void main() {
             regions: catalog,
             options: options(
               platform: platform,
-              interfaceName: 'Ethernet',
               ipv6: ipv6,
               tunDnsIpv4Address: '192.0.2.53',
               tunDnsIpv6Address: '2001:db8::53',
@@ -1110,10 +1094,7 @@ void main() {
       entries: [node(1), node(2)],
       finalExit: node(9),
       regions: catalog,
-      options: options(
-        platform: ConnectionPlatform.windows,
-        interfaceName: 'Ethernet',
-      ),
+      options: options(platform: ConnectionPlatform.windows),
     );
     final runtime = plan.config;
     expect(runtime['routing']['balancers'].single['selector'], [
@@ -1129,7 +1110,7 @@ void main() {
     }
     expect(
       runtime['outbounds'][0]['streamSettings']['sockopt']['interface'],
-      'Ethernet',
+      isNull,
     );
   });
 
@@ -1193,7 +1174,6 @@ void main() {
                 platform: ConnectionPlatform.windows,
                 windowsMode: mode,
                 ipv6: ipv6,
-                interfaceName: 'Ethernet 2',
               ),
             ).config;
             final inbound = (config['inbounds'] as List).single;
@@ -1212,7 +1192,7 @@ void main() {
                 'gateway': ['198.18.0.1/15', if (ipv6) 'fc00::1/64'],
                 'dns': ['8.8.8.8', if (ipv6) '2001:4860:4860::8888'],
                 'autoSystemRoutingTable': ['0.0.0.0/0', if (ipv6) '::/0'],
-                'autoOutboundsInterface': 'Ethernet 2',
+                'autoOutboundsInterface': 'auto',
                 'autoSystemWfpBlockLeak': ['dns'],
               });
             }
@@ -1244,7 +1224,6 @@ void main() {
                   platform: platform,
                   windowsMode: windowsMode,
                   ipv6: ipv6,
-                  interfaceName: 'Ethernet',
                 ),
               ).config;
               final settings = config['inbounds'].single['settings'] as Map;
@@ -1314,11 +1293,7 @@ void main() {
                   )
                 : null,
             regions: catalog,
-            options: options(
-              platform: platform,
-              ipv6: false,
-              interfaceName: 'Ethernet',
-            ),
+            options: options(platform: platform, ipv6: false),
           ).config;
           final settings = config['inbounds'].single['settings'] as Map;
           expect(settings['autoSystemDnsToGateway'], true);
@@ -2178,9 +2153,6 @@ void main() {
         (ConnectionPlatform.macos, true, true, true, true),
         (ConnectionPlatform.macos, false, true, false, true),
       ]) {
-        final desktop =
-            platform == ConnectionPlatform.windows ||
-            platform == ConnectionPlatform.linux;
         final config = ConnectionCompiler.compile(
           settings: ConnectionSettings(trafficMode: TrafficMode.allVpn),
           entries: [node(1, address: '192.0.2.1')],
@@ -2191,7 +2163,6 @@ void main() {
             metricsPort: 18186,
             socksPort: 18187,
             ipv6: ipv6,
-            interfaceName: 'selected-interface',
             logEnabled: enabled,
             logFilesSupported: supported,
             logLevel: 'debug',
@@ -2245,14 +2216,7 @@ void main() {
         final direct = (config['outbounds'] as List).singleWhere(
           (outbound) => outbound['tag'] == 'direct',
         );
-        expect(direct, {
-          'tag': 'direct',
-          'protocol': 'freedom',
-          if (desktop)
-            'streamSettings': {
-              'sockopt': {'interface': 'selected-interface'},
-            },
-        });
+        expect(direct, {'tag': 'direct', 'protocol': 'freedom'});
         if (platform == ConnectionPlatform.linux) {
           expect(config['inbounds'].single['settings'], {
             'name': 'OneXrayTun',
@@ -2260,7 +2224,7 @@ void main() {
             'gateway': ['198.18.0.1/15', if (ipv6) 'fc00::1/64'],
             'dns': ['8.8.8.8', if (ipv6) '2001:4860:4860::8888'],
             'autoSystemRoutingTable': ['0.0.0.0/0', if (ipv6) '::/0'],
-            'autoOutboundsInterface': 'selected-interface',
+            'autoOutboundsInterface': 'auto',
           });
         }
       }
@@ -2315,19 +2279,11 @@ void main() {
                     }
                   : null,
               regions: catalog,
-              options: options(
-                platform: platform,
-                interfaceName: 'selected-interface',
-              ),
+              options: options(platform: platform),
             );
             final stream = plan.config['outbounds'][0]['streamSettings'];
             expect(stream['finalmask']['udp'][1]['type'], maskType);
-            final interface =
-                platform == ConnectionPlatform.windows ||
-                    platform == ConnectionPlatform.linux
-                ? 'selected-interface'
-                : null;
-            expect(stream['sockopt']['interface'], interface);
+            expect(stream['sockopt']['interface'], isNull);
             expect(stream['sockopt']['mark'], 7);
             expect(stream['finalmask'], source['streamSettings']['finalmask']);
             expect(jsonEncode(source), before);
@@ -2337,11 +2293,57 @@ void main() {
     );
   }
 
-  test('Windows/Linux require an interface and stay within XrayJson', () {
-    expect(
-      () => options(platform: ConnectionPlatform.windows),
-      throwsFormatException,
-    );
+  test(
+    'Raw independent download and ECH sockets inherit the session uplink',
+    () {
+      final raw = <String, dynamic>{
+        'outbounds': [
+          {
+            'tag': 'direct',
+            'protocol': 'freedom',
+            'streamSettings': {
+              'tlsSettings': {
+                'echSockopt': {'interface': 'old', 'mark': 9},
+              },
+              'xhttpSettings': {
+                'extra': {
+                  'downloadSettings': {
+                    'sockopt': {'interface': 'old', 'tcpFastOpen': true},
+                  },
+                },
+              },
+            },
+          },
+        ],
+      };
+      final plan = ConnectionCompiler.compile(
+        settings: ConnectionSettings(expert: true),
+        raw: raw,
+        entries: [],
+        regions: catalog,
+        options: options(platform: ConnectionPlatform.windows),
+      );
+      final stream = plan.config['outbounds'][0]['streamSettings'];
+      expect(stream['tlsSettings']['echSockopt'], {'mark': 9});
+      expect(stream['xhttpSettings']['extra']['downloadSettings']['sockopt'], {
+        'tcpFastOpen': true,
+      });
+      final android = ConnectionCompiler.compile(
+        settings: ConnectionSettings(expert: true),
+        raw: raw,
+        entries: [],
+        regions: catalog,
+        options: options(platform: ConnectionPlatform.android),
+      );
+      expect(
+        android.config['outbounds'][0]['streamSettings'],
+        raw['outbounds'][0]['streamSettings'],
+      );
+      expect(jsonEncode(raw), contains('old'));
+    },
+  );
+
+  test('Windows/Linux use automatic TUN egress within XrayJson', () {
     for (final platform in [
       ConnectionPlatform.windows,
       ConnectionPlatform.linux,
@@ -2350,23 +2352,13 @@ void main() {
         settings: ConnectionSettings(trafficMode: TrafficMode.allVpn),
         entries: [node(1, address: 'node.test')],
         regions: catalog,
-        options: options(
-          platform: platform,
-          ipv6: false,
-          interfaceName: 'selected-interface',
-        ),
+        options: options(platform: platform, ipv6: false),
       );
       final entry = (plan.config['outbounds'] as List).singleWhere(
         (node) => node['tag'] == 'app-entry-0',
       );
-      expect(
-        entry['streamSettings']['sockopt']['interface'],
-        'selected-interface',
-      );
-      expect(
-        entry['streamSettings']['sockopt'].containsKey('domainStrategy'),
-        false,
-      );
+      expect(entry['streamSettings']?['sockopt']?['interface'], isNull);
+      expect(entry['streamSettings']?['sockopt']?['domainStrategy'], isNull);
       expect(
         (plan.config['outbounds'] as List).map((outbound) => outbound['tag']),
         ['app-entry-0', 'direct', 'block', 'dnsOut'],
@@ -2385,7 +2377,7 @@ void main() {
       );
       expect(plan.config['inbounds'].first['protocol'], 'tun');
       final settings = plan.config['inbounds'].first['settings'];
-      expect(settings['autoOutboundsInterface'], 'selected-interface');
+      expect(settings['autoOutboundsInterface'], 'auto');
       expect(settings['autoSystemRoutingTable'], ['0.0.0.0/0']);
       expect(XrayJson.fromJson(plan.config).toJson(), plan.config);
     }

@@ -26,7 +26,6 @@ RuntimeOptions _options({
   ipv6: ipv6,
   tunDnsIpv4Address: _ipv4,
   tunDnsIpv6Address: _ipv6,
-  interfaceName: 'physical-interface',
 );
 
 Map<String, dynamic> _source() => {
@@ -370,15 +369,7 @@ void main() {
             (value) => value['tag'] == VpnConfigAdapter.defaultDnsDirectTag,
           );
           final interface = direct['streamSettings']?['sockopt']?['interface'];
-          expect(
-            interface,
-            [
-                  ConnectionPlatform.windows,
-                  ConnectionPlatform.linux,
-                ].contains(platform)
-                ? 'physical-interface'
-                : null,
-          );
+          expect(interface, isNull);
           _fixture(
             'raw-${platform.name}-${windowsMode.name}-${ipv6 ? 'dual' : 'ipv4'}',
             compiled,

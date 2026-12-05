@@ -10,6 +10,7 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/constants.dart';
 import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
+import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
 import 'package:onexray/service/advanced/policy_editor.dart';
@@ -28,6 +29,109 @@ void main() {
   setUp(() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
+  });
+
+  group('Windows handover', () {
+    late ConnectionCoordinator coordinator;
+    late ConnectionRuntime replacement;
+    late VpnStatus status;
+    late List<String> calls;
+
+    setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      var stored = _runtime('a', platform: ConnectionPlatform.windows);
+      stored.request.snapshotToken = 'old-token';
+      replacement = _runtime('b', platform: ConnectionPlatform.windows);
+      replacement.request.snapshotToken = 'new-token';
+      status = VpnStatus.connected;
+      calls = [];
+      coordinator = ConnectionCoordinator(
+        database: db,
+        observeStatus: () async {},
+        disposeStatus: () {},
+        readRuntime: () async => stored,
+        inspect: (runtime, {observedStatus}) async => HostConnection(
+          status,
+          runtime: status == VpnStatus.connected ? runtime : null,
+        ),
+        prepare: (_, _) async {
+          calls.add('prepare');
+          return replacement;
+        },
+        start: (runtime) async {
+          calls.add('start');
+          stored = runtime;
+          status = VpnStatus.connected;
+          return HostConnection(status, runtime: runtime);
+        },
+        stop: () async {
+          calls.add('stop');
+          status = VpnStatus.disconnected;
+          return HostConnection(status);
+        },
+      );
+      addTearDown(coordinator.dispose);
+      await coordinator.initialize(registerReferences: false);
+    });
+
+    for (final recovering in [false, true]) {
+      test(
+        recovering
+            ? 'a link-loss recovery starts the stopped tunnel once'
+            : 'restarts the matching tunnel through the normal command queue',
+        () async {
+          final change = recovering
+              ? WindowsUplinkChange.linkRestored('old-token')
+              : WindowsUplinkChange.handover('old-token');
+          if (recovering) status = VpnStatus.disconnected;
+          final done = Completer<void>();
+          coordinator.state.addListener(() {
+            if (!done.isCompleted &&
+                coordinator.state.value.runtime == replacement) {
+              done.complete();
+            }
+          });
+          AppFlutterApi().windowsUplinkChanged.add(change);
+          await done.future.timeout(const Duration(seconds: 5));
+          final expected = [if (!recovering) 'stop', 'prepare', 'start'];
+          expect(calls, expected);
+          await coordinator.apply(
+            await coordinator.configuration,
+            connect: true,
+            windowsUplinkChange: change,
+          );
+          expect(calls, expected);
+          expect(status, VpnStatus.connected);
+        },
+      );
+    }
+
+    test('a Windows Settings disconnect cancels a queued handover', () async {
+      final config = await coordinator.configuration;
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final blocker = coordinator.apply(
+        config,
+        affectsRuntime: false,
+        writeAssets: () async {
+          entered.complete();
+          await release.future;
+        },
+      );
+      await entered.future;
+      final queued = coordinator.apply(
+        config,
+        connect: true,
+        windowsUplinkChange: WindowsUplinkChange.handover('old-token'),
+      );
+      // The host already stopped; its RasClient notification can arrive later.
+      status = VpnStatus.disconnected;
+      release.complete();
+      await blocker;
+      await queued;
+      expect(calls, isEmpty);
+      expect(status, VpnStatus.disconnected);
+    });
   });
 
   test('a failed connection with retained runtime can still be stopped', () {
@@ -2166,6 +2270,7 @@ ConnectionRuntime _runtime(
   int? exitId,
   PlatformPolicy? policy,
   bool proxy = false,
+  ConnectionPlatform? platform,
 }) {
   final configuration = ConnectionConfiguration(
     policy:
@@ -2217,7 +2322,9 @@ ConnectionRuntime _runtime(
   return ConnectionRuntime.create(
     configuration: configuration,
     compiled: compiled,
-    platform: proxy ? ConnectionPlatform.macos : ConnectionPlatform.android,
+    platform:
+        platform ??
+        (proxy ? ConnectionPlatform.macos : ConnectionPlatform.android),
     request: StartVpnRequest(
       null,
       proxy ? '10808' : null,

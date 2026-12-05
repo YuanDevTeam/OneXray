@@ -67,7 +67,6 @@ struct TunJson: Codable {
     var enableDot: Bool?
     var dnsServerName: String?
     var enableIPv6: Bool?
-    var autoOutboundsInterface: String?
     var includeAllNetworks: Bool?
     var excludeLocalNetworks: Bool?
     var excludeCellularServices: Bool?

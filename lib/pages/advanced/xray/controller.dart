@@ -100,11 +100,7 @@ class XrayRuntimeController extends PageCubit<XrayRuntimePageState> {
   XrayRuntimeController._(this.coordinator, PolicyEditorService? policyEditor)
     : reader = AdvancedController(coordinator: coordinator),
       policyEditor =
-          policyEditor ??
-          PolicyEditorService(
-            coordinator: coordinator,
-            validateInterface: false,
-          ),
+          policyEditor ?? PolicyEditorService(coordinator: coordinator),
       super(XrayRuntimePageState()) {
     _subscription = reader.stream.listen(_advancedChanged);
     _advancedChanged(reader.state);

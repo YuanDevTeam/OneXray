@@ -8,10 +8,12 @@ import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
 import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
 import 'package:onexray/core/model/tun_json.dart';
+import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final token = 'vole-session-v2:${'a' * 64}';
   String response(String status) => jsonEncode({
     'success': true,
@@ -22,10 +24,42 @@ void main() {
     },
   });
 
+  test('a live legacy profile requests one migration per connection', () async {
+    final restart = <WindowsUplinkChange>[];
+    var status = 'connected';
+    final request = StartVpnRequest.fromJson({
+      'tun': {'autoOutboundsInterface': 'Unplugged adapter'},
+      'snapshotToken': token,
+    });
+    expect(request.tun!.toJson(), isNot(contains('autoOutboundsInterface')));
+    final api = WindowsMsixFfiApi(
+      native: WindowsNativeApi.forTest((_) async => response(status)),
+      readRequest: () async => request,
+      readUplink: () async => 'wifi',
+      uplinkChanged: restart.add,
+      notify: (_) async {},
+      statusNotifications: (_) => const Stream.empty(),
+      subscribeUplink: (_) => () {},
+    );
+    addTearDown(api.disposeVpnStatus);
+    await api.observeVpnStatus();
+    await api.observeVpnStatus();
+    expect(restart.single.canRestart(token, VpnStatus.connected), isTrue);
+    expect(restart.single.canRestart(token, VpnStatus.disconnected), isFalse);
+    status = 'disconnected';
+    await api.observeVpnStatus();
+    status = 'connected';
+    await api.observeVpnStatus();
+    expect(restart, hasLength(2));
+    expect(restart.first.canRestart(token, VpnStatus.connected), isFalse);
+    expect(restart.last.canRestart(token, VpnStatus.connected), isTrue);
+  });
+
   test('status reads are pure and never return the last successful status on error', () async {
     var failQuery = false;
     final calls = <String>[];
     final api = WindowsMsixFfiApi(
+      readUplink: () async => 'wifi',
       native: WindowsNativeApi.forTest((request) async {
         calls.add(jsonDecode(request)['method'] as String);
         if (failQuery) throw StateError('System query failed');
@@ -41,37 +75,65 @@ void main() {
     expect(calls, ['getVpnStatus', 'getVpnStatus']);
   });
 
-  test(
-    'MSIX owns periodic notifications and cancels them on disposal',
-    () async {
-      var status = 'connected';
+  testWidgets(
+    'MSIX follows external profile changes and stays idle between events',
+    (tester) async {
+      var status = 'disconnected';
       var reads = 0;
-      final disconnected = Completer<void>();
+      final signals = StreamController<void>.broadcast(sync: true);
       final events = <VpnStatus>[];
       final api = WindowsMsixFfiApi(
+        readUplink: () async => 'wifi',
         native: WindowsNativeApi.forTest((request) async {
-          expect(jsonDecode(request)['method'], 'getVpnStatus');
+          expectSync(jsonDecode(request)['method'], 'getVpnStatus');
           reads++;
           return response(status);
         }),
         readRequest: () async =>
             StartVpnRequest(null, null, null, null)..snapshotToken = token,
-        notify: (value) async {
-          events.add(value);
-          if (value == VpnStatus.disconnected) disconnected.complete();
+        notify: (value) async => events.add(value),
+        statusNotifications: (profile) {
+          expectSync(profile, WindowsNativeApi.profileName);
+          return signals.stream;
         },
-        monitorInterval: const Duration(milliseconds: 10),
+        subscribeUplink: (_) => () {},
       );
       addTearDown(api.disposeVpnStatus);
       await api.observeVpnStatus();
-      expect(events, [VpnStatus.connected]);
-      status = 'disconnected';
-      await disconnected.future.timeout(const Duration(seconds: 2));
+      await tester.pump(const Duration(minutes: 2));
+      expect(reads, 1);
+      for (final next in [
+        'connecting',
+        'connected',
+        'disconnecting',
+        'disconnected',
+      ]) {
+        status = next;
+        signals.add(null);
+        await tester.pump();
+      }
+      expect(events, [
+        VpnStatus.disconnected,
+        VpnStatus.connecting,
+        VpnStatus.connected,
+        VpnStatus.disconnecting,
+        VpnStatus.disconnected,
+      ]);
+      // The terminal event can arrive just before Windows exposes the new state.
+      signals.add(null);
+      await tester.pump();
+      status = 'connected';
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(events.last, VpnStatus.connected);
+      final stableReads = reads;
+      await tester.pump(const Duration(hours: 1));
+      expect(reads, stableReads);
       api.disposeVpnStatus();
-      final stoppedReads = reads;
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(reads, stoppedReads);
-      expect(events, [VpnStatus.connected, VpnStatus.disconnected]);
+      expect(signals.hasListener, isFalse);
+      signals.add(null);
+      await tester.pump(const Duration(seconds: 1));
+      expect(reads, stableReads);
+      await signals.close();
     },
   );
 
@@ -81,6 +143,9 @@ void main() {
       final calls = <String>[];
       final events = <VpnStatus>[];
       final api = WindowsMsixFfiApi(
+        statusNotifications: (_) => const Stream.empty(),
+        subscribeUplink: (_) => () {},
+        readUplink: () async => 'wifi',
         native: WindowsNativeApi.forTest((request) async {
           final method = jsonDecode(request)['method'] as String;
           calls.add(method);
@@ -98,12 +163,33 @@ void main() {
     },
   );
 
+  test('monitor reports a failure to stop a stale provider', () async {
+    final errors = <Object>[];
+    final api = WindowsMsixFfiApi(
+      statusNotifications: (_) => const Stream.empty(),
+      subscribeUplink: (_) => () {},
+      native: WindowsNativeApi.forTest((text) async {
+        if (jsonDecode(text)['method'] == 'stopVpn') {
+          throw StateError('Stop failed');
+        }
+        return response('connected');
+      }),
+      readRequest: () async => StartVpnRequest(null, null, null, null),
+      notify: (_) async {},
+      notifyError: errors.add,
+    );
+    addTearDown(api.disposeVpnStatus);
+    await api.observeVpnStatus();
+    expect(errors.single.toString(), contains('Stop failed'));
+  });
+
   test(
     'stop is confirmed internally and times out without inventing success',
     () async {
       var status = 'disconnecting';
       var reads = 0;
       final api = WindowsMsixFfiApi(
+        readUplink: () async => 'wifi',
         native: WindowsNativeApi.forTest((request) async {
           if (jsonDecode(request)['method'] == 'getVpnStatus') reads++;
           return response(status);
@@ -141,6 +227,7 @@ void main() {
       File? errorFile;
       List<String>? arguments;
       final api = WindowsMsixFfiApi(
+        readUplink: () async => 'wifi',
         coreProcess: _CoreProcesses(),
         native: WindowsNativeApi.forTest((text) async {
           final request = jsonDecode(text) as Map<String, dynamic>;
@@ -170,8 +257,6 @@ void main() {
               '-set-dns=true',
               '-dns',
               '8.8.8.8:53',
-              '-interface',
-              'Ethernet 2',
               '-config',
               config,
               '-error-file',
@@ -195,7 +280,7 @@ void main() {
           return response('disconnected');
         }),
         readRequest: () async => StartVpnRequest(
-          TunJson.fromJson({'autoOutboundsInterface': 'Ethernet 2'}),
+          TunJson.fromJson({}),
           '18187',
           '18186',
           jsonEncode(
@@ -259,6 +344,7 @@ void main() {
         final calls = <String>[];
         final events = <VpnStatus>[];
         final api = WindowsMsixFfiApi(
+          readUplink: () async => 'wifi',
           coreProcess: processes,
           native: WindowsNativeApi.forTest((text) async {
             final method = jsonDecode(text)['method'] as String;

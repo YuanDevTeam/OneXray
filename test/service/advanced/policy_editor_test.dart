@@ -748,7 +748,6 @@ void main() {
           coordinator: coordinator,
           platform: platform,
           windowsMode: WindowsMode.exe,
-          validateInterface: false,
           reservedApiPort: () async => null,
         );
         final draft = await service.load();

@@ -3,7 +3,7 @@ import 'package:onexray/service/advanced/platform_policy.dart';
 import 'package:onexray/service/connect/settings.dart';
 
 /// Portable VPN preferences stay inside their source operating system's key.
-/// Physical interface names and unrelated platform drafts stay on the device.
+/// Other platforms retain their own drafts.
 final class BackupPlatformSettings {
   const BackupPlatformSettings(this.platform);
 
@@ -32,7 +32,6 @@ final class BackupPlatformSettings {
 
   Map<String, dynamic> get _schema {
     final schema = PlatformPolicy.defaults().toJson()
-      ..remove('xrayOutboundInterfaceName')
       ..remove('captureMode')
       ..remove('autoSetSystemProxy')
       ..remove('proxyPort');

@@ -15,8 +15,6 @@ class TunJson {
   String? dnsServerName;
   // all
   bool? enableIPv6;
-  // linux, windows
-  String? autoOutboundsInterface;
 
   // apple
   bool? includeAllNetworks;
@@ -42,7 +40,6 @@ class TunJson {
     this.enableDot,
     this.dnsServerName,
     this.enableIPv6,
-    this.autoOutboundsInterface,
     this.includeAllNetworks,
     this.excludeLocalNetworks,
     this.excludeCellularServices,

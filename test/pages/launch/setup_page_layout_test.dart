@@ -1,14 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/launch/setup/page.dart';
-import 'package:onexray/pages/launch/setup/selectors.dart';
 import 'package:onexray/pages/launch/setup/widgets.dart';
 import 'package:onexray/pages/shared/widgets/page_action_bar.dart';
 import 'package:onexray/pages/shared/widgets/page_app_bar.dart';
 import 'package:onexray/pages/theme/theme.dart';
-import 'package:onexray/service/advanced/tunnel/interface.dart';
 import 'package:onexray/service/launch/setup.dart';
 import 'package:onexray/service/settings/language/locale.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -63,10 +60,8 @@ void main() {
                 step: step,
                 busy: false,
                 localReady: true,
-                interfaceName: 'Ethernet',
                 regions: const ['RU'],
               ),
-              requiresInterface: true,
               onAction: actions.add,
             ),
             locale: scenario.locale,
@@ -122,11 +117,7 @@ void main() {
     _size(tester, const Size(1160, 760));
     await tester.pumpWidget(
       _host(
-        SetupView(
-          state: const SetupPageState(busy: false),
-          requiresInterface: false,
-          onAction: (_) {},
-        ),
+        SetupView(state: const SetupPageState(busy: false), onAction: (_) {}),
       ),
     );
     await tester.pumpAndSettle();
@@ -169,89 +160,4 @@ void main() {
     expect(returned, 1);
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets(
-    'interface page cancels without a result and returns a chosen name',
-    (tester) async {
-      _size(tester, const Size(768, 600));
-      String? result;
-      var returned = false;
-      final router = GoRouter(
-        initialLocation: '/setup',
-        routes: [
-          GoRoute(
-            path: '/setup',
-            builder: (context, _) => Scaffold(
-              body: TextButton(
-                onPressed: () async {
-                  result = await context.push<String>(
-                    '/setup/interface',
-                    extra: SetupInterfaceParams([
-                      for (var i = 0; i < 30; i++)
-                        OutboundInterfaceOption('Ethernet $i', const [
-                          '192.0.2.1',
-                        ], i == 0),
-                    ], 'Ethernet 0'),
-                  );
-                  returned = true;
-                },
-                child: const Text('Open interface'),
-              ),
-            ),
-          ),
-          GoRoute(
-            path: '/setup/interface',
-            builder: (_, state) => SetupInterfacePage(
-              params: state.extra! as SetupInterfaceParams,
-            ),
-          ),
-        ],
-      );
-      addTearDown(router.dispose);
-      await tester.pumpWidget(
-        MaterialApp.router(
-          routerConfig: router,
-          theme: AppTheme.light,
-          locale: const Locale('en'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalePolicy.localizationsDelegates,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(1.5)),
-            child: ShadTheme(
-              data: AppTheme.shad(Brightness.light),
-              child: child!,
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('Open interface'));
-      await tester.pumpAndSettle();
-      expect(find.byType(PageAppBar), findsOneWidget);
-      expect(_footerText('Back').hitTestable(), findsOneWidget);
-      await tester.tap(_footerText('Back'));
-      await tester.pumpAndSettle();
-      expect(returned, isTrue);
-      expect(result, isNull);
-      expect(router.routerDelegate.currentConfiguration.uri.path, '/setup');
-      returned = false;
-      await tester.tap(find.text('Open interface'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('Ethernet 29'),
-        300,
-        scrollable: find.descendant(
-          of: find.byType(SetupInterfacePage),
-          matching: find.byType(Scrollable),
-        ),
-      );
-      expect(_footerText('Back').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('Ethernet 29'));
-      await tester.pumpAndSettle();
-      expect(returned, isTrue);
-      expect(result, 'Ethernet 29');
-      expect(router.routerDelegate.currentConfiguration.uri.path, '/setup');
-      expect(tester.takeException(), isNull);
-    },
-  );
 }

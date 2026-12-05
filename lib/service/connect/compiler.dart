@@ -125,7 +125,6 @@ class RuntimeOptions {
   final ServerDialingSettings dialing;
   final String tunDnsIpv4Address;
   final String tunDnsIpv6Address;
-  final String interfaceName;
   final bool logEnabled;
   final bool logFilesSupported;
   final String logLevel;
@@ -147,7 +146,6 @@ class RuntimeOptions {
     this.dialing = const ServerDialingSettings(),
     this.tunDnsIpv4Address = '8.8.8.8',
     this.tunDnsIpv6Address = '2001:4860:4860::8888',
-    this.interfaceName = '',
     this.logEnabled = false,
     this.logFilesSupported = true,
     this.logLevel = 'warning',
@@ -176,12 +174,6 @@ class RuntimeOptions {
       throw const FormatException(
         'LAN proxy port conflicts with a runtime port',
       );
-    }
-    if (!proxyMode &&
-        (platform == ConnectionPlatform.windows ||
-            platform == ConnectionPlatform.linux) &&
-        interfaceName.isEmpty) {
-      throw const FormatException('Network interface is required');
     }
   }
 
@@ -469,23 +461,9 @@ class ConnectionCompiler {
       final bootstrapDomains = ManagedServerDialing.apply(
         outbounds: outbounds,
         settings: options.dialing.effective(ipv6: options.ipv6),
-        interfaceName:
-            !options.proxyMode &&
-                (options.platform == ConnectionPlatform.windows ||
-                    options.platform == ConnectionPlatform.linux)
-            ? options.interfaceName
-            : null,
       );
       outbounds.addAll([
-        createFreedomOutbound(
-          tag: 'direct',
-          interfaceName:
-              !options.proxyMode &&
-                  (options.platform == ConnectionPlatform.windows ||
-                      options.platform == ConnectionPlatform.linux)
-              ? options.interfaceName
-              : null,
-        ).toJson(),
+        createFreedomOutbound(tag: 'direct').toJson(),
         createBlackholeOutbound(tag: 'block').toJson(),
       ]);
       final dnsSettings = switch (settings.trafficMode) {
@@ -718,7 +696,7 @@ class ConnectionCompiler {
       autoSystemRoutingTable: nativeTun
           ? ['0.0.0.0/0', if (options.ipv6) '::/0']
           : null,
-      autoOutboundsInterface: nativeTun ? options.interfaceName : null,
+      autoOutboundsInterface: nativeTun ? 'auto' : null,
       autoSystemWfpBlockLeak: options.platform == ConnectionPlatform.windows
           ? ['dns']
           : null,
@@ -763,7 +741,7 @@ class ConnectionCompiler {
     final config = JsonTool.copyMap(source);
     validateLocalDnsNetworkPolicy(
       config,
-      requiresInterface:
+      requiresProtectedDns:
           !options.proxyMode &&
           (options.platform == ConnectionPlatform.windows ||
               options.platform == ConnectionPlatform.linux),
@@ -890,6 +868,9 @@ class ConnectionCompiler {
     RuntimeOptions options, {
     required bool raw,
   }) {
+    final automaticDesktop =
+        options.platform == ConnectionPlatform.windows ||
+        options.platform == ConnectionPlatform.linux;
     for (final outbound in outbounds) {
       if (options.proxyMode && outbound['protocol'] == 'wireguard') {
         final settings = _object(outbound, 'settings');
@@ -902,12 +883,17 @@ class ConnectionCompiler {
         // must use WireGuard's userspace stack even when that capability exists.
         settings['noKernelTun'] = true;
       }
+      final existing = outbound['streamSettings'];
+      if (automaticDesktop && existing is Map<String, dynamic>) {
+        _clearInterfaceBindings(existing);
+        if (existing.isEmpty) outbound.remove('streamSettings');
+      }
       if (['blackhole', 'loopback', 'dns'].contains(outbound['protocol'])) {
         continue;
       }
       final stream = _object(outbound, 'streamSettings');
       final sockopt = _object(stream, 'sockopt');
-      _applyInterfacePolicy(sockopt, options);
+      sockopt.remove('interface');
       if (!raw) {
         sockopt.remove('domainStrategy');
         final settings = outbound['settings'];
@@ -920,16 +906,30 @@ class ConnectionCompiler {
     }
   }
 
-  static void _applyInterfacePolicy(
-    Map<String, dynamic> sockopt,
-    RuntimeOptions options,
-  ) {
-    if (!options.proxyMode &&
-        (options.platform == ConnectionPlatform.windows ||
-            options.platform == ConnectionPlatform.linux)) {
-      sockopt['interface'] = options.interfaceName;
-    } else {
-      sockopt.remove('interface');
+  static void _clearInterfaceBindings(Map<String, dynamic> stream) {
+    void clear(Map settings, String key) {
+      final socket = settings[key];
+      if (socket is Map && socket.containsKey('interface')) {
+        socket.remove('interface');
+        if (socket.isEmpty) settings.remove(key);
+      }
+    }
+
+    clear(stream, 'sockopt');
+    final tls = stream['tlsSettings'];
+    if (tls is Map) clear(tls, 'echSockopt');
+    for (final transport in [
+      stream['xhttpSettings'],
+      stream['splithttpSettings'],
+    ]) {
+      if (transport is! Map) continue;
+      for (final config in [transport, transport['extra']]) {
+        if (config is! Map) continue;
+        final download = config['downloadSettings'];
+        if (download is Map<String, dynamic>) {
+          _clearInterfaceBindings(download);
+        }
+      }
     }
   }
 

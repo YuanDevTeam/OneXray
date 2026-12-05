@@ -72,8 +72,8 @@ final class LocalApiConfiguration {
               limitations: const [
                 'Compilation is a preview only. The configuration was not '
                     'validated by the kernel, saved or started.',
-                'Paths refer to the running App; ports and network interface '
-                    'availability were not checked.',
+                'The preview uses paths from the running App. Port availability '
+                    'and the active network route depend on the host.',
               ],
             );
           } catch (error) {
@@ -281,7 +281,6 @@ RuntimeOptions _runtimeOptions(
         ? _optional<int>(values, 'lanProxyPort') ?? 11024
         : 11024,
     ipv6: _required<bool>(values, 'ipv6'),
-    interfaceName: _optional<String>(values, 'interfaceName') ?? '',
     tunDnsIpv4Address:
         _optional<String>(values, 'tunDnsIpv4Address') ?? '8.8.8.8',
     tunDnsIpv6Address:

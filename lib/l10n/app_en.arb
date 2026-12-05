@@ -576,22 +576,6 @@
   "@prototypeSetupDoesNotStartVpn": {
     "description": "Approved prototype copy: This process will not start the VPN."
   },
-  "prototypeXrayOutboundInterface": "Xray outbound interface",
-  "@prototypeXrayOutboundInterface": {
-    "description": "Approved prototype copy: Xray outbound interface"
-  },
-  "prototypeCurrentInternetInterface": "Current internet interface",
-  "@prototypeCurrentInternetInterface": {
-    "description": "Approved prototype copy: Current internet interface"
-  },
-  "prototypeChooseInterfaceNotice": "Choose the interface used to access the network. Required on Windows / Linux only.",
-  "@prototypeChooseInterfaceNotice": {
-    "description": "Approved prototype copy: Choose the interface used to access the network. Required on Windows / Linux only."
-  },
-  "prototypeInterfaceSelectionNotice": "Select the network interface Xray uses to connect. Only the interface name is saved.",
-  "@prototypeInterfaceSelectionNotice": {
-    "description": "Approved prototype copy: Select the network interface Xray uses to connect. Only the interface name is saved."
-  },
   "prototypeWhereWillYouUse": "Where will you use OneXray?",
   "@prototypeWhereWillYouUse": {
     "description": "Approved prototype copy: Where will you use OneXray?"
@@ -1866,14 +1850,6 @@
   "@prototypeDomain": {
     "description": "Approved prototype copy: Domain"
   },
-  "prototypeChooseInterface": "Choose an interface",
-  "@prototypeChooseInterface": {
-    "description": "Approved prototype copy: Choose an interface"
-  },
-  "prototypeManagedInterfaceNotice": "Selected during initial setup. OneXray manages this setting. Raw JSON cannot override it.",
-  "@prototypeManagedInterfaceNotice": {
-    "description": "Approved prototype copy: Selected during initial setup. OneXray manages this setting. Raw JSON cannot override it."
-  },
   "prototypeRestoreDefaults": "Restore default settings",
   "@prototypeRestoreDefaults": {
     "description": "Approved prototype copy: Restore default settings"
@@ -2273,10 +2249,6 @@
   "prototypeIpv6BypassConflict": "Enable IPv6 or remove IPv6 entries in Windows system VPN before saving.",
   "@prototypeIpv6BypassConflict": {
     "description": "Approved prototype copy: Enable IPv6 or remove IPv6 entries in Windows system VPN before saving."
-  },
-  "prototypeChooseInterfaceBeforeSaving": "Choose an Xray outbound interface before saving.",
-  "@prototypeChooseInterfaceBeforeSaving": {
-    "description": "Approved prototype copy: Choose an Xray outbound interface before saving."
   },
   "prototypeAppleSystemVpn": "Apple system VPN",
   "@prototypeAppleSystemVpn": {

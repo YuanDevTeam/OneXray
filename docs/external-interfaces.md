@@ -46,8 +46,8 @@ POST 为 `application/json`，请求体上限 16 MiB；`text` 是原文字符串
 `compile` 必须给 `options`：`platform`（ios/macos/android/windows/linux）、
 `sessionDirectory/metricsPort/socksPort/ipv6`；Windows 另需 `windowsMode: exe|msix`。
 可选 `proxyMode: true` 仅用于桌面，使用指定的 socksPort 作为 loopback HTTP/SOCKS 混合入口；未指定时保持 TUN 编译。
-Windows/Linux 仅在 TUN 预览中要求 `interfaceName`。预览不会启动 Core 或修改系统代理。
-目录必须非空，两个预览端口为 1–65535 且不同；这些是输入检查，不证明端口/网卡在目标系统可用。
+Windows/Linux 的 TUN 预览使用自动出口。预览不会启动 Core 或修改系统代理。
+目录必须非空，两个预览端口为 1–65535 且不同；这些是输入检查，不证明端口在目标系统可用。
 可选 `tunDnsIpv4Address/tunDnsIpv6Address/logEnabled/logFilesSupported/logLevel/dnsLog/maskAddress/lanProxyEnabled/lanProxyPort`
 使用 `RuntimeOptions` 默认值，不读当前用户策略。
 共享预览默认 `lanProxyEnabled: false`、`lanProxyPort: 11024`；常规/高级路由开启时追加 App 管理的混合 HTTP/SOCKS5 入站，
@@ -55,7 +55,7 @@ Windows/Linux 仅在 TUN 预览中要求 `interfaceName`。预览不会启动 Co
 `compile` 不分配或替换这些端口，也不读取设备 API 设置；共享运行边界见 [局域网代理共享](xray-configuration.md#局域网代理共享)。
 `kind: raw` 忽略共享预览参数，不增加共享入站或施加共享 tag/端口限制。
 routing/advanced-routing 另给与槽数一致的真实 `outbounds`；outbound/raw 不接受该数组。
-预览使用当前 App 资源目录，不检查端口空闲/网卡存在、不创建目录、不写运行文件；
+预览使用当前 App 资源目录，不检查端口空闲、不创建目录、不写运行文件；
 跨平台 JSON 不证明资源在目标设备可用。
 
 ### 结果与执行边界

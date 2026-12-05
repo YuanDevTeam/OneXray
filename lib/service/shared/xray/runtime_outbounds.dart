@@ -1,15 +1,7 @@
 import 'package:onexray/core/model/xray_json.dart';
 
-XrayOutbound createFreedomOutbound({
-  required String tag,
-  String? interfaceName,
-}) => XrayOutbound(
-  tag: tag,
-  protocol: 'freedom',
-  streamSettings: interfaceName == null
-      ? null
-      : XrayStreamSettings(sockopt: XraySockopt(interface: interfaceName)),
-);
+XrayOutbound createFreedomOutbound({required String tag}) =>
+    XrayOutbound(tag: tag, protocol: 'freedom');
 
 XrayOutbound createBlackholeOutbound({required String tag}) =>
     XrayOutbound(tag: tag, protocol: 'blackhole');

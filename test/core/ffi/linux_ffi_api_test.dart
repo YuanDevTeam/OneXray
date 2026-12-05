@@ -94,7 +94,9 @@ void main() {
       await access.parent.create(recursive: true);
       await access.writeAsString('old access');
       final api = fixture.api(
-        startProcess: (_, _) async {
+        startProcess: (_, arguments) async {
+          expect(arguments.take(4), ['run', '-dns', '8.8.8.8:53', '-config']);
+          expect(arguments, isNot(contains('-interface')));
           expect(await access.exists(), isFalse);
           await access.writeAsString('current connection');
           fixture.pids.add(process.pid);
@@ -554,10 +556,7 @@ LibXrayRunConfig _runConfig() => LibXrayRunConfig(
   ),
 );
 
-TunJson _tunConfig() => TunJson.fromJson({
-  'tunDnsIPv4': '8.8.8.8',
-  'autoOutboundsInterface': 'eth0',
-});
+TunJson _tunConfig() => TunJson.fromJson({'tunDnsIPv4': '8.8.8.8'});
 
 class _Fixture {
   final Directory directory;

@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'package:onexray/core/db/database/constants.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
+import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
@@ -1355,6 +1356,7 @@ class _Coordinator extends ConnectionCoordinator {
     bool affectsRuntime = true,
     bool allowReconnect = true,
     String? expectedConfiguration,
+    WindowsUplinkChange? windowsUplinkChange,
     Future<void> Function()? writeAssets,
     Future<void> Function()? validateAssets,
     ConfigurationImportDraft? imported,

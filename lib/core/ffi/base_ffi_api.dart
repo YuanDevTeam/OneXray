@@ -14,22 +14,17 @@ import 'package:path/path.dart' as p;
 
 List<String> desktopCoreRunArguments({
   required String dns,
-  required String interfaceName,
   required String configPath,
   String? errorFile,
   bool? setDns,
 }) {
-  if (configPath.isEmpty ||
-      (setDns != false && (dns.isEmpty || interfaceName.isEmpty))) {
-    throw const FormatException(
-      'Desktop Core DNS, interface, or config path is missing',
-    );
+  if (configPath.isEmpty || (setDns != false && dns.isEmpty)) {
+    throw const FormatException('Desktop Core DNS or config path is missing');
   }
   return <String>[
     'run',
     if (setDns != null) '-set-dns=$setDns',
-    if (dns.isNotEmpty) ...['-dns', '$dns:53'],
-    if (interfaceName.isNotEmpty) ...['-interface', interfaceName],
+    if (setDns != false) ...['-dns', '$dns:53'],
     '-config',
     configPath,
     if (errorFile != null) ...['-error-file', errorFile],

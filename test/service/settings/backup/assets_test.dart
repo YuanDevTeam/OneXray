@@ -551,7 +551,6 @@ void main() {
           await assets.restore(document, await geodata.previewRestore([]));
           expect((await readPolicy()).toJson(), {
             ...source.toJson(),
-            'xrayOutboundInterfaceName': 'Target interface',
             'apple': target.toJson()['apple'],
             'windows': target.toJson()['windows'],
           });

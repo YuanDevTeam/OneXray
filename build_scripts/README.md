@@ -56,7 +56,7 @@ packaging. Check target architecture support before replacing a setup step.
 
 Use the latest supported major tag for Actions. When upstream does not publish
 major or minor aliases, use an available release tag: `setup-uv` currently needs
-`v10.3.3` because neither `v10` nor `v10.3` exists. Keep tool versions within the
+`v10.4.0` because neither `v10` nor `v10.4` exists. Keep tool versions within the
 project's compatibility limits; the current Gradle wrapper supports Java 27.
 
 | Workload | Runner image |
@@ -89,8 +89,8 @@ the Pub executable directory, including Fastforge.
 [setup-uv](https://github.com/astral-sh/setup-uv) replaces pip-based installation.
 [release-downloader](https://github.com/robinraju/release-downloader) handles
 release asset downloads and LLVM-MinGW extraction. Inno Setup uses the latest
-stable 7.0.x patch to match Komac main's current
-[parser limit](https://github.com/russellbanks/inno/blob/v0.7.3/core/src/lib.rs#L162).
+stable 7.1.x patch to match Komac main's current
+[parser limit](https://github.com/russellbanks/inno/blob/v0.7.6/core/src/lib.rs#L148).
 Recheck parser support before increasing the minor version. Silent installation
 uses a short PowerShell step.
 

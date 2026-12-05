@@ -13,33 +13,21 @@ import 'package:onexray/service/advanced/policy_editor.dart';
 
 class WindowsVpnPage extends StatelessWidget {
   final PolicyEditorDraft draft;
-  final OpenPolicyChild openInterface;
-  const WindowsVpnPage({
-    super.key,
-    required this.draft,
-    required this.openInterface,
-  });
+  const WindowsVpnPage({super.key, required this.draft});
   @override
   Widget build(BuildContext context) => BlocProvider(
     create: (_) => PolicyEditorController(draft: draft),
     child: Builder(
-      builder: (context) => WindowsVpnView(
-        controller: context.read<PolicyEditorController>(),
-        openInterface: openInterface,
-      ),
+      builder: (context) =>
+          WindowsVpnView(controller: context.read<PolicyEditorController>()),
     ),
   );
 }
 
 class WindowsVpnView extends StatelessWidget {
-  const WindowsVpnView({
-    super.key,
-    required this.controller,
-    required this.openInterface,
-  });
+  const WindowsVpnView({super.key, required this.controller});
 
   final PolicyEditorController controller;
-  final OpenPolicyChild openInterface;
 
   @override
   Widget build(
@@ -126,25 +114,6 @@ class WindowsVpnView extends StatelessWidget {
                   ],
                 ],
               ),
-              if ((controller.value['xrayOutboundInterfaceName'] as String)
-                  .isEmpty) ...[
-                const SizedBox(height: 14),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton(
-                    onPressed: controller.blocked
-                        ? null
-                        : () => controller.openChild(context, openInterface),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 38),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      textStyle: AppTypography.control,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(l.prototypeChooseInterfaceBeforeSaving),
-                  ),
-                ),
-              ],
             ],
           ),
         ),

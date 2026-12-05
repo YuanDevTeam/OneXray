@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
-import 'package:onexray/pages/launch/setup/selectors.dart';
 import 'package:onexray/pages/main/url.dart';
 import 'package:onexray/pages/shared/alert.dart';
 import 'package:onexray/pages/shared/page_cubit.dart';
@@ -16,7 +15,6 @@ enum SetupAction {
   acceptPrivacy,
   privacy,
   back,
-  chooseInterface,
   chooseRegion,
   useTunnel,
   useProxy,
@@ -31,7 +29,6 @@ class SetupPageState {
   final bool busy;
   final SetupAction? activeAction;
   final bool localReady;
-  final String interfaceName;
   final List<String>? regions;
   final SetupFailure? failure;
   final CaptureMode captureMode;
@@ -41,14 +38,10 @@ class SetupPageState {
     this.busy = true,
     this.activeAction,
     this.localReady = false,
-    this.interfaceName = '',
     this.regions,
     this.failure,
     this.captureMode = CaptureMode.tun,
   });
-
-  bool ready({required bool requiresInterface}) =>
-      localReady && (!requiresInterface || interfaceName.isNotEmpty);
 
   SetupPageState copyWith({
     SetupStep? step,
@@ -56,7 +49,6 @@ class SetupPageState {
     SetupAction? activeAction,
     bool clearAction = false,
     bool? localReady,
-    String? interfaceName,
     List<String>? regions,
     SetupFailure? failure,
     bool clearFailure = false,
@@ -66,7 +58,6 @@ class SetupPageState {
     busy: busy ?? this.busy,
     activeAction: clearAction ? null : activeAction ?? this.activeAction,
     localReady: localReady ?? this.localReady,
-    interfaceName: interfaceName ?? this.interfaceName,
     regions: regions == null ? this.regions : List.unmodifiable(regions),
     failure: clearFailure ? null : failure ?? this.failure,
     captureMode: captureMode ?? this.captureMode,
@@ -121,8 +112,6 @@ class SetupController extends PageCubit<SetupPageState> {
         break;
       case SetupAction.useTunnel || SetupAction.useProxy:
         break;
-      case SetupAction.chooseInterface:
-        unawaited(chooseInterface(context));
       case SetupAction.chooseRegion:
         unawaited(chooseRegion(context));
       case SetupAction.finish:
@@ -161,9 +150,6 @@ class SetupController extends PageCubit<SetupPageState> {
         captureMode: _modeLoaded
             ? state.captureMode
             : configuration.policy.captureMode,
-        interfaceName: state.interfaceName.isEmpty
-            ? configuration.policy.xrayOutboundInterfaceName
-            : state.interfaceName,
       ),
     );
     _modeLoaded = true;
@@ -186,16 +172,6 @@ class SetupController extends PageCubit<SetupPageState> {
     await _load();
   });
 
-  Future<void> chooseInterface(BuildContext context) => _perform(() async {
-    final options = await service.interfaces();
-    if (!context.mounted) return;
-    final name = await context.push<String>(
-      '${RouterPath.setup}/interface',
-      extra: SetupInterfaceParams(options, state.interfaceName),
-    );
-    if (name != null) emit(state.copyWith(interfaceName: name));
-  });
-
   Future<void> chooseRegion(BuildContext context) => _perform(() async {
     final regions = await context.push<List<String>>(
       '${RouterPath.setup}/region',
@@ -206,7 +182,6 @@ class SetupController extends PageCubit<SetupPageState> {
 
   Future<void> finish() => _perform(() async {
     await service.finish(
-      interfaceName: state.interfaceName,
       regions: state.regions,
       captureMode: state.captureMode,
     );
@@ -217,7 +192,6 @@ class SetupController extends PageCubit<SetupPageState> {
 
   String failureText(AppLocalizations l10n) =>
       switch (state.failure?.component) {
-        'interface' => l10n.prototypeChooseInterfaceNotice,
         'database' => appFailureMessage(
           l10n,
           state.failure,

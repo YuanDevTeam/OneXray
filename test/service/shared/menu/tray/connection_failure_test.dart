@@ -4,7 +4,6 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/failure.dart';
-import 'package:onexray/service/connect/platform_requirements.dart';
 import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/settings/language/service.dart';
@@ -104,16 +103,10 @@ void main() {
 
   for (final error in [
     const ConnectionHostException('permissionRequired'),
-    const ConnectionPlatformRequirementException(
-      ConnectionPlatformRequirementFailure.outboundInterfaceRequired,
-    ),
-    const ConnectionPlatformRequirementException(
-      ConnectionPlatformRequirementFailure.outboundInterfaceUnavailable,
-    ),
     const ConnectionHostException('startFailed'),
   ]) {
     test(
-      'tray still shows recoverable host/interface errors: ${connectionFailureReason(error)}',
+      'tray still shows recoverable host errors: ${connectionFailureReason(error)}',
       () async {
         final notifications = <String>[];
         var shown = 0;
@@ -124,10 +117,7 @@ void main() {
         );
         await tray.onMenuAction(TrayMenuEntry(key: 'startVpn'));
         final l = appLocalizationsNoContext();
-        final message = error is ConnectionPlatformRequirementException
-            ? l.prototypeChooseInterfaceNotice
-            : error is ConnectionHostException &&
-                  error.reason == 'permissionRequired'
+        final message = error.reason == 'permissionRequired'
             ? l.prototypeVpnPermissionRequired
             : l.prototypeConnectionFailed;
         expect(notifications, [message]);

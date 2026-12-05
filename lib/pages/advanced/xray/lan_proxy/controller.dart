@@ -6,7 +6,7 @@ import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
 
 class LanProxyController extends PolicyEditorController {
   LanProxyController({super.draft, PolicyEditorService? service})
-    : super(service: service ?? PolicyEditorService(validateInterface: false)) {
+    : super(service: service ?? PolicyEditorService()) {
     portController.addListener(_portChanged);
     if (draft != null) _readFields();
   }

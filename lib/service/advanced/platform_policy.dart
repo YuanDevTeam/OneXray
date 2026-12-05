@@ -36,7 +36,11 @@ final class PlatformPolicy {
   factory PlatformPolicy.defaults() => PlatformPolicy.fromJson({});
 
   factory PlatformPolicy.fromJson(Map<String, dynamic> value) {
-    final policy = _readPolicyObject(_defaults, value);
+    // Older configurations include a device-local adapter name.
+    final policy = _readPolicyObject(
+      _defaults,
+      Map.of(value)..remove('xrayOutboundInterfaceName'),
+    );
     if (!CaptureMode.values.any((mode) => mode.name == policy['captureMode'])) {
       throw const FormatException('Invalid desktop capture mode');
     }
@@ -130,8 +134,6 @@ final class PlatformPolicy {
   ServerDialingSettings get dialing => ServerDialingSettings.fromJson(
     toJson()['dialing'] as Map<String, dynamic>,
   );
-  String get xrayOutboundInterfaceName =>
-      toJson()['xrayOutboundInterfaceName'] as String;
   bool get logEnabled => toJson()['log']['enabled'] as bool;
   String get logLevel => toJson()['log']['level'] as String;
   bool get recordDns => toJson()['log']['recordDns'] as bool;
@@ -220,15 +222,6 @@ final class PlatformPolicy {
       'dnsServerName': dnsServerName,
       'enableIPv6': policy['ipv6Enabled'],
     };
-
-    if (platform == ConnectionPlatform.windows ||
-        platform == ConnectionPlatform.linux) {
-      final interfaceName = policy['xrayOutboundInterfaceName'] as String;
-      if (interfaceName.trim().isEmpty || interfaceName.contains('\u0000')) {
-        throw const FormatException('Network interface is required');
-      }
-      tun['autoOutboundsInterface'] = interfaceName;
-    }
 
     if (platform == ConnectionPlatform.windows &&
         (windowsMode ?? windowsBuildMode) == WindowsMode.msix) {
@@ -327,7 +320,6 @@ const _defaults = <String, dynamic>{
   'dnsIpv4Address': '8.8.8.8',
   'dnsIpv6Address': '2001:4860:4860::8888',
   'dnsServerName': 'dns.google',
-  'xrayOutboundInterfaceName': '',
   'lanProxy': {
     'enabled': false,
     'port': 11024,

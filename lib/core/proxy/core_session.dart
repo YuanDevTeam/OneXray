@@ -207,7 +207,6 @@ final class ProcessProxyCoreSession implements ProxyCoreSession {
         executable,
         desktopCoreRunArguments(
           dns: '',
-          interfaceName: '',
           configPath: config.path,
           errorFile: errorFile.path,
           setDns: false,

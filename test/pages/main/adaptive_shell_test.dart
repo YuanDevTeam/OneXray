@@ -50,7 +50,6 @@ void main() {
       '/splash',
       '/setup',
       '/setup/privacy',
-      '/setup/interface',
       '/setup/region',
       '/privacy',
       '/firstRun',
