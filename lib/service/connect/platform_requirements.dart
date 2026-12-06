@@ -36,9 +36,10 @@ final class ConnectionPlatformRequirements {
     if (RegExp(r'^Uid:\s+0\s+0\s+0\s+0$', multiLine: true).hasMatch(status)) {
       return;
     }
-    final result = await Process.run('getcap', [
+    final result = await runGetcap(
       file.path,
-    ]).timeout(const Duration(seconds: 5));
+      Process.run,
+    ).timeout(const Duration(seconds: 5));
     final capabilities = '${result.stdout}';
     if (result.exitCode != 0 ||
         !capabilities.contains('cap_net_admin') ||
@@ -47,4 +48,27 @@ final class ConnectionPlatformRequirements {
       throw StateError('cap_net_admin / cap_net_raw are unavailable');
     }
   }
+}
+
+Future<ProcessResult> runGetcap(
+  String path,
+  Future<ProcessResult> Function(String, List<String>) runCommand,
+) async {
+  const enoent = 2;
+  const eacces = 13;
+  const attempts = [
+    ('getcap', [enoent, eacces]),
+    ('/usr/sbin/getcap', [enoent]),
+    ('/sbin/getcap', [enoent]),
+  ];
+  ProcessException? unresolved;
+  for (final (command, notFound) in attempts) {
+    try {
+      return await runCommand(command, [path]);
+    } on ProcessException catch (error) {
+      if (!notFound.contains(error.errorCode)) rethrow;
+      unresolved ??= error;
+    }
+  }
+  throw unresolved!;
 }
