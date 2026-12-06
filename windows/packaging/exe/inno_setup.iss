@@ -2,7 +2,7 @@
 [Setup]
 AppId={{APP_ID}}
 AppName={{DISPLAY_NAME}}
-AppVersion={{APP_VERSION}}
+AppVersion={{ APP_VERSION | split: '+' | first }}
 AppPublisher={{PUBLISHER_NAME}}
 AppPublisherURL={{PUBLISHER_URL}}
 AppSupportURL=https://github.com/YuanDevTeam/OneXray/issues
@@ -17,8 +17,8 @@ SetupIconFile={{SETUP_ICON_FILE}}
 UninstallDisplayIcon={app}\{{EXECUTABLE_NAME}}
 WizardStyle=modern
 PrivilegesRequired={{PRIVILEGES_REQUIRED}}
-ArchitecturesAllowed={{ARCHITECTURES_ALLOWED}}
-ArchitecturesInstallIn64BitMode={{ARCHITECTURES_INSTALL_IN_64BIT_MODE}}
+ArchitecturesAllowed={{ ARCHITECTURES_ALLOWED | replace: 'x64compatible', 'x64os' }}
+ArchitecturesInstallIn64BitMode={{ ARCHITECTURES_INSTALL_IN_64BIT_MODE | replace: 'x64compatible', 'x64os' }}
 MinVersion=10.0.19042
 CloseApplications=yes
 RestartApplications=no

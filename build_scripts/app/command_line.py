@@ -41,12 +41,8 @@ def get_env(overrides: dict[str, str] | None = None) -> dict[str, str]:
     if is_macos():
         path_entries.insert(0, "/opt/homebrew/bin")
     if is_linux():
-        path_entries.extend(
-            [
-                os.path.join(home_dir, ".pub-cache", "bin"),
-                os.path.join(home_dir, "lib", "go", "bin"),
-            ]
-        )
+        path_entries.append(os.path.join(home_dir, "lib", "go", "bin"))
+    path_entries.append(env.get("PATH", ""))
     if is_windows():
         pub_cache_root = env.get(
             "PUB_CACHE",
@@ -57,7 +53,10 @@ def get_env(overrides: dict[str, str] | None = None) -> dict[str, str]:
             ),
         )
         path_entries.append(os.path.join(pub_cache_root, "bin"))
-    env["PATH"] = os.pathsep.join([*path_entries, env.get("PATH", "")])
+    elif is_linux():
+        pub_cache_root = env.get("PUB_CACHE", os.path.join(home_dir, ".pub-cache"))
+        path_entries.append(os.path.join(pub_cache_root, "bin"))
+    env["PATH"] = os.pathsep.join(path_entries)
     if overrides:
         env.update(overrides)
     return env
@@ -81,7 +80,7 @@ def dart_command() -> str:
 
 
 def fastforge_command() -> str:
-    return "fastforge.bat" if is_windows() else "fastforge"
+    return "fastforge.exe" if is_windows() else "fastforge"
 
 
 def run_command(

@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from app.builder import Builder
-from app.command_line import run_command
+from app.command_line import get_env, run_command
 from app.flutter import build
 from app.linux import LinuxBuilder
 from main import main
@@ -156,100 +156,37 @@ class BuilderTest(unittest.TestCase):
             builder.build_core()
         self.assertEqual(native.read_bytes(), b"previous library")
 
-    def test_linux_collects_current_packages_and_restores_debian_configuration(self):
-        config = self.root / "linux/packaging/deb/make_config.yaml"
-        config.parent.mkdir(parents=True)
-        original = "installed_size: 1\n"
-        config.write_text(original)
-        bundle = self.root / "build/linux/x64/release/bundle"
-        bundle.mkdir(parents=True)
-        (bundle / "OneXray").write_bytes(b"x" * 4096)
+    def test_linux_packages_all_formats_in_one_native_build(self):
         output = self.workspace / "output"
         output.mkdir()
-        stale = self.root / "dist/old-version/old.deb"
-        stale.parent.mkdir(parents=True)
-        stale.write_bytes(b"old package")
-        with (
-            mock.patch("app.builder.platform.system", return_value="Linux"),
-            mock.patch("app.builder.platform.machine", return_value="x86_64"),
-            mock.patch.dict(os.environ, {"ONEXRAY_FASTFORGE_PACMAN": "/tools/native fastforge"}),
-        ):
-            builder = LinuxBuilder("OneXray", "linux", str(self.root / "build_scripts"))
-            previous_rpm = (
-                self.root / "dist" / builder.read_version() / "OneXray-linux-x86_64.rpm"
-            )
-            previous_rpm.parent.mkdir(parents=True)
-            previous_rpm.write_bytes(b"previous RPM")
-            calls = []
-
-            def package(args, **kwargs):
-                extension = args[args.index("--targets") + 1]
-                calls.append(extension)
-                self.assertEqual(args[-2:], ["--artifact-name", "OneXray-linux-x86_64.{{ext}}"])
-                if extension == "deb":
-                    self.assertIn("installed_size: 4", config.read_text())
-                elif extension in ("rpm", "pacman"):
-                    self.assertEqual(config.read_text(), original)
-                if extension == "pacman":
-                    self.assertEqual(args[0], "/tools/native fastforge")
-                    self.assertIn("--skip-build", args)
-                else:
-                    self.assertNotIn("--skip-build", args)
-                if extension == fail:
-                    raise RuntimeError(f"{extension.upper()} packaging failed")
-                path = (
-                    self.root
-                    / "dist"
-                    / builder.read_version()
-                    / f"OneXray-linux-x86_64.{'pkg.tar.zst' if extension == 'pacman' else extension}"
+        for machine in ("x86_64", "aarch64"):
+            with (
+                self.subTest(machine=machine),
+                mock.patch("app.builder.platform.system", return_value="Linux"),
+                mock.patch("app.builder.platform.machine", return_value=machine),
+            ):
+                builder = LinuxBuilder("OneXray", "linux", str(self.root / "build_scripts"))
+                name = f"OneXray-linux-{machine}"
+                current = self.root / "dist" / builder.read_version()
+                current.mkdir(parents=True, exist_ok=True)
+                files = [f"{name}.{ext}" for ext in ("zip", "deb", "rpm", "pkg.tar.zst")]
+                for filename in files:
+                    (current / filename).write_text(filename)
+                with mock.patch("app.builder.run_command") as run:
+                    builder.build_app()
+                run.assert_called_once_with(
+                    [
+                        "fastforge", "package", "--platform", "linux",
+                        "--targets", "zip,deb,rpm,pacman", "--skip-clean",
+                        "--artifact-name", name + ".{{ext}}",
+                    ],
+                    cwd=str(self.root),
+                    env=None,
                 )
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(extension.encode())
+                for filename in files:
+                    self.assertEqual((output / filename).read_text(), filename)
 
-            for fail in ("deb", "rpm", "pacman", None):
-                calls.clear()
-                with (
-                    self.subTest(fail=fail),
-                    mock.patch("app.builder.run_command", side_effect=package),
-                ):
-                    if fail:
-                        with self.assertRaisesRegex(RuntimeError, f"{fail.upper()} packaging failed"):
-                            builder.build_app()
-                        self.assertEqual(list(output.iterdir()), [])
-                        self.assertEqual(
-                            previous_rpm.read_bytes(),
-                            b"rpm" if fail == "pacman" else b"previous RPM",
-                        )
-                    else:
-                        builder.build_app()
-                        self.assertEqual(
-                            {path.name for path in output.iterdir()},
-                            {
-                                "OneXray-linux-x86_64.zip",
-                                "OneXray-linux-x86_64.deb",
-                                "OneXray-linux-x86_64.rpm",
-                                "OneXray-linux-x86_64.pkg.tar.zst",
-                            },
-                        )
-                        for target in ("zip", "deb", "rpm", "pacman"):
-                            extension = "pkg.tar.zst" if target == "pacman" else target
-                            self.assertEqual(
-                                (output / f"OneXray-linux-x86_64.{extension}").read_bytes(),
-                                target.encode(),
-                            )
-                targets = ["zip", "deb", "rpm", "pacman"]
-                expected = targets if fail is None else targets[: targets.index(fail) + 1]
-                self.assertEqual(calls, expected)
-                self.assertEqual(config.read_text(), original)
-
-    def test_linux_requires_current_rpm_and_pacman_before_collecting_packages(self):
-        config = self.root / "linux/packaging/deb/make_config.yaml"
-        config.parent.mkdir(parents=True)
-        original = "installed_size: 1\n"
-        config.write_text(original)
-        bundle = self.root / "build/linux/x64/release/bundle"
-        bundle.mkdir(parents=True)
-        (bundle / "OneXray").write_bytes(b"current bundle")
+    def test_linux_does_not_collect_partial_or_old_packages(self):
         output = self.workspace / "output"
         output.mkdir()
         with (
@@ -258,32 +195,41 @@ class BuilderTest(unittest.TestCase):
         ):
             builder = LinuxBuilder("OneXray", "linux", str(self.root / "build_scripts"))
             current = self.root / "dist" / builder.read_version()
+            previous = self.root / "dist/old-version"
             current.mkdir(parents=True)
-            for missing in ("rpm", "pkg.tar.zst"):
-                for path in current.iterdir():
-                    path.unlink()
-                stale = self.root / f"dist/old-version/OneXray-linux-x86_64.{missing}"
-                stale.parent.mkdir(parents=True, exist_ok=True)
-                stale.write_bytes(b"old package")
+            previous.mkdir()
+            for ext in ("zip", "deb", "rpm", "pkg.tar.zst"):
+                filename = f"OneXray-linux-x86_64.{ext}"
+                (previous / filename).write_bytes(b"old package")
+                (current / filename).write_bytes(b"current package")
+            with (
+                mock.patch("app.builder.run_command", side_effect=RuntimeError("packaging failed")),
+                self.assertRaisesRegex(RuntimeError, "packaging failed"),
+            ):
+                builder.build_app()
+            self.assertEqual(list(output.iterdir()), [])
 
-                def package(args, **kwargs):
-                    target = args[args.index("--targets") + 1]
-                    extension = "pkg.tar.zst" if target == "pacman" else target
-                    if extension != missing:
-                        (current / f"OneXray-linux-x86_64.{extension}").write_bytes(
-                            target.encode()
-                        )
-
+            for ext in ("rpm", "pkg.tar.zst"):
+                filename = f"OneXray-linux-x86_64.{ext}"
+                (current / filename).unlink()
                 with (
-                    self.subTest(missing=missing),
-                    mock.patch("app.builder.run_command", side_effect=package) as run,
-                    self.assertRaisesRegex(FileNotFoundError, f"OneXray-linux-x86_64.{missing}"),
+                    self.subTest(missing=filename),
+                    mock.patch("app.builder.run_command"),
+                    self.assertRaisesRegex(FileNotFoundError, filename),
                 ):
                     builder.build_app()
-                self.assertEqual(run.call_count, 4)
                 self.assertEqual(list(output.iterdir()), [])
-                self.assertEqual(config.read_text(), original)
-                self.assertEqual(stale.read_bytes(), b"old package")
+                (current / filename).write_bytes(b"current package")
+
+    def test_linux_path_prefers_native_tools_before_pub_fallback(self):
+        native_bin = self.workspace / "native"
+        pub_cache = self.workspace / "pub"
+        with (
+            mock.patch("app.command_line.platform.system", return_value="Linux"),
+            mock.patch.dict(os.environ, {"PATH": str(native_bin), "PUB_CACHE": str(pub_cache)}),
+        ):
+            paths = get_env()["PATH"].split(os.pathsep)
+        self.assertLess(paths.index(str(native_bin)), paths.index(str(pub_cache / "bin")))
 
     @unittest.skipUnless(sys.platform == "win32", "Windows executable lookup")
     def test_run_command_finds_pub_tool_and_preserves_arguments_cwd_and_environment(self):

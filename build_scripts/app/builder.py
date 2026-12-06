@@ -3,6 +3,7 @@ import platform
 import re
 import shutil
 import sys
+from pathlib import Path
 
 from app.command_line import (
     check_and_create_dir,
@@ -106,26 +107,38 @@ class Builder:
 
     def fastforge_build(
         self,
-        targets: str,
+        targets: tuple[str, ...],
         *,
         arguments: tuple[str, ...] = (),
         env: dict[str, str] | None = None,
-        executable: str | None = None,
     ):
+        name = f"{self.project}-{self.package_suffix}"
         run_command(
             [
-                executable or fastforge_command(),
+                fastforge_command(),
                 "package",
                 "--platform",
-                platform.system().lower(),
+                self.system,
                 "--targets",
-                targets,
+                ",".join(targets),
                 "--skip-clean",
+                "--artifact-name",
+                name + ".{{ext}}",
                 *arguments,
             ],
             cwd=self.root_dir,
             env=env,
         )
+        dist = Path(self.root_dir) / "dist" / self.read_version()
+        packages = []
+        for target in targets:
+            extension = "pkg.tar.zst" if target == "pacman" else target
+            package = dist / f"{name}.{extension}"
+            if not package.is_file():
+                raise FileNotFoundError(f"Fastforge package missing: {package}")
+            packages.append(package)
+        for package in packages:
+            shutil.copy2(package, self.output_dir)
 
     def read_version(self) -> str:
         with open(
