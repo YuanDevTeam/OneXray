@@ -38,6 +38,8 @@
 		EB67F756308F0B400096B893 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EB67F755308F0B400096B893 /* SwiftUI.framework */; };
 		EB67F767308F0B400096B893 /* widgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = EB67F752308F0B400096B893 /* widgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		EB68C6FB2F94D127007C293A /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB68C6F92F94D127007C293A /* PacketTunnelProvider.swift */; };
+		EBF100023010000000000002 /* PathChangePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBF100013010000000000001 /* PathChangePolicy.swift */; };
+		EBF100043010000000000004 /* PathChangeMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBF100033010000000000003 /* PathChangeMonitor.swift */; };
 		EB68C7042F94D150007C293A /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB68C6FD2F94D150007C293A /* Constants.swift */; };
 		EB68C7052F94D150007C293A /* Tools.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB68C7012F94D150007C293A /* Tools.swift */; };
 		EB68C7062F94D150007C293A /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB68C7002F94D150007C293A /* Model.swift */; };
@@ -152,6 +154,8 @@
 		EB67F753308F0B400096B893 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
 		EB67F755308F0B400096B893 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		EB68C6F92F94D127007C293A /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		EBF100013010000000000001 /* PathChangePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathChangePolicy.swift; sourceTree = "<group>"; };
+		EBF100033010000000000003 /* PathChangeMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathChangeMonitor.swift; sourceTree = "<group>"; };
 		EB68C6FC2F94D150007C293A /* BridgeHeader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BridgeHeader.h; sourceTree = "<group>"; };
 		EB68C6FD2F94D150007C293A /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = "<group>"; };
 		EB68C6FE2F94D150007C293A /* LibXray.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = LibXray.xcframework; sourceTree = "<group>"; };
@@ -312,6 +316,8 @@
 			isa = PBXGroup;
 			children = (
 				EB68C6F92F94D127007C293A /* PacketTunnelProvider.swift */,
+				EBF100033010000000000003 /* PathChangeMonitor.swift */,
+				EBF100013010000000000001 /* PathChangePolicy.swift */,
 			);
 			name = Tunnel;
 			path = ../swift/Tunnel;
@@ -624,6 +630,8 @@
 				EBD700033006000000000003 /* RuntimeEnv.swift in Sources */,
 				EB68C70C2F94D150007C293A /* Logger.swift in Sources */,
 				EB68C6FB2F94D127007C293A /* PacketTunnelProvider.swift in Sources */,
+				EBF100043010000000000004 /* PathChangeMonitor.swift in Sources */,
+				EBF100023010000000000002 /* PathChangePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
