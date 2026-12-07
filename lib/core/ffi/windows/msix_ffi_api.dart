@@ -68,6 +68,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   Future<void>? _checking;
   bool _commandActive = false;
   VpnStatus? _lastNotified;
+  String? _lastConnectedSession;
   String? _packageLocalDataDir;
 
   @override
@@ -90,10 +91,26 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   Future<NativeVpnCommandResult> readVpnStatus() async {
     try {
       final state = await _native.getVpnStatus();
-      return commandSuccess(status: _status(state.status));
+      final status = _status(state.status);
+      return commandSuccess(
+        status: status,
+        sessionId: status == VpnStatus.connected
+            ? await _coreSessionId()
+            : null,
+      );
     } catch (error) {
       ygLogger('read Windows VPN status failed: $error');
       return commandFailed(error.toString());
+    }
+  }
+
+  // A Windows Settings start can reuse the entire saved provider snapshot.
+  Future<String?> _coreSessionId() async {
+    try {
+      final pids = await _coreProcess.findPids();
+      return pids.length == 1 ? _coreProcess.sessionId(pids.single) : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -253,7 +270,19 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
         return;
       }
       _restoreSurvivingUplink(state);
-      await _emitWindowsStatus(state.status);
+      // RasClient events can be coalesced past the intermediate disconnect.
+      // Ordinary uplink samples do not need another process query.
+      final session =
+          state.status == WindowsVpnStatus.connected &&
+              (!sampleUplink || _lastNotified != VpnStatus.connected)
+          ? await _coreSessionId()
+          : null;
+      if (_commandActive ||
+          _lifecycle != observer ||
+          generation != _uplinkGeneration) {
+        return;
+      }
+      await _emitWindowsStatus(state.status, sessionId: session);
       if (generation != _uplinkGeneration) return;
       if (sampleUplink ||
           _unsubscribeUplink == null ||
@@ -476,7 +505,10 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
         // The route may have changed while Windows was starting the provider.
         _uplinkPending = _lifecycle != null;
       }
-      return commandSuccess(status: VpnStatus.connected);
+      return commandSuccess(
+        status: VpnStatus.connected,
+        sessionId: await _coreSessionId(),
+      );
     } catch (error, stackTrace) {
       ygLogger('start Windows VPN failed: $error\n$stackTrace');
       if (previousStopped) await _cleanupFailedStart(providerStartInvoked);
@@ -548,9 +580,14 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     return paths;
   }
 
-  Future<void> _emitWindowsStatus(WindowsVpnStatus status) async {
+  Future<void> _emitWindowsStatus(
+    WindowsVpnStatus status, {
+    String? sessionId,
+  }) async {
     final value = _status(status);
-    if (value == _lastNotified) return;
+    final changedRun = sessionId != null && sessionId != _lastConnectedSession;
+    if (value == _lastNotified && !changedRun) return;
+    _lastConnectedSession = value == VpnStatus.connected ? sessionId : null;
     _lastNotified = value;
     await _notify(value);
   }

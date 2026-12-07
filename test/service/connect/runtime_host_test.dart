@@ -80,8 +80,11 @@ void main() {
     final saved = runtime.request.toJson();
     final connectedAt = runtime.startedAt.add(const Duration(minutes: 5));
     final host = ConnectionRuntimeHost(
-      readStatus: () async => VpnStatus.connected,
-      connectedAtMilliseconds: () async => connectedAt.millisecondsSinceEpoch,
+      readVpnStatus: () async => NativeVpnCommandResult(
+        state: NativeVpnCommandState.success,
+        status: VpnStatus.connected,
+        sessionId: connectedAt.millisecondsSinceEpoch.toString(),
+      ),
     );
     final observed = (await host.inspect(runtime)).runtime!;
     expect(

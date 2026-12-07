@@ -16,6 +16,32 @@ Future<String> _read(String path) async => switch (path) {
 };
 
 void main() {
+  test('Linux reads the real process start and boot identity', () async {
+    final processes = LinuxProxyProcessIdentity();
+    final id = await processes.sessionId(pid);
+    expect(id, isNotNull);
+    expect(await processes.sessionId(pid), id);
+  }, skip: !Platform.isLinux);
+
+  test('the tunnel session distinguishes PID reuse and reboot without reading the executable', () async {
+    var created = '12345';
+    var boot = _boot;
+    final identity = LinuxProxyProcessIdentity(
+      readText: (path) async => switch (path) {
+        '/proc/42/stat' => _stat(created: created),
+        '/proc/sys/kernel/random/boot_id' => boot,
+        _ => await _read(path),
+      },
+    );
+    final first = await identity.sessionId(42);
+    expect(first, '$_boot:42:12345');
+    expect(await identity.sessionId(42), first);
+    created = '12346';
+    expect(await identity.sessionId(42), isNot(first));
+    created = '12345';
+    boot = 'cfd1ce18-fa37-4f4b-bad6-ea9f523019db';
+    expect(await identity.sessionId(42), isNot(first));
+  });
   test('a new owned spawn records known image and readable identity without ptrace-gated readlink', () async {
     var imageReads = 0;
     final identity = LinuxProxyProcessIdentity(

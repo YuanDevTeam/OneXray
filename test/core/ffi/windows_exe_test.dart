@@ -80,8 +80,17 @@ void main() {
   test('EXE discovers a named Core without any saved PID record', () async {
     process.running = true;
     final api = create();
-    expect((await api.readVpnStatus()).status, VpnStatus.connected);
+    final observed = await api.readVpnStatus();
+    expect(observed.status, VpnStatus.connected);
+    expect(observed.sessionId, '42:test-start');
   });
+
+  test('Windows identifies a live process by PID and creation time', () {
+    final processes = WindowsCoreProcess();
+    final id = processes.sessionId(pid);
+    expect(id, matches(RegExp('^$pid:[0-9]+\$')));
+    expect(processes.sessionId(pid), id);
+  }, skip: !Platform.isWindows);
 
   test('EXE stops every named Core without a saved PID record', () async {
     process.pids.addAll({42, 84});
@@ -491,6 +500,8 @@ void main() {
 }
 
 class _Process extends WindowsCoreProcess {
+  @override
+  String sessionId(int pid) => '$pid:test-start';
   final pids = <int>{};
   bool get running => pids.isNotEmpty;
   set running(bool value) => value ? pids.add(42) : pids.clear();

@@ -480,6 +480,10 @@ class VPNManager {
         #endif
     }
 
+    func sessionId(for status: VpnStatus) -> String? {
+        status == .connected ? connectedAtMilliseconds().map { String($0) } : nil
+    }
+
     #if os(iOS)
     func requireStartAllowed() throws {
         try removal.requireMutationAllowed()
@@ -664,7 +668,8 @@ class VPNManager {
                     state: .success,
                     status: status,
                     permission: permission,
-                    message: nil
+                    message: nil,
+                    sessionId: sessionId(for: status)
                 )
             } catch {
                 return NativeVpnCommandResult(
@@ -704,7 +709,9 @@ class VPNManager {
             return NativeVpnCommandResult(state: .success, status: .connecting)
         }
         #if !targetEnvironment(simulator)
-        if vpn?.connection.status == .connected { return NativeVpnCommandResult(state: .success, status: .connected) }
+        if vpn?.connection.status == .connected {
+            return NativeVpnCommandResult(state: .success, status: .connected, sessionId: sessionId(for: .connected))
+        }
         if let status = vpn?.connection.status, [.connecting, .reasserting].contains(status) {
             return NativeVpnCommandResult(state: .success, status: .connecting)
         }

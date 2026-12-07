@@ -20,6 +20,26 @@ class WindowsCoreProcess {
 
   Future<Set<int>> findPids() => Isolate.run(() => _namedPids(_name));
 
+  // PID reuse must not make a newly started Core look like a retained session.
+  String? sessionId(int pid) {
+    final handle = OpenProcess(
+      PROCESS_QUERY_LIMITED_INFORMATION,
+      false,
+      pid,
+    ).value;
+    if (!handle.isValid) return null;
+    try {
+      final ticks = using(
+        (arena) => windowsProcessCreationTicks(handle, arena),
+      );
+      return '$pid:$ticks';
+    } on StateError {
+      return null;
+    } finally {
+      CloseHandle(handle);
+    }
+  }
+
   Future<void> stopAll() => Isolate.run(() => _stopNamed(_name));
 
   DesktopCoreExitWatch watchExit(int pid) {
@@ -52,6 +72,23 @@ class WindowsCoreProcess {
           CloseHandle(handle);
         }
       });
+}
+
+int windowsProcessCreationTicks(HANDLE handle, Allocator arena) {
+  final created = arena<FILETIME>();
+  final times = GetProcessTimes(
+    handle,
+    created,
+    arena<FILETIME>(),
+    arena<FILETIME>(),
+    arena<FILETIME>(),
+  );
+  if (!times.value) {
+    throw StateError(
+      'Unable to read Core creation time (${times.error.code}).',
+    );
+  }
+  return (created.ref.dwHighDateTime << 32) | created.ref.dwLowDateTime;
 }
 
 Future<bool> _waitForExit(int pid, String name, int cancelAddress) =>

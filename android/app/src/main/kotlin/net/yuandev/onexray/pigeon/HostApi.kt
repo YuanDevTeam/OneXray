@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.VpnService
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
 import com.elvishew.xlog.XLog
@@ -86,12 +87,13 @@ class AppHostApi(
     override fun readVpnStatus(callback: (Result<NativeVpnCommandResult>) -> Unit) {
         scope.launch {
             try {
-                val status = vpnStatus.read()
+                val (status, sessionId) = vpnStatus.readSession()
                 callback(Result.success(NativeVpnCommandResult(
                     state = NativeVpnCommandState.SUCCESS,
                     permission = queryPermissionNow(),
                     status = status,
-                    message = if (status == VpnStatus.DISCONNECTED) VpnController.lastError else null
+                    message = if (status == VpnStatus.DISCONNECTED) VpnController.lastError else null,
+                    sessionId = probeSessionId(sessionId),
                 )))
             } catch (error: Exception) {
                 VpnController.lastError = error.message ?: error.toString()
@@ -109,10 +111,12 @@ class AppHostApi(
                 return@launch
             }
             try {
+                var sessionId: Long? = null
                 val status = vpnStatus.command(VpnStatus.CONNECTED) { startRequestId ->
+                    sessionId = startRequestId
                     VpnController.startVpn(context, startRequestId = startRequestId)
                 }
-                callback(Result.success(commandSuccess(permission, status)))
+                callback(Result.success(commandSuccess(permission, status, probeSessionId(sessionId))))
             } catch (error: Exception) {
                 VpnController.lastError = error.message ?: error.toString()
                 callback(Result.success(commandFailed(permission)))
@@ -312,10 +316,22 @@ class AppHostApi(
         null,
     )
 
-    private fun commandSuccess(permission: PlatformPermissionResult, status: VpnStatus) = NativeVpnCommandResult(
+    // Start request IDs use elapsed realtime and can repeat across device boots.
+    private val bootCount by lazy {
+        try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        } catch (_: SecurityException) {
+            0
+        }
+    }
+
+    private fun probeSessionId(id: Long?): String? = id?.let { "$bootCount:$it" }
+
+    private fun commandSuccess(permission: PlatformPermissionResult, status: VpnStatus, sessionId: String? = null) = NativeVpnCommandResult(
         state = NativeVpnCommandState.SUCCESS,
         status = status,
         permission = permission,
+        sessionId = sessionId,
     )
 
     private fun waitingForPermission(permission: PlatformPermissionResult) = NativeVpnCommandResult(

@@ -134,10 +134,14 @@ abstract class BaseFfiApi {
   }
 
   @protected
-  NativeVpnCommandResult commandSuccess({VpnStatus? status}) {
+  NativeVpnCommandResult commandSuccess({
+    VpnStatus? status,
+    String? sessionId,
+  }) {
     return NativeVpnCommandResult(
       state: NativeVpnCommandState.success,
       status: status,
+      sessionId: sessionId,
       permission: _permissionNotRequired(),
     );
   }

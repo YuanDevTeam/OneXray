@@ -17,6 +17,19 @@ final class LinuxProxyProcessIdentity {
   final Future<String> Function(String) _readText;
   final Future<String> Function(String) _resolveImage;
 
+  Future<String?> sessionId(int pid) async {
+    try {
+      final value = await _metadata(pid);
+      return value == null
+          ? null
+          : '${value['bootId']}:$pid:${value['created']}';
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>?> captureSpawned(
     int pid,
     String executable,

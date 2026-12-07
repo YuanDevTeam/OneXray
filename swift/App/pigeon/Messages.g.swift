@@ -442,6 +442,7 @@ struct NativeVpnCommandResult: Hashable, CustomStringConvertible {
   var status: VpnStatus? = nil
   var permission: PlatformPermissionResult? = nil
   var message: String? = nil
+  var sessionId: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -450,12 +451,14 @@ struct NativeVpnCommandResult: Hashable, CustomStringConvertible {
     let status: VpnStatus? = nilOrValue(pigeonVar_list[1])
     let permission: PlatformPermissionResult? = nilOrValue(pigeonVar_list[2])
     let message: String? = nilOrValue(pigeonVar_list[3])
+    let sessionId: String? = nilOrValue(pigeonVar_list[4])
 
     return NativeVpnCommandResult(
       state: state,
       status: status,
       permission: permission,
-      message: message
+      message: message,
+      sessionId: sessionId
     )
   }
   func toList() -> [Any?] {
@@ -464,13 +467,14 @@ struct NativeVpnCommandResult: Hashable, CustomStringConvertible {
       status,
       permission,
       message,
+      sessionId,
     ]
   }
   static func == (lhs: NativeVpnCommandResult, rhs: NativeVpnCommandResult) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MessagesPigeonInternal.deepEquals(lhs.state, rhs.state) && MessagesPigeonInternal.deepEquals(lhs.status, rhs.status) && MessagesPigeonInternal.deepEquals(lhs.permission, rhs.permission) && MessagesPigeonInternal.deepEquals(lhs.message, rhs.message)
+    return MessagesPigeonInternal.deepEquals(lhs.state, rhs.state) && MessagesPigeonInternal.deepEquals(lhs.status, rhs.status) && MessagesPigeonInternal.deepEquals(lhs.permission, rhs.permission) && MessagesPigeonInternal.deepEquals(lhs.message, rhs.message) && MessagesPigeonInternal.deepEquals(lhs.sessionId, rhs.sessionId)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -479,10 +483,11 @@ struct NativeVpnCommandResult: Hashable, CustomStringConvertible {
     MessagesPigeonInternal.deepHash(value: status, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: permission, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: message, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: sessionId, hasher: &hasher)
   }
 
   public var description: String {
-    return "NativeVpnCommandResult(state: \(String(describing: state)), status: \(String(describing: status)), permission: \(String(describing: permission)), message: \(String(describing: message)))"
+    return "NativeVpnCommandResult(state: \(String(describing: state)), status: \(String(describing: status)), permission: \(String(describing: permission)), message: \(String(describing: message)), sessionId: \(String(describing: sessionId)))"
   }
 }
 
@@ -1010,7 +1015,6 @@ protocol AppleWidgetHostApi {
   func beginPreparation(completion: @escaping (Result<String, Error>) -> Void)
   func finishPreparation(token: String, completion: @escaping (Result<Void, Error>) -> Void)
   func startPreparedVpn(token: String, requestJson: String, completion: @escaping (Result<NativeVpnCommandResult, Error>) -> Void)
-  func connectedAtMilliseconds(completion: @escaping (Result<Int64?, Error>) -> Void)
   func setStartBlocked(blocked: Bool, completion: @escaping (Result<Void, Error>) -> Void)
 }
 
@@ -1101,21 +1105,6 @@ class AppleWidgetHostApiSetup {
       }
     } else {
       startPreparedVpnChannel.setMessageHandler(nil)
-    }
-    let connectedAtMillisecondsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.onexray.AppleWidgetHostApi.connectedAtMilliseconds\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      connectedAtMillisecondsChannel.setMessageHandler { _, reply in
-        api.connectedAtMilliseconds { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
-        }
-      }
-    } else {
-      connectedAtMillisecondsChannel.setMessageHandler(nil)
     }
     let setStartBlockedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.onexray.AppleWidgetHostApi.setStartBlocked\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
@@ -11,9 +12,15 @@ import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/coordinator.dart';
+import 'package:onexray/service/connect/probe_session.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/connect/settings.dart';
+import 'package:onexray/service/connect/startup_probe.dart';
+import 'package:onexray/service/shared/ping/batch.dart';
+import 'package:onexray/service/shared/ping/state.dart';
+
+import '../../support/test_directory.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,6 +29,198 @@ void main() {
   setUp(() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
+  });
+
+  for (final platform in ConnectionPlatform.values) {
+    final modes = [
+      false,
+      if (!{
+        ConnectionPlatform.ios,
+        ConnectionPlatform.android,
+      }.contains(platform))
+        true,
+    ];
+    for (final proxy in modes) {
+      test(
+        '${platform.name} ${proxy ? 'proxy' : 'tun'} probes each native run once across recovery and App relaunch',
+        () async {
+          final directory = await createTestDirectory('onexray-probe-');
+          addTearDown(() => directory.delete(recursive: true));
+          final request = _runtime(platform: platform, proxy: proxy).request;
+          ConnectionRuntime snapshot() => ConnectionRuntime.fromRequest(
+            StartVpnRequest.fromJson(jsonDecode(jsonEncode(request))),
+          );
+          HostConnection connected(String id) => HostConnection(
+            VpnStatus.connected,
+            runtime: snapshot(),
+            sessionId: id,
+          );
+          var calls = 0;
+          final probe = ConnectionStartupProbe(
+            supported: () => true,
+            readPingState: () async => PingState(),
+            runBatch: (sources, _) async {
+              calls++;
+              return [
+                for (final _ in sources)
+                  PingBatchResult.failed('controlled timeout'),
+              ];
+            },
+          ).run;
+          Future<_Fixture> open() => _initialize(
+            db,
+            runtime: snapshot(),
+            initial: connected('run-1'),
+            directory: directory,
+            probe: probe,
+            observe: true,
+          );
+          final first = await open();
+          final firstNotice = await _nextFailure(first.coordinator);
+          expect(
+            first.coordinator.consumeStartupProbeFailure(firstNotice),
+            isTrue,
+          );
+          first.current = HostConnection(
+            VpnStatus.connecting,
+            runtime: snapshot(),
+          );
+          first.events.add(VpnStatus.connecting);
+          await _flush();
+          first.current = connected('run-1');
+          first.events.add(VpnStatus.connected);
+          await _flush();
+          await _flush();
+          expect(
+            first.coordinator.state.value.phase,
+            ConnectionPhase.connected,
+          );
+          expect(first.coordinator.startupProbeFailure.value, isNull);
+          expect(calls, 1);
+          first.dispose();
+
+          final reopened = await open();
+          await _flush();
+          await reopened.coordinator.refresh();
+          await _flush();
+          expect(reopened.coordinator.startupProbeFailure.value, isNull);
+          expect(calls, 1);
+
+          // An external stop/start reused the saved request while Flutter was away.
+          // No intermediate disconnected event is available to the new coordinator.
+          reopened.current = connected('run-2');
+          reopened.events.add(VpnStatus.connected);
+          final secondNotice = await _nextFailure(reopened.coordinator);
+          expect(
+            reopened.coordinator.consumeStartupProbeFailure(secondNotice),
+            isTrue,
+          );
+          expect(
+            reopened.current.runtime!.identity,
+            first.current.runtime!.identity,
+          );
+          expect(calls, 2);
+          reopened.dispose();
+          final third = await _initialize(
+            db,
+            directory: directory,
+            initial: connected('run-2'),
+            probe: probe,
+          );
+          await _flush();
+          expect(third.coordinator.startupProbeFailure.value, isNull);
+          expect(calls, 2);
+        },
+      );
+    }
+  }
+
+  test(
+    'an unconfirmed session is not claimed using preparation metadata',
+    () async {
+      final runtime = _runtime();
+      var calls = 0;
+      final fixture = await _initialize(
+        db,
+        runtime: runtime,
+        initial: HostConnection(VpnStatus.connected, runtime: runtime),
+        probe: (_) async {
+          calls++;
+          return false;
+        },
+      );
+      await _flush();
+      await fixture.coordinator.refresh();
+      await _flush();
+      expect(calls, 0);
+      fixture.current = HostConnection(
+        VpnStatus.connected,
+        runtime: runtime,
+        sessionId: 'native-1',
+      );
+      await fixture.coordinator.refresh();
+      await _nextFailure(fixture.coordinator);
+      expect(calls, 1);
+    },
+  );
+
+  test('recovery during a dispatched probe drops its late warning and keeps the claim', () async {
+    final runtime = _runtime();
+    final connected = HostConnection(
+      VpnStatus.connected,
+      runtime: runtime,
+      sessionId: 'same-run',
+    );
+    final started = Completer<void>();
+    final result = Completer<bool?>();
+    var calls = 0;
+    final fixture = await _initialize(
+      db,
+      runtime: runtime,
+      initial: connected,
+      observe: true,
+      probe: (_) {
+        calls++;
+        if (!started.isCompleted) started.complete();
+        return result.future;
+      },
+    );
+    await started.future.timeout(const Duration(seconds: 2));
+    fixture.current = HostConnection(VpnStatus.connecting, runtime: runtime);
+    fixture.events.add(VpnStatus.connecting);
+    await _flush();
+    fixture.current = connected;
+    fixture.events.add(VpnStatus.connected);
+    await _flush();
+    result.complete(false);
+    await _flush();
+    expect(calls, 1);
+    expect(fixture.coordinator.startupProbeFailure.value, isNull);
+  });
+
+  test('a coordinator disposed before dispatch leaves the retained tunnel eligible', () async {
+    final root = await createTestDirectory('onexray-probe-');
+    addTearDown(() => root.delete(recursive: true));
+    final live = HostConnection(
+      VpnStatus.connected,
+      runtime: _runtime(),
+      sessionId: 'live',
+    );
+    final first = await _initialize(
+      db,
+      directory: root,
+      initial: live,
+      delay: const Duration(minutes: 1),
+      probe: (_) async => fail('the pending timer must not dispatch'),
+    );
+    first.dispose();
+    final second = await _initialize(
+      db,
+      directory: root,
+      initial: live,
+      probe: (_) async => false,
+    );
+    await _nextFailure(second.coordinator);
   });
 
   test(
@@ -187,6 +386,7 @@ void main() {
       fixture.current = HostConnection(
         VpnStatus.connected,
         runtime: calibrated,
+        sessionId: fixture.current.sessionId,
       );
       await fixture.coordinator.refresh();
       await _flush();
@@ -226,7 +426,11 @@ void main() {
     await _flush();
 
     for (final snapshot in [calibrated, runtime, calibrated]) {
-      fixture.current = HostConnection(VpnStatus.connected, runtime: snapshot);
+      fixture.current = HostConnection(
+        VpnStatus.connected,
+        runtime: snapshot,
+        sessionId: fixture.current.sessionId,
+      );
       await fixture.coordinator.refresh();
       await _flush();
       expect(calls, 1);
@@ -263,7 +467,11 @@ void main() {
     );
     await fixture.coordinator.connect();
     await firstStarted.future.timeout(const Duration(seconds: 2));
-    fixture.current = HostConnection(VpnStatus.connected, runtime: calibrated);
+    fixture.current = HostConnection(
+      VpnStatus.connected,
+      runtime: calibrated,
+      sessionId: fixture.current.sessionId,
+    );
     await fixture.coordinator.refresh();
     await _flush();
     expect(calls, 1);
@@ -273,6 +481,7 @@ void main() {
     fixture.current = HostConnection(
       VpnStatus.connected,
       runtime: nextConnection,
+      sessionId: nextConnection.startedAt.millisecondsSinceEpoch.toString(),
     );
     await fixture.coordinator.refresh();
     await secondStarted.future.timeout(const Duration(seconds: 2));
@@ -481,11 +690,14 @@ void main() {
     },
   );
 
-  test('dispose ignores an in-flight probe result', () async {
+  test('reopening during an in-flight probe keeps its claim and ignores its result', () async {
+    final root = await createTestDirectory('onexray-probe-');
+    addTearDown(() => root.delete(recursive: true));
     final started = Completer<void>();
     final result = Completer<bool?>();
     final fixture = await _initialize(
       db,
+      directory: root,
       probe: (_) {
         started.complete();
         return result.future;
@@ -494,8 +706,21 @@ void main() {
     await fixture.coordinator.connect();
     await started.future.timeout(const Duration(seconds: 2));
     fixture.dispose();
+    var repeatCalls = 0;
+    final reopened = await _initialize(
+      db,
+      directory: root,
+      initial: fixture.current,
+      probe: (_) async {
+        repeatCalls++;
+        return false;
+      },
+    );
+    await _flush();
     result.complete(false);
     await _flush();
+    expect(repeatCalls, 0);
+    expect(reopened.coordinator.startupProbeFailure.value, isNull);
     expect(fixture.starts, 1);
     expect(fixture.stops, 0);
   });
@@ -527,8 +752,14 @@ Future<_Fixture> _initialize(
   required Future<bool?> Function(ConnectionRuntime) probe,
   ConnectionRuntime? runtime,
   bool observe = false,
+  Directory? directory,
+  HostConnection? initial,
+  Duration delay = Duration.zero,
 }) async {
-  final fixture = _Fixture(db, runtime ?? _runtime(), probe);
+  final root = directory ?? await createTestDirectory('onexray-probe-');
+  if (directory == null) addTearDown(() => root.delete(recursive: true));
+  final fixture = _Fixture(db, runtime ?? _runtime(), probe, root, delay);
+  if (initial != null) fixture.current = initial;
   addTearDown(fixture.close);
   await fixture.coordinator.initialize(
     observe: observe,
@@ -551,11 +782,14 @@ class _Fixture {
     AppDatabase db,
     this.runtime,
     Future<bool?> Function(ConnectionRuntime) probe,
+    Directory directory,
+    Duration delay,
   ) {
     coordinator = ConnectionCoordinator(
       database: db,
       probe: probe,
-      startupProbeDelay: Duration.zero,
+      probeSessions: StartupProbeSessions(directory: directory),
+      startupProbeDelay: delay,
       readRuntime: () async => current.runtime,
       inspect: (_, {observedStatus}) async {
         final blocked = nextInspection;
@@ -568,7 +802,11 @@ class _Fixture {
       prepare: (_, _) async => runtime,
       start: (value) async {
         starts++;
-        return current = HostConnection(VpnStatus.connected, runtime: value);
+        return current = HostConnection(
+          VpnStatus.connected,
+          runtime: value,
+          sessionId: 'native-$starts',
+        );
       },
       stop: () async {
         stops++;
@@ -597,6 +835,7 @@ class _Fixture {
 ConnectionRuntime _runtime({
   int entryId = 1,
   ConnectionPlatform platform = ConnectionPlatform.android,
+  bool proxy = false,
 }) {
   final configuration = ConnectionConfiguration(
     connection: ConnectionSettings(selection: ServerSelection.server(entryId)),
@@ -604,7 +843,11 @@ ConnectionRuntime _runtime({
   final server = ResolvedServer(
     id: entryId,
     sourceId: 7,
-    outbound: {'protocol': 'freedom', 'tag': 'app-entry-1'},
+    outbound: {
+      'protocol': 'vless',
+      'tag': 'app-entry-0',
+      'settings': {'address': '192.0.2.1', 'port': 443},
+    },
   );
   final xrayJson = jsonEncode({
     'outbounds': [server.outbound],
@@ -612,7 +855,7 @@ ConnectionRuntime _runtime({
       'balancers': [
         {
           'tag': 'proxy',
-          'selector': ['app-entry-1'],
+          'selector': ['app-entry-0'],
           'strategy': {'type': 'roundRobin'},
         },
       ],
@@ -637,6 +880,7 @@ ConnectionRuntime _runtime({
           payload: RunXrayRequest(xrayJson).toJson(),
         ).toJson(),
       ),
+      captureMode: proxy ? 'proxy' : 'tun',
     ),
   );
 }
