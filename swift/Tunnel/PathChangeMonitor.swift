@@ -29,6 +29,7 @@ final class PathChangeMonitor: @unchecked Sendable {
     /// Changes seen before arming are kept and decided once Core runs.
     func arm(onReset: @escaping @Sendable ([String]?) -> Void) {
         queue.async {
+            guard !self.cancelled else { return }
             self.onReset = onReset
             self.drain()
         }
@@ -60,7 +61,9 @@ final class PathChangeMonitor: @unchecked Sendable {
 
     private func drain() {
         guard !cancelled, let onReset else { return }
-        let current = path.flatMap(Self.read)
+        // After the first callback, read the monitor's current path so the gateways and
+        // interface order are as fresh as the addresses read from getifaddrs().
+        let current = path == nil ? nil : Self.read(monitor.currentPath)
         if let previous = policy.tick(now: Self.now(), current: current?.snapshot), let current {
             let keep = PathChangePolicy.keepLocalAddrs(
                 previous: previous, current: current.snapshot, addresses: current.addresses)

@@ -80,6 +80,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         #if os(iOS)
         let generation = Self.stateQueue.sync {
             widgetTunnelAttempt = widgetAttempt
+            // A start that failed before Core ran leaves no stop to cancel its monitor.
+            pathMonitor?.monitor.cancel()
+            pathMonitor = nil
             return lifecycle.beginStart()
         }
         AppleWidgetPublisher.publish(.connecting)
@@ -528,6 +531,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
         do {
             try await startXray(coreInvokeText, generation: generation)
+            // A stop or a newer start right after Core started skips arming.
+            try lifecycle.check(generation)
             monitor.arm { [weak self] keepLocalAddrs in
                 self?.resetConnectionsAfterPathChange(keepLocalAddrs, generation: generation)
             }
@@ -548,8 +553,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private func resetConnectionsAfterPathChange(_ keepLocalAddrs: [String]?, generation: UInt64) {
         lifecycle.start(generation: generation, operation: {
             let request = try ResetConnectionsInvokeRequest(keepLocalAddrs: keepLocalAddrs).toText()
+            // Called outside the log message so the reset never depends on logging.
             // The response holds only the closed, kept and canceled counts, or an error.
-            YGLog("PacketTunnelProvider path reset \(self.invokeXray(request) ?? "no response")")
+            let response = self.invokeXray(request)
+            YGLog("PacketTunnelProvider path reset \(response ?? "no response")")
         }) { error in
             guard let error, !(error is CancellationError) else { return }
             YGLog("PacketTunnelProvider path reset \(error)")
