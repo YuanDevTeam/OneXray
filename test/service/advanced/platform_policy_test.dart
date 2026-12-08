@@ -219,6 +219,7 @@ void main() {
       final apple = policy.toJson()['apple'];
       expect(apple['connectWifiSsids'], isEmpty);
       expect(apple['disconnectWifiSsids'], isEmpty);
+      expect(apple['otherWifiAction'], 'ignore');
       expect(apple['cellularAction'], 'connect');
       expect(apple['ethernetAction'], 'connect');
       expect(apple['excludedCidrs'], isEmpty);
@@ -398,6 +399,35 @@ void main() {
       );
     },
   );
+
+  test('Apple other Wi-Fi action applies after named networks', () {
+    for (final action in ['connect', 'disconnect']) {
+      final policy = PlatformPolicy.fromJson({
+        'apple': {
+          'onDemandEnabled': true,
+          'disconnectWifiSsids': ['Office'],
+          'otherWifiAction': action,
+        },
+      });
+      final rules = policy.toTun(ConnectionPlatform.macos).onDemandRules!;
+      expect(rules.map((rule) => rule.toJson()).toList(), [
+        {
+          'mode': 'disconnect',
+          'interfaceType': 'wifi',
+          'ssid': ['Office'],
+        },
+        {'mode': action, 'interfaceType': 'wifi'},
+        {'mode': 'connect', 'interfaceType': 'ethernet'},
+        {'mode': 'ignore', 'interfaceType': 'any'},
+      ]);
+    }
+    expect(
+      () => PlatformPolicy.fromJson({
+        'apple': {'otherWifiAction': 'keep'},
+      }),
+      throwsFormatException,
+    );
+  });
 
   test('Apple master switches hide runtime rules but retain stored drafts', () {
     final value = PlatformPolicy.defaults().toJson();

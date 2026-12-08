@@ -79,6 +79,10 @@ class AppleWifiView extends StatelessWidget {
                       enabled: !controller.blocked,
                     ),
                   ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: gap, top: 2),
+                  child: AppleOtherWifiSection(controller: controller),
+                ),
                 if (controller.wifiConflict)
                   Semantics(
                     liveRegion: true,

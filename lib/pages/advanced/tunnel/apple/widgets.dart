@@ -12,6 +12,13 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 bool _mobile(BuildContext context) =>
     MediaQuery.sizeOf(context).width <= AppLayout.mobileBreakpoint;
 
+String _networkActionLabel(AppLocalizations l, String action) =>
+    switch (action) {
+      'connect' => l.prototypeConnectAutomatically,
+      'disconnect' => l.prototypeDisconnectVpn,
+      _ => l.prototypeKeepCurrentConnection,
+    };
+
 class AppleSettingToggle extends StatelessWidget {
   const AppleSettingToggle({
     super.key,
@@ -100,8 +107,9 @@ class AppleWifiPreview extends StatelessWidget {
         .strings('apple', 'disconnectWifiSsids')
         .where((name) => name.trim().isNotEmpty)
         .toList();
+    final otherWifi = controller.group('apple')['otherWifiAction'] as String;
     final sections = <Widget>[
-      if (connect.isEmpty && disconnect.isEmpty)
+      if (connect.isEmpty && disconnect.isEmpty && otherWifi == 'ignore')
         Container(
           constraints: BoxConstraints(minHeight: mobile ? 58 : 62),
           padding: EdgeInsets.symmetric(
@@ -135,7 +143,7 @@ class AppleWifiPreview extends StatelessWidget {
       if (disconnect.isNotEmpty)
         _WifiRuleLine(names: disconnect, disconnect: true, editable: editable),
       if (showNetwork) _NetworkChoice(controller: controller),
-      _WifiFallback(editable: editable, onEdit: onEdit),
+      _WifiFallback(action: otherWifi, editable: editable, onEdit: onEdit),
     ];
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -373,9 +381,7 @@ class _NetworkChoiceButton extends StatelessWidget {
               : AppTypography.appleNetworkActionDesktop,
         ),
         child: Text(
-          choice == 'connect'
-              ? l.prototypeConnectAutomatically
-              : l.prototypeDisconnectVpn,
+          _networkActionLabel(l, choice),
           textAlign: TextAlign.center,
         ),
       ),
@@ -384,7 +390,12 @@ class _NetworkChoiceButton extends StatelessWidget {
 }
 
 class _WifiFallback extends StatelessWidget {
-  const _WifiFallback({required this.editable, this.onEdit});
+  const _WifiFallback({
+    required this.action,
+    required this.editable,
+    this.onEdit,
+  });
+  final String action;
   final bool editable;
   final VoidCallback? onEdit;
 
@@ -415,7 +426,7 @@ class _WifiFallback extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadii.chip),
               ),
               child: Text(
-                l.prototypeKeepCurrentConnection,
+                _networkActionLabel(l, action),
                 style: mobile
                     ? AppTypography.appleFallbackPill
                     : AppTypography.appleFallbackPillDesktop,
@@ -473,6 +484,45 @@ class _WifiFallback extends StatelessWidget {
           if (editable) ...[const SizedBox(width: 18), edit],
         ],
       ),
+    );
+  }
+}
+
+class AppleOtherWifiSection extends StatelessWidget {
+  const AppleOtherWifiSection({super.key, required this.controller});
+  final PolicyEditorController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final selected = controller.group('apple')['otherWifiAction'] as String;
+    return SettingSection(
+      title: l.prototypeOtherWifiNetworks,
+      padding: EdgeInsets.zero,
+      children: [
+        Semantics(
+          label: l.prototypeOtherWifiNetworks,
+          child: ShadSelect<String>(
+            key: ValueKey(selected),
+            initialValue: selected,
+            enabled: !controller.blocked,
+            selectedOptionBuilder: (_, action) =>
+                Text(_networkActionLabel(l, action)),
+            options: [
+              for (final action in const ['connect', 'disconnect', 'ignore'])
+                ShadOption(
+                  value: action,
+                  child: Text(_networkActionLabel(l, action)),
+                ),
+            ],
+            onChanged: (action) {
+              if (action != null && action != selected) {
+                controller.update('otherWifiAction', action, section: 'apple');
+              }
+            },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -72,6 +72,10 @@ final class PlatformPolicy {
         throw const FormatException('Invalid Apple network action');
       }
     }
+    const wifiActions = {'connect', 'disconnect', 'ignore'};
+    if (!wifiActions.contains(apple['otherWifiAction'])) {
+      throw const FormatException('Invalid Apple Wi-Fi action');
+    }
     for (final key in ['connectWifiSsids', 'disconnectWifiSsids']) {
       // SSIDs are exact names; trimming nonblank values would change the match.
       apple[key] = (apple[key] as List<String>)
@@ -258,6 +262,11 @@ final class PlatformPolicy {
             rules.add({'mode': action, 'interfaceType': 'wifi', 'ssid': ssids});
           }
         }
+        // Named networks match first; a rule without SSIDs covers the rest.
+        final otherWifi = apple['otherWifiAction'];
+        if (otherWifi != 'ignore') {
+          rules.add({'mode': otherWifi, 'interfaceType': 'wifi'});
+        }
         final network = platform == ConnectionPlatform.ios
             ? 'cellular'
             : 'ethernet';
@@ -346,6 +355,7 @@ const _defaults = <String, dynamic>{
     'onDemandEnabled': false,
     'connectWifiSsids': <String>[],
     'disconnectWifiSsids': <String>[],
+    'otherWifiAction': 'ignore',
     'cellularAction': 'connect',
     'ethernetAction': 'connect',
   },
