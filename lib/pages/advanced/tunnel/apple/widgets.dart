@@ -138,7 +138,7 @@ class AppleWifiPreview extends StatelessWidget {
             ],
           ),
         ),
-      if (connect.isNotEmpty)
+      if (connect.isNotEmpty && !controller.connectWifiInactive)
         _WifiRuleLine(names: connect, disconnect: false, editable: editable),
       if (disconnect.isNotEmpty)
         _WifiRuleLine(names: disconnect, disconnect: true, editable: editable),
@@ -531,12 +531,14 @@ class AppleWifiEditorSection extends StatefulWidget {
   const AppleWifiEditorSection({
     super.key,
     required this.title,
+    this.warning,
     required this.values,
     required this.otherValues,
     required this.onChanged,
     required this.enabled,
   });
   final String title;
+  final String? warning;
   final List<String> values;
   final List<String> otherValues;
   final ValueChanged<List<String>> onChanged;
@@ -604,6 +606,33 @@ class _AppleWifiEditorSectionState extends State<AppleWifiEditorSection> {
       title: widget.title,
       padding: EdgeInsets.zero,
       children: [
+        if (widget.warning != null) ...[
+          Semantics(
+            liveRegion: true,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  LucideIcons.circleAlert,
+                  size: 17,
+                  color: palette.destructive,
+                ),
+                SizedBox(width: mobile ? 7 : 8),
+                Expanded(
+                  child: Text(
+                    widget.warning!,
+                    style:
+                        (mobile
+                                ? AppTypography.appleWifiDescription
+                                : AppTypography.appleWifiDescriptionDesktop)
+                            .copyWith(color: palette.destructive),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         for (var index = 0; index < widget.values.length; index++) ...[
           _WifiInputRow(
             key: ObjectKey(fields[index]),

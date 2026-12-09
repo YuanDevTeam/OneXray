@@ -2200,6 +2200,10 @@
   "@appleExcludedNetworksInactive": {
     "description": "Apple VPN route exclusions are inactive with includeAllNetworks."
   },
+  "appleWifiConnectInactive": "Incompatible with Disconnect VPN on other Wi-Fi networks.",
+  "@appleWifiConnectInactive": {
+    "description": "Alert on the named connect list while other Wi-Fi networks are set to Disconnect VPN; the list is not compiled."
+  },
   "appleExcludedNetworksInputHint": "One IPv4 or IPv6 network in CIDR notation per field. Use /32 or /128 for a single address. IPv6 exclusions apply only when IPv6 is enabled.",
   "@appleExcludedNetworksInputHint": {
     "description": "Apple VPN CIDR input format and IPv6 behavior."

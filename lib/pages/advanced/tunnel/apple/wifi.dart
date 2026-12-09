@@ -63,6 +63,9 @@ class AppleWifiView extends StatelessWidget {
                       title: connect
                           ? l.prototypeWifiConnectNetworks
                           : l.prototypeWifiDisconnectNetworks,
+                      warning: connect && controller.connectWifiInactive
+                          ? l.appleWifiConnectInactive
+                          : null,
                       values: controller.strings(
                         'apple',
                         connect ? 'connectWifiSsids' : 'disconnectWifiSsids',
@@ -76,7 +79,9 @@ class AppleWifiView extends StatelessWidget {
                         values,
                         section: 'apple',
                       ),
-                      enabled: !controller.blocked,
+                      enabled:
+                          !controller.blocked &&
+                          !(connect && controller.connectWifiInactive),
                     ),
                   ),
                 Padding(

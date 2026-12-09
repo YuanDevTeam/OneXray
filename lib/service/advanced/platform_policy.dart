@@ -256,14 +256,18 @@ final class PlatformPolicy {
       if (alwaysOn) {
         rules.add({'mode': 'connect', 'interfaceType': 'any'});
       } else if (onDemand) {
+        final otherWifi = apple['otherWifiAction'];
         for (final action in ['disconnect', 'connect']) {
+          // A starting tunnel is briefly evaluated as Wi-Fi without an SSID.
+          // A named connect rule would then lose to the disconnect rule below
+          // and stop the tunnel, so the saved list stays out of the rules.
+          if (action == 'connect' && otherWifi == 'disconnect') continue;
           final ssids = (apple['${action}WifiSsids'] as List).cast<String>();
           if (ssids.isNotEmpty) {
             rules.add({'mode': action, 'interfaceType': 'wifi', 'ssid': ssids});
           }
         }
         // Named networks match first; a rule without SSIDs covers the rest.
-        final otherWifi = apple['otherWifiAction'];
         if (otherWifi != 'ignore') {
           rules.add({'mode': otherWifi, 'interfaceType': 'wifi'});
         }

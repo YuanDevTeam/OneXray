@@ -429,6 +429,33 @@ void main() {
     );
   });
 
+  test('Apple named connect list is kept but not compiled with disconnect', () {
+    final policy = PlatformPolicy.fromJson({
+      'apple': {
+        'onDemandEnabled': true,
+        'connectWifiSsids': ['Home'],
+        'disconnectWifiSsids': ['Office'],
+        'otherWifiAction': 'disconnect',
+      },
+    });
+    for (final platform in [ConnectionPlatform.ios, ConnectionPlatform.macos]) {
+      final rules = policy.toTun(platform).onDemandRules!;
+      expect(rules.map((rule) => rule.toJson()).take(2).toList(), [
+        {
+          'mode': 'disconnect',
+          'interfaceType': 'wifi',
+          'ssid': ['Office'],
+        },
+        {'mode': 'disconnect', 'interfaceType': 'wifi'},
+      ]);
+      expect(
+        rules.where((rule) => rule.ssid?.contains('Home') ?? false),
+        isEmpty,
+      );
+    }
+    expect(policy.toJson()['apple']['connectWifiSsids'], ['Home']);
+  });
+
   test('Apple master switches hide runtime rules but retain stored drafts', () {
     final value = PlatformPolicy.defaults().toJson();
     value['apple'].addAll({
