@@ -137,6 +137,7 @@ enum LibXrayMethod: String, Codable {
     case stopXray
     case xrayVersion
     case getXrayState
+    case resetConnections
 }
 
 struct RunXrayRequest: Codable, Hashable {
@@ -183,6 +184,26 @@ struct LibXrayInvokeRequest: Codable, Hashable {
 
     static func fromText(_ text: String) throws -> Self {
         try JsonTool.decode(Self.self, from: text)
+    }
+
+    func toText() throws -> String {
+        try JsonTool.encodeText(self)
+    }
+}
+
+/// Closes Core's tracked outbound TCP connections, except those whose local
+/// address is listed. Needs `libxray.conntrack` in the Xray config env.
+struct ResetConnectionsInvokeRequest: Codable, Hashable {
+    struct Payload: Codable, Hashable {
+        var keepLocalAddrs: [String]?
+    }
+
+    var apiVersion = 3
+    var method = LibXrayMethod.resetConnections
+    var payload: Payload
+
+    init(keepLocalAddrs: [String]?) {
+        payload = Payload(keepLocalAddrs: keepLocalAddrs)
     }
 
     func toText() throws -> String {
