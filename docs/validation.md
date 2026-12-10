@@ -280,12 +280,15 @@ Pigeon schema 或生成器版本更新时，用 `tool/generate_pigeon.dart` 同�
   暂停准备/原生提交后的 Stop、新启动不受旧通知影响、类型化取消不重复停止、iOS 不先写文件、
   系统连接时间只更新内存，以及旧快捷入口与公开导航 URL 边界。
   这些自动化测试不证明 WidgetKit 展示、Intent 实际执行宿主或 NetworkExtension 状态。
-- iOS 换网重置连接：`bash tool/test_path_change_policy.sh` 编译生产换网策略，以可控时钟验证首个路径作为基线、
+- Apple 换网与唤醒重置连接：`bash tool/test_path_change_policy.sh` 编译生产换网策略，以可控时钟验证首个路径作为基线、
   稳定 1.5 秒后按重新读取的路径重置、8 秒上限、变化稳定前或离线后回到原网络不重置、离线启动时采用首个路径、
   仅 IPv6 网络的前缀变化、双栈网络忽略 IPv6 前缀、全局 IPv6 前缀提取、5 秒间隔下推迟而不丢弃、
   推迟到期时等待尚未稳定的一轮变化、推迟期间曾在其他网络稳定后回到原网络仍重置，以及换到其他接口时保留新接口连接、
   任一较早路径与当前路径同接口或共有 IPv4 地址时全部关闭。
-  不启动 VPN，不验证 NE 内 NWPathMonitor 的回调时延、libXray 的连接关闭和真实连接恢复。
+  唤醒用例覆盖睡眠达到 10 秒后在原网络上重置且不保留任何连接、更短的睡眠不重置、唤醒时离线则等路径恢复、
+  稳定时读不到路径则由下一次回调决定、唤醒后换到其他接口只重置一次、唤醒重置受 5 秒间隔约束，
+  以及首个路径之前或离线启动后的唤醒不重置。
+  不启动 VPN，不验证 NE 内 NWPathMonitor 的回调时延、系统的唤醒通知、睡眠时长的测量、libXray 的连接关闭和真实连接恢复。
 - macOS SE 激活：`bash tool/test_system_extension_activation.sh` 编译生产 Swift，
   验证待批准时重试、已安装时跳过、强制替换及并发请求合并；使用可控系统回复，不申请真实扩展授权或启动 VPN。
   页面测试核对授权未完成时不连接、批准说明持续显示、取消与打开设置，以及设置打开失败的反馈。
@@ -363,6 +366,9 @@ iOS 同样沿用正常 bundle ID、App Group 和已有真机，使用签名包�
   另覆盖 Wi-Fi A→B、飞行模式开关、10 秒内多次切换、静止 1 小时和锁屏唤醒。用 Debug 构建日志记录系统切换时刻、
   `path changed, resetting connections`、`path reset` 返回的关闭/保留/取消数、新接口首个服务器 SYN 和首个代理响应的时间，
   以及 NE 内存峰值和 jetsam 事件。静止时，以及在变化稳定前（最后一次变化后 1.5 秒内）或离线后直接回到原网络时，不应重置。
+- macOS 唤醒在电池供电、VPN 持续承载请求时合盖至少 3 分钟后开盖，至少 5 次，NE 与 System Extension 构建各做一轮；另覆盖接通电源合盖、
+  Wi-Fi 与有线网络互换。用 Debug 构建日志记录开盖时刻、`woke after`、`path changed, resetting connections`、`path reset` 返回的关闭数，
+  以及开盖后首个经代理的 DNS 应答时间。睡眠不足 10 秒的后台唤醒不应重置。
 - Windows Wintun 与 Linux 切换默认路由，检查新建 TCP/UDP 和进程 DNS 的出口。MSIX 在前台和托盘分别验证拔线转 Wi-Fi、插回更优先的有线网卡，以及双卡在线时修改 metric。记录首个系统通知、重连开始和新出口首包的时间。覆盖重复通知、无可用出口后恢复、手动停止和从 Windows 设置冷启动。自动化时序与回退用例见 `test/core/ffi/windows_uplink_test.dart`。
 - MSIX 在托盘运行时，从 Windows 设置连接和断开目标 profile，并覆盖拨号失败及 Provider 自行停止。对照 RasClient 事件与 Vole 的状态和 token，确认空闲时无周期性查询、一次通知可校准稍晚更新的状态、订阅恢复后重新读取快照。状态观察用例见 `test/core/ffi/windows_msix_test.dart`。
 - Windows/Linux 在对应环境验收；Windows 区分 EXE/ZIP 与 MSIX 的启动、退出、权限和数据根。
