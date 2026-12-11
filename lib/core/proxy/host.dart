@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:onexray/core/errors/failure.dart';
+import 'package:onexray/core/ffi/linux_ffi_api.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
@@ -10,6 +11,7 @@ import 'package:onexray/core/proxy/gnome_proxy.dart';
 import 'package:onexray/core/proxy/journal.dart';
 import 'package:onexray/core/proxy/system_proxy.dart';
 import 'package:onexray/core/proxy/windows_proxy.dart';
+import 'package:onexray/core/tools/platform.dart';
 import 'package:path_provider/path_provider.dart';
 
 export 'package:onexray/core/proxy/system_proxy.dart'
@@ -61,8 +63,9 @@ final class DesktopProxyHost {
   bool get _desktop =>
       _desktopOverride ??
       (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
-  static Future<String> _journalDirectory() async =>
-      (await getApplicationSupportDirectory()).path;
+  static Future<String> _journalDirectory() async => AppPlatform.isLinux
+      ? LinuxFfiApi().requireSafeDataDirectory()
+      : (await getApplicationSupportDirectory()).path;
   late final _core =
       _coreOverride ??
       (Platform.isMacOS ? MacProxyCoreSession() : ProcessProxyCoreSession());

@@ -16,6 +16,7 @@ import 'package:onexray/core/db/table/geo_data.dart';
 import 'package:onexray/core/db/table/manual_server_group.dart';
 import 'package:onexray/core/db/table/routing_profile.dart';
 import 'package:onexray/core/db/table/subscription.dart';
+import 'package:onexray/core/ffi/linux_ffi_api.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:onexray/core/tools/platform.dart';
 import 'package:path/path.dart' as p;
@@ -152,10 +153,15 @@ class AppDatabase extends _$AppDatabase {
     }),
   );
 
-  static Future<Directory> _databaseDirectory() =>
-      AppPlatform.isLinux || AppPlatform.isWindows
-      ? getApplicationSupportDirectory()
-      : getApplicationDocumentsDirectory();
+  static Future<Directory> _databaseDirectory() async {
+    if (AppPlatform.isLinux) {
+      return Directory(await LinuxFfiApi().requireSafeDataDirectory());
+    }
+    if (AppPlatform.isWindows) {
+      return getApplicationSupportDirectory();
+    }
+    return getApplicationDocumentsDirectory();
+  }
 
   static Future<File> get databaseFile async =>
       File(p.join((await _databaseDirectory()).path, 'db.sqlite'));

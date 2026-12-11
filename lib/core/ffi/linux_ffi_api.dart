@@ -8,6 +8,7 @@ import 'package:onexray/core/ffi/base_ffi_api.dart';
 import 'package:onexray/core/ffi/core_process_monitor.dart';
 import 'package:onexray/core/ffi/desktop_core_exit.dart';
 import 'package:onexray/core/ffi/linux_core_exit.dart';
+import 'package:onexray/core/ffi/linux_data_directory.dart';
 import 'package:onexray/core/model/tun_json.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
@@ -29,7 +30,9 @@ class LinuxFfiApi extends BaseFfiApi {
       _readRequest = StartVpnRequestReader.readFromStartFile,
       _watchExit = watchLinuxCoreExit,
       _notify = AppFlutterApi().vpnStatusChanged,
-      _notifyError = AppFlutterApi().vpnStatusController.addError;
+      _notifyError = AppFlutterApi().vpnStatusController.addError,
+      _directoryOps = const PosixLinuxDirectoryOps(),
+      _reportWarning = _defaultReportWarning;
 
   @visibleForTesting
   LinuxFfiApi.forTesting({
@@ -41,13 +44,18 @@ class LinuxFfiApi extends BaseFfiApi {
     Future<StartVpnRequest> Function()? readRequest,
     Future<void> Function(VpnStatus)? notify,
     void Function(Object)? notifyError,
+    LinuxDirectoryOps? directoryOps,
+    void Function(String)? reportWarning,
   }) : _startProcess = startProcess ?? Process.start,
        _readRequest = readRequest ?? StartVpnRequestReader.readFromStartFile,
        _notify = notify ?? AppFlutterApi().vpnStatusChanged,
        _notifyError =
-           notifyError ?? AppFlutterApi().vpnStatusController.addError;
+           notifyError ?? AppFlutterApi().vpnStatusController.addError,
+       _directoryOps = directoryOps ?? const PosixLinuxDirectoryOps(),
+       _reportWarning = reportWarning ?? _defaultReportWarning;
 
   static const _coreBin = 'OneXrayCore';
+  static const _privateUmask = 0x3f; // 0077
   final String? _filesDirectory;
   final String? _executablePath;
   final Future<ProcessResult> Function(String, List<String>) _runCommand;
@@ -56,6 +64,10 @@ class LinuxFfiApi extends BaseFfiApi {
   final DesktopCoreExitWatch Function(int) _watchExit;
   final Future<void> Function(VpnStatus) _notify;
   final void Function(Object) _notifyError;
+  final LinuxDirectoryOps _directoryOps;
+  final void Function(String) _reportWarning;
+  String? _resolvedFilesDirectory;
+  LinuxDataDirectoryResult? _dataDirectoryStatus;
   late final _monitor = CoreProcessMonitor(
     discoverPids: _queryCorePids,
     watchExit: _watchProcessExit,
@@ -116,9 +128,109 @@ class LinuxFfiApi extends BaseFfiApi {
     }
   }
 
+  LinuxDataDirectoryResult? get dataDirectoryStatus => _dataDirectoryStatus;
+
+  bool get isDataDirectoryProtected =>
+      _dataDirectoryStatus?.isProtected ?? false;
+
+  @visibleForTesting
+  void resetDataDirectoryForTesting() {
+    _resolvedFilesDirectory = null;
+    _dataDirectoryStatus = null;
+  }
+
   @override
   Future<String> getTunFilesDir() async =>
-      _filesDirectory ?? await super.getTunFilesDir();
+      _filesDirectory ??
+      _resolvedFilesDirectory ??
+      (await prepareDataDirectory()).path;
+
+  /// Centralizes Linux application data root resolution, creates missing
+  /// directories privately (`0700`), and hardens existing directories via an
+  /// open no-follow directory descriptor.
+  Future<LinuxDataDirectoryResult> prepareDataDirectory() async {
+    final directory = await _resolveRawTunFilesDirPrivately();
+    final result = prepareLinuxDataDirectory(directory, ops: _directoryOps);
+    _resolvedFilesDirectory = result.path;
+    return _recordDataDirectoryResult(result);
+  }
+
+  /// Returns the centralized Linux application data root after verifying it is
+  /// structurally safe for sensitive files. Refuses symlinks, non-directories,
+  /// foreign-owned directories and untrusted parents instead of writing
+  /// through them or silently redirecting to an empty database.
+  Future<String> requireSafeDataDirectory() async {
+    final path = await getTunFilesDir();
+    final normalize = _directoryOps.isSupported
+        ? p.posix.normalize
+        : p.normalize;
+    final normalized = normalize(path);
+    final current = _dataDirectoryStatus;
+    final status = current != null && normalize(current.path) == normalized
+        ? current
+        : _recordDataDirectoryResult(
+            prepareLinuxDataDirectory(normalized, ops: _directoryOps),
+          );
+    if (status.blocksSensitiveWrites) {
+      throw FileSystemException(
+        'Refusing to use unsafe Linux data directory '
+        '(${status.protection.name}): ${status.detail ?? status.path}',
+        status.path,
+      );
+    }
+    return status.path;
+  }
+
+  @override
+  Future<void> clearRuntimeLogs() async {
+    await requireSafeDataDirectory();
+    await super.clearRuntimeLogs();
+  }
+
+  @override
+  Future<String?> materializeRunXrayConfig(LibXrayRunConfig request) async {
+    await requireSafeDataDirectory();
+    return super.materializeRunXrayConfig(request);
+  }
+
+  Future<String> _resolveRawTunFilesDirPrivately() async {
+    final configured = _filesDirectory;
+    if (configured != null) return configured;
+    int? previousUmask;
+    if (_directoryOps.isSupported) {
+      previousUmask = _directoryOps.setUmask(_privateUmask);
+    }
+    try {
+      return await super.getTunFilesDir();
+    } finally {
+      if (previousUmask != null) {
+        _directoryOps.setUmask(previousUmask);
+      }
+    }
+  }
+
+  LinuxDataDirectoryResult _recordDataDirectoryResult(
+    LinuxDataDirectoryResult result,
+  ) {
+    _dataDirectoryStatus = result;
+    if (!result.isProtected &&
+        result.protection != LinuxDataDirectoryProtection.unsupportedPlatform) {
+      final message =
+          'Linux data directory is not protected (${result.protection.name}): '
+          '${result.detail ?? result.path}';
+      ygLogger(message);
+      _reportWarning(message);
+    }
+    return result;
+  }
+
+  static void _defaultReportWarning(String message) {
+    try {
+      stderr.writeln('OneXray: $message');
+    } catch (_) {
+      // A closed stderr pipe must not crash startup diagnostics.
+    }
+  }
 
   @override
   Future<void> observeVpnStatus() => _monitor.observe();

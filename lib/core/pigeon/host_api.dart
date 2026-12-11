@@ -57,7 +57,8 @@ class AppHostApi {
 
   Future<void> initTunFilesDir() async {
     if (AppPlatform.isLinux) {
-      _setTunFilesDir(await LinuxFfiApi().getTunFilesDir());
+      final result = await LinuxFfiApi().prepareDataDirectory();
+      _setTunFilesDir(result.path);
     } else if (AppPlatform.isWindows) {
       _setTunFilesDir(await WindowsFfiApi().getTunFilesDir());
     } else {

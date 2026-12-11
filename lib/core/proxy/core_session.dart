@@ -12,6 +12,7 @@ import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/core/proxy/system_proxy.dart';
 import 'package:onexray/core/proxy/linux_process_identity.dart';
+import 'package:onexray/core/tools/platform.dart';
 import 'package:path/path.dart' as p;
 import 'package:win32/win32.dart' as win32;
 
@@ -109,6 +110,9 @@ final class ProcessProxyCoreSession implements ProxyCoreSession {
        _readProcessIdentityOverride = readProcessIdentity;
 
   static Future<String> _runtimeDataDirectory() async {
+    if (AppPlatform.isLinux) {
+      return LinuxFfiApi().requireSafeDataDirectory();
+    }
     final directory = AppHostApi().tunFilesDir;
     if (directory.isEmpty || !p.isAbsolute(directory)) {
       throw StateError('The proxy runtime data directory is unavailable.');

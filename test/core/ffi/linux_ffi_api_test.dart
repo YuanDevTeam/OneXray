@@ -3,14 +3,22 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/ffi/desktop_core_exit.dart';
+import 'package:onexray/core/ffi/linux_data_directory.dart';
 import 'package:onexray/core/ffi/linux_ffi_api.dart';
 import 'package:onexray/core/model/tun_json.dart';
+import 'package:onexray/core/pigeon/constants.dart';
+import 'package:onexray/core/pigeon/host_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
 import 'package:path/path.dart' as p;
+// Test-only platform seam supplied by the path_provider plugin.
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'discovers live Core processes through procps without a procfs mirror',
     () async {
@@ -546,6 +554,394 @@ void main() {
         expect(fixture.pkills, isEmpty);
       },
     );
+  }
+
+  test(
+    'restricts Linux data directories to exact 0700 including special bits',
+    () async {
+      final fixture = await _Fixture.create();
+      final root = fixture.directory.path;
+      final existing = await Directory(p.join(root, 'existing')).create();
+      final loosened = await Process.run('chmod', ['2755', existing.path]);
+      expect(loosened.exitCode, 0);
+      expect((await existing.stat()).mode & 0xfff, 0x5ed);
+
+      final createdPath = p.join(root, 'nested', 'created');
+      final warnings = <String>[];
+      final existingApi = _dataDirectoryApi(
+        existing.path,
+        warnings: warnings,
+      );
+      final createdApi = _dataDirectoryApi(
+        createdPath,
+        warnings: warnings,
+      );
+
+      final existingResult = await existingApi.prepareDataDirectory();
+      final createdResult = await createdApi.prepareDataDirectory();
+
+      expect(existingResult.protection, LinuxDataDirectoryProtection.protected);
+      expect(createdResult.protection, LinuxDataDirectoryProtection.protected);
+      expect(existingApi.isDataDirectoryProtected, isTrue);
+      expect(createdApi.isDataDirectoryProtected, isTrue);
+      expect(warnings, isEmpty);
+      expect((await existing.stat()).mode & 0xfff, 0x1c0);
+      expect((await Directory(createdPath).stat()).mode & 0xfff, 0x1c0);
+      expect((await Directory(createdPath).parent.stat()).mode & 0xfff, 0x1c0);
+    },
+    skip: !Platform.isLinux,
+  );
+
+  test(
+    'rejects trailing symlink without touching target or writing Core inputs',
+    () async {
+      final fixture = await _Fixture.create();
+      final root = fixture.directory.path;
+      final target = await Directory(p.join(root, 'target')).create();
+      final loosened = await Process.run('chmod', ['755', target.path]);
+      expect(loosened.exitCode, 0);
+      final link = await Link(p.join(root, 'link')).create(target.path);
+      final warnings = <String>[];
+      var started = false;
+      final api = _dataDirectoryApi(
+        link.path,
+        warnings: warnings,
+        runCommand: (executable, _) async =>
+            ProcessResult(1, executable == 'pgrep' ? 1 : 0, '', ''),
+        startProcess: (_, _) async {
+          started = true;
+          return _OwnedProcess(100);
+        },
+      );
+
+      final result = await api.prepareDataDirectory();
+
+      expect(
+        result.protection,
+        LinuxDataDirectoryProtection.notADirectoryOrSymlink,
+      );
+      expect(api.isDataDirectoryProtected, isFalse);
+      expect(warnings, isNotEmpty);
+      expect((await target.stat()).mode & 0xfff, 0x1ed);
+      await expectLater(
+        api.requireSafeDataDirectory(),
+        throwsA(isA<FileSystemException>()),
+      );
+      await expectLater(
+        api.materializeRunXrayConfig(_runConfig()),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await api.startCore(_runConfig(), _tunConfig()), isFalse);
+      expect(started, isFalse);
+      expect(await Directory(p.join(target.path, 'run')).exists(), isFalse);
+    },
+    skip: !Platform.isLinux,
+  );
+
+  test(
+    'rejects world-writable non-sticky parent without creating leaf',
+    () async {
+      final fixture = await _Fixture.create();
+      final untrustedParent = await Directory(
+        p.join(fixture.directory.path, 'shared-parent'),
+      ).create();
+      final widened = await Process.run('chmod', [
+        '0777',
+        untrustedParent.path,
+      ]);
+      expect(widened.exitCode, 0);
+      addTearDown(() => Process.run('chmod', ['0700', untrustedParent.path]));
+
+      final target = p.join(untrustedParent.path, 'data');
+      final warnings = <String>[];
+      final api = _dataDirectoryApi(target, warnings: warnings);
+
+      final result = await api.prepareDataDirectory();
+
+      expect(
+        result.protection,
+        LinuxDataDirectoryProtection.untrustedParent,
+      );
+      expect(api.isDataDirectoryProtected, isFalse);
+      expect(warnings, isNotEmpty);
+      expect(await Directory(target).exists(), isFalse);
+      await expectLater(
+        api.materializeRunXrayConfig(_runConfig()),
+        throwsA(isA<FileSystemException>()),
+      );
+    },
+    skip: !Platform.isLinux,
+  );
+
+  test('rejects foreign-owned directory without calling fchmod', () async {
+    const path = '/home/user/data';
+    final ops = _FakeLinuxDirectoryOps(
+      euid: 1000,
+      entries: {
+        '/': const LinuxPathStat(mode: 0x41ed, uid: 0),
+        '/home': const LinuxPathStat(mode: 0x41ed, uid: 0),
+        '/home/user': const LinuxPathStat(mode: 0x41c0, uid: 1000),
+        path: const LinuxPathStat(mode: 0x41ed, uid: 2000),
+      },
+    );
+    final warnings = <String>[];
+    final api = _dataDirectoryApi(
+      path,
+      directoryOps: ops,
+      warnings: warnings,
+    );
+
+    final result = await api.prepareDataDirectory();
+
+    expect(result.protection, LinuxDataDirectoryProtection.wrongOwner);
+    expect(api.isDataDirectoryProtected, isFalse);
+    expect(ops.fchmodModes, isEmpty);
+    expect(ops.closedFds, [10]);
+    expect(warnings, isNotEmpty);
+    await expectLater(
+      api.requireSafeDataDirectory(),
+      throwsA(isA<FileSystemException>()),
+    );
+    await expectLater(
+      api.materializeRunXrayConfig(_runConfig()),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
+
+  test(
+    'marks fchmod errors and unchanged modes unprotected without blocking',
+    () async {
+      const path = '/home/user/data';
+      final errorOps = _FakeLinuxDirectoryOps(
+        euid: 1000,
+        fchmodErrno: 1,
+        entries: {
+          '/': const LinuxPathStat(mode: 0x41ed, uid: 0),
+          '/home': const LinuxPathStat(mode: 0x41ed, uid: 0),
+          '/home/user': const LinuxPathStat(mode: 0x41c0, uid: 1000),
+          path: const LinuxPathStat(mode: 0x41ed, uid: 1000),
+        },
+      );
+      final errorWarnings = <String>[];
+      final errorApi = _dataDirectoryApi(
+        path,
+        directoryOps: errorOps,
+        warnings: errorWarnings,
+      );
+
+      final errorResult = await errorApi.prepareDataDirectory();
+      expect(
+        errorResult.protection,
+        LinuxDataDirectoryProtection.permissionFailed,
+      );
+      expect(errorApi.isDataDirectoryProtected, isFalse);
+      expect(errorOps.fchmodModes, [0x1c0]);
+      expect(errorOps.closedFds, [10]);
+      expect(errorWarnings, isNotEmpty);
+      expect(await errorApi.requireSafeDataDirectory(), path);
+
+      final noopOps = _FakeLinuxDirectoryOps(
+        euid: 1000,
+        applyFchmod: false,
+        entries: {
+          '/': const LinuxPathStat(mode: 0x41ed, uid: 0),
+          '/home': const LinuxPathStat(mode: 0x41ed, uid: 0),
+          '/home/user': const LinuxPathStat(mode: 0x41c0, uid: 1000),
+          path: const LinuxPathStat(mode: 0x41ed, uid: 1000),
+        },
+      );
+      final noopWarnings = <String>[];
+      final noopApi = _dataDirectoryApi(
+        path,
+        directoryOps: noopOps,
+        warnings: noopWarnings,
+      );
+
+      final noopResult = await noopApi.prepareDataDirectory();
+      expect(
+        noopResult.protection,
+        LinuxDataDirectoryProtection.permissionFailed,
+      );
+      expect(noopApi.isDataDirectoryProtected, isFalse);
+      expect(noopOps.closedFds, [10]);
+      expect(noopWarnings, isNotEmpty);
+    },
+  );
+
+  test(
+    'centralizes Linux startup root across HostApi, database and runtime paths',
+    () async {
+      final fixture = await _Fixture.create();
+      final previousPaths = PathProviderPlatform.instance;
+      addTearDown(() {
+        PathProviderPlatform.instance = previousPaths;
+        LinuxFfiApi().resetDataDirectoryForTesting();
+      });
+
+      final validRoot = await Directory(
+        p.join(fixture.directory.path, 'app-support'),
+      ).create();
+      final loosened = await Process.run('chmod', ['2755', validRoot.path]);
+      expect(loosened.exitCode, 0);
+
+      PathProviderPlatform.instance = _SupportDirectory(validRoot.path);
+      await AppHostApi().initTunFilesDir();
+
+      final expectedRoot = p.normalize(validRoot.path);
+      expect(LinuxFfiApi().isDataDirectoryProtected, isTrue);
+      expect((await validRoot.stat()).mode & 0xfff, 0x1c0);
+      expect(AppHostApi().tunFilesDir, expectedRoot);
+      expect(await LinuxFfiApi().getTunFilesDir(), expectedRoot);
+      expect((await AppDatabase.databaseFile).parent.path, expectedRoot);
+      expect(p.dirname(VpnConstants.runDir), expectedRoot);
+
+      final targetDir = await Directory(
+        p.join(fixture.directory.path, 'symlink-target'),
+      ).create();
+      final targetMode = await Process.run('chmod', ['755', targetDir.path]);
+      expect(targetMode.exitCode, 0);
+      final linkedRoot = await Link(
+        p.join(fixture.directory.path, 'linked-support'),
+      ).create(targetDir.path);
+
+      PathProviderPlatform.instance = _SupportDirectory(linkedRoot.path);
+      await AppHostApi().initTunFilesDir();
+
+      expect(
+        LinuxFfiApi().dataDirectoryStatus?.protection,
+        LinuxDataDirectoryProtection.notADirectoryOrSymlink,
+      );
+      expect(LinuxFfiApi().isDataDirectoryProtected, isFalse);
+      expect((await targetDir.stat()).mode & 0xfff, 0x1ed);
+      await expectLater(
+        AppDatabase.databaseFile,
+        throwsA(isA<FileSystemException>()),
+      );
+    },
+    skip: !Platform.isLinux,
+  );
+}
+
+LinuxFfiApi _dataDirectoryApi(
+  String directory, {
+  Future<ProcessResult> Function(String, List<String>)? runCommand,
+  Future<Process> Function(String, List<String>)? startProcess,
+  LinuxDirectoryOps? directoryOps,
+  List<String>? warnings,
+}) {
+  final api = LinuxFfiApi.forTesting(
+    filesDirectory: directory,
+    executablePath: p.join(directory, 'OneXrayCore'),
+    runCommand:
+        runCommand ??
+        (_, _) async => fail('No subprocess expected for directory hardening'),
+    startProcess: startProcess,
+    watchExit: (_) => fail('No Core exit watch expected'),
+    notify: (_) async => fail('No status notification expected'),
+    notifyError: (error) => fail('Unexpected watch error: $error'),
+    directoryOps: directoryOps,
+    reportWarning: warnings == null ? (_) {} : warnings.add,
+  );
+  addTearDown(api.stopSharedIsolate);
+  return api;
+}
+
+class _SupportDirectory extends PathProviderPlatform {
+  _SupportDirectory(this.path);
+
+  final String path;
+
+  @override
+  Future<String?> getApplicationSupportPath() async => path;
+}
+
+final class _FakeLinuxDirectoryOps implements LinuxDirectoryOps {
+  _FakeLinuxDirectoryOps({
+    required this.euid,
+    required this.entries,
+    this.fchmodErrno = 0,
+    this.applyFchmod = true,
+  });
+
+  final int euid;
+  final Map<String, LinuxPathStat> entries;
+  final int fchmodErrno;
+  final bool applyFchmod;
+  final fchmodModes = <int>[];
+  final closedFds = <int>[];
+  final _openPaths = <int, String>{};
+  var _nextFd = 10;
+  var _umask = 0x12;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  int getEffectiveUid() => euid;
+
+  @override
+  int setUmask(int mask) {
+    final previous = _umask;
+    _umask = mask;
+    return previous;
+  }
+
+  @override
+  LinuxStatResult statNoFollow(String path) {
+    final stat = entries[path];
+    if (stat == null) return const LinuxStatResult(errno: 2);
+    return LinuxStatResult(stat: stat);
+  }
+
+  @override
+  String? resolveRealPath(String path) =>
+      entries.containsKey(path) ? path : null;
+
+  @override
+  int createDirectory(String path, int mode) {
+    if (entries.containsKey(path)) return 17;
+    entries[path] = LinuxPathStat(mode: 0x4000 | (mode & 0xfff), uid: euid);
+    return 0;
+  }
+
+  @override
+  LinuxOpenResult openDirectoryNoFollow(String path) {
+    final stat = entries[path];
+    if (stat == null) return const LinuxOpenResult(errno: 2);
+    if (stat.isSymlink) return const LinuxOpenResult(errno: 40);
+    if (!stat.isDirectory) return const LinuxOpenResult(errno: 20);
+    final fd = _nextFd++;
+    _openPaths[fd] = path;
+    return LinuxOpenResult(fd: fd);
+  }
+
+  @override
+  LinuxStatResult statFd(int fd) {
+    final path = _openPaths[fd];
+    final stat = path == null ? null : entries[path];
+    if (stat == null) return const LinuxStatResult(errno: 9);
+    return LinuxStatResult(stat: stat);
+  }
+
+  @override
+  int fchmod(int fd, int mode) {
+    fchmodModes.add(mode);
+    if (fchmodErrno != 0) return fchmodErrno;
+    final path = _openPaths[fd];
+    if (applyFchmod && path != null) {
+      final current = entries[path]!;
+      entries[path] = LinuxPathStat(
+        mode: (current.mode & 0xf000) | (mode & 0xfff),
+        uid: current.uid,
+      );
+    }
+    return 0;
+  }
+
+  @override
+  void closeFd(int fd) {
+    closedFds.add(fd);
+    _openPaths.remove(fd);
   }
 }
 
