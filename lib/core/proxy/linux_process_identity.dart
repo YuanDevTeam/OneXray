@@ -6,8 +6,8 @@ import 'package:onexray/core/proxy/system_proxy.dart';
 /// /proc/pid/exe is ptrace-gated and may be unreadable after exec of a binary
 /// with file capabilities, even to its same-UID parent. A newly spawned Process
 /// already establishes the executable; do not make readlink a launch condition.
-final class LinuxProxyProcessIdentity {
-  LinuxProxyProcessIdentity({
+final class LinuxProcessIdentity {
+  LinuxProcessIdentity({
     Future<String> Function(String)? readText,
     Future<String> Function(String)? resolveImage,
   }) : _readText = readText ?? ((path) => File(path).readAsString()),
@@ -16,6 +16,19 @@ final class LinuxProxyProcessIdentity {
 
   final Future<String> Function(String) _readText;
   final Future<String> Function(String) _resolveImage;
+
+  Future<String?> sessionId(int pid) async {
+    try {
+      final value = await _metadata(pid);
+      return value == null
+          ? null
+          : '${value['bootId']}:$pid:${value['created']}';
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
 
   Future<Map<String, dynamic>?> captureSpawned(
     int pid,
@@ -50,11 +63,11 @@ final class LinuxProxyProcessIdentity {
       final stat = await _readText('/proc/$pid/stat');
       final end = stat.lastIndexOf(')');
       if (end < 0) {
-        throw const FormatException('Invalid Linux proxy Core identity');
+        throw const FormatException('Invalid Linux Core process identity');
       }
       final fields = stat.substring(end + 2).trim().split(RegExp(r'\s+'));
       if (fields.length <= 19) {
-        throw const FormatException('Invalid Linux proxy Core identity');
+        throw const FormatException('Invalid Linux Core process identity');
       }
       if (fields[0] == 'Z' || fields[0] == 'X') return null;
       final status = await _readText('/proc/$pid/status');
@@ -66,7 +79,7 @@ final class LinuxProxyProcessIdentity {
       if (uid == null ||
           !RegExp(r'^\d+$').hasMatch(fields[19]) ||
           !RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(boot)) {
-        throw const FormatException('Invalid Linux proxy Core identity');
+        throw const FormatException('Invalid Linux Core process identity');
       }
       return {
         'platform': 'linux',

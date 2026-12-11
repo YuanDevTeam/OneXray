@@ -20,6 +20,12 @@ class WindowsCoreProcess {
 
   Future<Set<int>> findPids() => Isolate.run(() => _namedPids(_name));
 
+  // PID reuse must not make a newly started Core look like a retained session.
+  // Reads CreateTime from the SystemProcessInformation snapshot so elevated
+  // Core processes never fail with OpenProcess ERROR_ACCESS_DENIED under UAC.
+  Future<String?> sessionId(int pid) =>
+      Isolate.run(() => _processSessionId(pid));
+
   Future<void> stopAll() => Isolate.run(() => _stopNamed(_name));
 
   DesktopCoreExitWatch watchExit(int pid) {
@@ -52,6 +58,23 @@ class WindowsCoreProcess {
           CloseHandle(handle);
         }
       });
+}
+
+int windowsProcessCreationTicks(HANDLE handle, Allocator arena) {
+  final created = arena<FILETIME>();
+  final times = GetProcessTimes(
+    handle,
+    created,
+    arena<FILETIME>(),
+    arena<FILETIME>(),
+    arena<FILETIME>(),
+  );
+  if (!times.value) {
+    throw StateError(
+      'Unable to read Core creation time (${times.error.code}).',
+    );
+  }
+  return (created.ref.dwHighDateTime << 32) | created.ref.dwLowDateTime;
 }
 
 Future<bool> _waitForExit(int pid, String name, int cancelAddress) =>
@@ -111,8 +134,41 @@ HANDLE _launchElevated(String executable, List<String> arguments) {
   }
 }
 
-// Query names directly: no executable-path, owner or session lookup is needed.
-Set<int> _namedPids(String name) => using((arena) {
+// SYSTEM_PROCESS_INFORMATION.CreateTime (LARGE_INTEGER, 100ns ticks since
+// 1601-01-01, matching GetProcessTimes) sits at byte offset 0x20 inside
+// win32's 48-byte _Reserved1 block (which begins at offset 0x08).
+const _systemProcessCreateTimeOffset = 0x20;
+
+@visibleForTesting
+int readSystemProcessCreateTime(Pointer<Uint8> entry) =>
+    (entry + _systemProcessCreateTimeOffset).cast<Int64>().value;
+
+@visibleForTesting
+void walkSystemProcessSnapshot(
+  Pointer<Uint8> buffer,
+  int length,
+  bool Function(Pointer<Uint8> entryPtr, SYSTEM_PROCESS_INFORMATION entry)
+  visit,
+) {
+  var offset = 0;
+  while (true) {
+    if (offset + sizeOf<SYSTEM_PROCESS_INFORMATION>() > length) {
+      throw StateError('Invalid Windows process snapshot');
+    }
+    final entryPtr = buffer + offset;
+    final entry = entryPtr.cast<SYSTEM_PROCESS_INFORMATION>().ref;
+    if (!visit(entryPtr, entry)) return;
+    if (entry.NextEntryOffset == 0) return;
+    if (entry.NextEntryOffset < sizeOf<SYSTEM_PROCESS_INFORMATION>()) {
+      throw StateError('Invalid Windows process snapshot offset');
+    }
+    offset += entry.NextEntryOffset;
+  }
+}
+
+T _readSystemProcessSnapshot<T>(
+  T Function(Pointer<Uint8> buffer, int length) parse,
+) => using((arena) {
   const initialSnapshotBytes = 64 * 1024;
   const maxSnapshotBytes = 64 * 1024 * 1024;
   final required = arena<Uint32>();
@@ -133,41 +189,62 @@ Set<int> _namedPids(String name) => using((arena) {
         continue;
       }
       if (status.isError) throw WindowsException(status.toHRESULT());
-      final pids = <int>{};
-      var offset = 0;
-      while (true) {
-        if (offset + sizeOf<SYSTEM_PROCESS_INFORMATION>() > required.value ||
-            required.value > capacity) {
-          throw StateError('Invalid Windows process snapshot');
-        }
-        final entry = (buffer + offset).cast<SYSTEM_PROCESS_INFORMATION>().ref;
-        final image = entry.ImageName;
-        if (image.Length > 0) {
-          final start = image.Buffer.address - buffer.address;
-          if (image.Length.isOdd ||
-              start < 0 ||
-              start + image.Length > required.value) {
-            throw StateError('Invalid Windows process name');
-          }
-          if (entry.NumberOfThreads > 0 &&
-              image.Buffer.toDartString(length: image.Length ~/ 2)
-                      .toLowerCase() ==
-                  name.toLowerCase()) {
-            pids.add(entry.UniqueProcessId.address);
-          }
-        }
-        if (entry.NextEntryOffset == 0) return pids;
-        if (entry.NextEntryOffset < sizeOf<SYSTEM_PROCESS_INFORMATION>()) {
-          throw StateError('Invalid Windows process snapshot offset');
-        }
-        offset += entry.NextEntryOffset;
+      if (required.value > capacity) {
+        throw StateError('Invalid Windows process snapshot');
       }
+      return parse(buffer, required.value);
     } finally {
       calloc.free(buffer);
     }
   }
   throw StateError('Windows process snapshot exceeds the size limit');
 });
+
+// Query names directly: no executable-path, owner or session lookup is needed.
+Set<int> _namedPids(String name) => _readSystemProcessSnapshot((
+  buffer,
+  length,
+) {
+  final pids = <int>{};
+  final expected = name.toLowerCase();
+  walkSystemProcessSnapshot(buffer, length, (_, entry) {
+    final image = entry.ImageName;
+    if (image.Length > 0) {
+      final start = image.Buffer.address - buffer.address;
+      if (image.Length.isOdd || start < 0 || start + image.Length > length) {
+        throw StateError('Invalid Windows process name');
+      }
+      if (entry.NumberOfThreads > 0 &&
+          image.Buffer.toDartString(length: image.Length ~/ 2).toLowerCase() ==
+              expected) {
+        pids.add(entry.UniqueProcessId.address);
+      }
+    }
+    return true;
+  });
+  return pids;
+});
+
+String? _processSessionId(int pid) {
+  try {
+    return _readSystemProcessSnapshot((buffer, length) {
+      String? found;
+      walkSystemProcessSnapshot(buffer, length, (entryPtr, entry) {
+        if (entry.NumberOfThreads > 0 && entry.UniqueProcessId.address == pid) {
+          final ticks = readSystemProcessCreateTime(entryPtr);
+          if (ticks > 0) found = '$pid:$ticks';
+          return false;
+        }
+        return true;
+      });
+      return found;
+    });
+  } on WindowsException {
+    return null;
+  } on StateError {
+    return null;
+  }
+}
 
 void _stopNamed(String name) {
   final handles = <int, HANDLE>{};

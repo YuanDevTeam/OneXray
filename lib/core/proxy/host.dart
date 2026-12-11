@@ -11,6 +11,7 @@ import 'package:onexray/core/proxy/journal.dart';
 import 'package:onexray/core/proxy/system_proxy.dart';
 import 'package:onexray/core/proxy/windows_proxy.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 
 export 'package:onexray/core/proxy/system_proxy.dart'
     show DesktopSystemProxyCapability;
@@ -213,6 +214,7 @@ final class DesktopProxyHost {
       await _core.start(request);
       await _save({
         'version': 1,
+        'sessionId': const Uuid().v4(),
         'port': port,
         'automatic': autoSetSystemProxy,
         'adapter': _adapter.id,
@@ -421,15 +423,17 @@ final class DesktopProxyHost {
     // This only rejects an already occupied port; Core bind/handshake is final.
   }
 
-  static NativeVpnCommandResult _success(VpnStatus status) =>
-      NativeVpnCommandResult(
-        state: NativeVpnCommandState.success,
-        status: status,
-        permission: PlatformPermissionResult(
-          kind: PlatformPermissionKind.none,
-          state: PlatformPermissionState.notRequired,
-        ),
-      );
+  NativeVpnCommandResult _success(VpnStatus status) => NativeVpnCommandResult(
+    state: NativeVpnCommandState.success,
+    status: status,
+    sessionId: status == VpnStatus.connected
+        ? (_record?['sessionId'] as String?)
+        : null,
+    permission: PlatformPermissionResult(
+      kind: PlatformPermissionKind.none,
+      state: PlatformPermissionState.notRequired,
+    ),
+  );
   static NativeVpnCommandResult _failed(String message) =>
       NativeVpnCommandResult(
         state: NativeVpnCommandState.failed,

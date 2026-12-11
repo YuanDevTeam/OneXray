@@ -60,6 +60,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   Timer? _eventWindow, _statusSettlement, _registrationRetry, _readRetry;
   WindowsVpnProfileState? _checkedProfile;
   bool _checkPending = false;
+  bool _statusPending = false;
   bool _uplinkPending = false;
   int _uplinkGeneration = 0;
   bool _watchSuspended = false;
@@ -68,6 +69,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   Future<void>? _checking;
   bool _commandActive = false;
   VpnStatus? _lastNotified;
+  String? _lastConnectedSession;
   String? _packageLocalDataDir;
 
   @override
@@ -90,10 +92,28 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   Future<NativeVpnCommandResult> readVpnStatus() async {
     try {
       final state = await _native.getVpnStatus();
-      return commandSuccess(status: _status(state.status));
+      final status = _status(state.status);
+      return commandSuccess(
+        status: status,
+        sessionId: status == VpnStatus.connected
+            ? await _coreSessionId()
+            : null,
+      );
     } catch (error) {
       ygLogger('read Windows VPN status failed: $error');
       return commandFailed(error.toString());
+    }
+  }
+
+  // A Windows Settings start can reuse the entire saved provider snapshot.
+  Future<String?> _coreSessionId() async {
+    try {
+      final pids = await _coreProcess.findPids();
+      return pids.length == 1
+          ? await _coreProcess.sessionId(pids.single)
+          : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -105,7 +125,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
       },
     );
     _subscribe(observer);
-    await _check(sampleUplink: true);
+    await _check(sampleUplink: true, checkSession: true);
   }
 
   void _subscribe(AppLifecycleListener observer) {
@@ -167,6 +187,8 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     _statusSettlement?.cancel();
     _statusSettlement = null;
     _checkPending = false;
+    _statusPending = false;
+    _uplinkPending = false;
     _lifecycle?.dispose();
     _lifecycle = null;
     unawaited(_statusSubscription?.cancel());
@@ -175,15 +197,16 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     _unsubscribeUplink = null;
     _watchSuspended = false;
     _lastNotified = null;
+    _lastConnectedSession = null;
   }
 
   void _onStatusEvent() {
-    unawaited(_check());
+    unawaited(_check(checkSession: true));
     // A RasClient record can precede the new WinRT snapshot.
     _statusSettlement?.cancel();
     _statusSettlement = Timer(
       const Duration(milliseconds: 300),
-      () => unawaited(_check()),
+      () => unawaited(_check(checkSession: true)),
     );
   }
 
@@ -197,10 +220,11 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
 
   void _requestUplinkSample() => unawaited(_check(sampleUplink: true));
 
-  Future<void> _check({bool sampleUplink = false}) {
+  Future<void> _check({bool sampleUplink = false, bool checkSession = false}) {
     if (_lifecycle == null) return Future.value();
     _checkPending = true;
     if (sampleUplink) _uplinkPending = true;
+    if (checkSession) _statusPending = true;
     if (_commandActive) return Future.value();
     return _checking ??= _drainChecks();
   }
@@ -209,16 +233,24 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     try {
       do {
         final sampleUplink = _uplinkPending;
+        final checkSession = _statusPending;
         _checkPending = false;
         _uplinkPending = false;
-        await _reconcile(sampleUplink);
+        _statusPending = false;
+        await _reconcile(
+          sampleUplink: sampleUplink,
+          checkSession: checkSession,
+        );
       } while (_checkPending && !_commandActive && _lifecycle != null);
     } finally {
       _checking = null;
     }
   }
 
-  Future<void> _reconcile(bool sampleUplink) async {
+  Future<void> _reconcile({
+    required bool sampleUplink,
+    required bool checkSession,
+  }) async {
     final observer = _lifecycle;
     if (_commandActive || observer == null) return;
     final generation = _uplinkGeneration;
@@ -253,7 +285,20 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
         return;
       }
       _restoreSurvivingUplink(state);
-      await _emitWindowsStatus(state.status);
+      // RasClient events can be coalesced past the intermediate disconnect,
+      // and route changes can coalesce an uplink sample into the same check.
+      // Ordinary uplink-only samples do not need another process query.
+      final session =
+          state.status == WindowsVpnStatus.connected &&
+              (checkSession || _lastNotified != VpnStatus.connected)
+          ? await _coreSessionId()
+          : null;
+      if (_commandActive ||
+          _lifecycle != observer ||
+          generation != _uplinkGeneration) {
+        return;
+      }
+      await _emitWindowsStatus(state.status, sessionId: session);
       if (generation != _uplinkGeneration) return;
       if (sampleUplink ||
           _unsubscribeUplink == null ||
@@ -469,6 +514,10 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
       request.snapshotToken = token;
       await request.writeToStartFile();
       await _confirm(WindowsVpnStatus.connected, state.status);
+      final sessionId = await _coreSessionId();
+      if (_lastNotified == VpnStatus.connected) {
+        _lastConnectedSession = sessionId;
+      }
       if (generation == _uplinkGeneration) {
         if (uplink != null && uplink.isNotEmpty) {
           _uplink.connected(token, uplink);
@@ -476,7 +525,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
         // The route may have changed while Windows was starting the provider.
         _uplinkPending = _lifecycle != null;
       }
-      return commandSuccess(status: VpnStatus.connected);
+      return commandSuccess(status: VpnStatus.connected, sessionId: sessionId);
     } catch (error, stackTrace) {
       ygLogger('start Windows VPN failed: $error\n$stackTrace');
       if (previousStopped) await _cleanupFailedStart(providerStartInvoked);
@@ -517,7 +566,9 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     if (generation == _uplinkGeneration) _watchSuspended = false;
     // A failed command can leave its previous status in place with no RAS
     // event. A stale-session stop already belongs to the running reconcile.
-    if (reconcileAfterward || _checkPending) unawaited(_check());
+    if (reconcileAfterward || _checkPending) {
+      unawaited(_check(checkSession: reconcileAfterward));
+    }
   }
 
   Future<void> _cleanupFailedStart(bool providerStartInvoked) async {
@@ -548,9 +599,14 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     return paths;
   }
 
-  Future<void> _emitWindowsStatus(WindowsVpnStatus status) async {
+  Future<void> _emitWindowsStatus(
+    WindowsVpnStatus status, {
+    String? sessionId,
+  }) async {
     final value = _status(status);
-    if (value == _lastNotified) return;
+    final changedRun = sessionId != null && sessionId != _lastConnectedSession;
+    if (value == _lastNotified && !changedRun) return;
+    _lastConnectedSession = value == VpnStatus.connected ? sessionId : null;
     _lastNotified = value;
     await _notify(value);
   }

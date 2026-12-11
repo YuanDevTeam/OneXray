@@ -392,6 +392,8 @@ class NativeVpnCommandResult {
     this.status,
     this.permission,
     this.message,
+    this.sessionId,
+    this.connectedAtMilliseconds,
   });
 
   NativeVpnCommandState state;
@@ -402,8 +404,19 @@ class NativeVpnCommandResult {
 
   String? message;
 
+  String? sessionId;
+
+  int? connectedAtMilliseconds;
+
   List<Object?> _toList() {
-    return <Object?>[state, status, permission, message];
+    return <Object?>[
+      state,
+      status,
+      permission,
+      message,
+      sessionId,
+      connectedAtMilliseconds,
+    ];
   }
 
   Object encode() {
@@ -417,6 +430,8 @@ class NativeVpnCommandResult {
       status: result[1] as VpnStatus?,
       permission: result[2] as PlatformPermissionResult?,
       message: result[3] as String?,
+      sessionId: result[4] as String?,
+      connectedAtMilliseconds: result[5] as int?,
     );
   }
 
@@ -432,7 +447,9 @@ class NativeVpnCommandResult {
     return _deepEquals(state, other.state) &&
         _deepEquals(status, other.status) &&
         _deepEquals(permission, other.permission) &&
-        _deepEquals(message, other.message);
+        _deepEquals(message, other.message) &&
+        _deepEquals(sessionId, other.sessionId) &&
+        _deepEquals(connectedAtMilliseconds, other.connectedAtMilliseconds);
   }
 
   @override
@@ -441,7 +458,7 @@ class NativeVpnCommandResult {
 
   @override
   String toString() {
-    return 'NativeVpnCommandResult(state: $state, status: $status, permission: $permission, message: $message)';
+    return 'NativeVpnCommandResult(state: $state, status: $status, permission: $permission, message: $message, sessionId: $sessionId, connectedAtMilliseconds: $connectedAtMilliseconds)';
   }
 }
 
@@ -1102,24 +1119,6 @@ class AppleWidgetHostApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as NativeVpnCommandResult;
-  }
-
-  Future<int?> connectedAtMilliseconds() async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.onexray.AppleWidgetHostApi.connectedAtMilliseconds$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as int?;
   }
 
   Future<void> setStartBlocked(bool blocked) async {

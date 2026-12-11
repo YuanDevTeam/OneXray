@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:onexray/core/ffi/windows/core_process.dart';
 import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
 import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
@@ -11,6 +10,8 @@ import 'package:onexray/core/model/tun_json.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
+
+import '../../support/fake_windows_core_process.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -33,6 +34,7 @@ void main() {
     });
     expect(request.tun!.toJson(), isNot(contains('autoOutboundsInterface')));
     final api = WindowsMsixFfiApi(
+      coreProcess: FakeWindowsCoreProcess(),
       native: WindowsNativeApi.forTest((_) async => response(status)),
       readRequest: () async => request,
       readUplink: () async => 'wifi',
@@ -55,10 +57,28 @@ void main() {
     expect(restart.last.canRestart(token, VpnStatus.connected), isTrue);
   });
 
+  test('the same MSIX profile token can have a new Core session', () async {
+    final core = FakeWindowsCoreProcess()..pids = {42};
+    final api = WindowsMsixFfiApi(
+      coreProcess: core,
+      native: WindowsNativeApi.forTest((_) async => response('connected')),
+    );
+    final first = (await api.readVpnStatus()).sessionId;
+    expect(first, '42:first');
+    expect((await api.readVpnStatus()).sessionId, first);
+    core.created = 'second';
+    expect((await api.readVpnStatus()).sessionId, '42:second');
+    core.pids = {};
+    final unknown = await api.readVpnStatus();
+    expect(unknown.status, VpnStatus.connected);
+    expect(unknown.sessionId, isNull);
+  });
+
   test('status reads are pure and never return the last successful status on error', () async {
     var failQuery = false;
     final calls = <String>[];
     final api = WindowsMsixFfiApi(
+      coreProcess: FakeWindowsCoreProcess(),
       readUplink: () async => 'wifi',
       native: WindowsNativeApi.forTest((request) async {
         calls.add(jsonDecode(request)['method'] as String);
@@ -82,7 +102,9 @@ void main() {
       var reads = 0;
       final signals = StreamController<void>.broadcast(sync: true);
       final events = <VpnStatus>[];
+      final core = FakeWindowsCoreProcess()..pids = {42};
       final api = WindowsMsixFfiApi(
+        coreProcess: core,
         readUplink: () async => 'wifi',
         native: WindowsNativeApi.forTest((request) async {
           expectSync(jsonDecode(request)['method'], 'getVpnStatus');
@@ -125,6 +147,15 @@ void main() {
       status = 'connected';
       await tester.pump(const Duration(milliseconds: 300));
       expect(events.last, VpnStatus.connected);
+      final beforeRestart = events.length;
+      core.created = 'replacement';
+      signals.add(null);
+      await tester.pump();
+      expect(events.length, beforeRestart + 1);
+      expect(events.last, VpnStatus.connected);
+      signals.add(null);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(events.length, beforeRestart + 1);
       final stableReads = reads;
       await tester.pump(const Duration(hours: 1));
       expect(reads, stableReads);
@@ -143,6 +174,7 @@ void main() {
       final calls = <String>[];
       final events = <VpnStatus>[];
       final api = WindowsMsixFfiApi(
+        coreProcess: FakeWindowsCoreProcess(),
         statusNotifications: (_) => const Stream.empty(),
         subscribeUplink: (_) => () {},
         readUplink: () async => 'wifi',
@@ -166,6 +198,7 @@ void main() {
   test('monitor reports a failure to stop a stale provider', () async {
     final errors = <Object>[];
     final api = WindowsMsixFfiApi(
+      coreProcess: FakeWindowsCoreProcess(),
       statusNotifications: (_) => const Stream.empty(),
       subscribeUplink: (_) => () {},
       native: WindowsNativeApi.forTest((text) async {
@@ -189,6 +222,7 @@ void main() {
       var status = 'disconnecting';
       var reads = 0;
       final api = WindowsMsixFfiApi(
+        coreProcess: FakeWindowsCoreProcess(),
         readUplink: () async => 'wifi',
         native: WindowsNativeApi.forTest((request) async {
           if (jsonDecode(request)['method'] == 'getVpnStatus') reads++;
@@ -228,7 +262,7 @@ void main() {
       List<String>? arguments;
       final api = WindowsMsixFfiApi(
         readUplink: () async => 'wifi',
-        coreProcess: _CoreProcesses(),
+        coreProcess: FakeWindowsCoreProcess(),
         native: WindowsNativeApi.forTest((text) async {
           final request = jsonDecode(text) as Map<String, dynamic>;
           final method = request['method'] as String;
@@ -336,7 +370,7 @@ void main() {
         final access = File('${directory.path}/run/access.log');
         await access.parent.create();
         await access.writeAsString('previous connection');
-        final processes = _CoreProcesses()
+        final processes = FakeWindowsCoreProcess()
           ..pids = failure == 'running' ? {42} : {}
           ..error = failure == 'query'
               ? StateError('process enumeration denied')
@@ -381,15 +415,55 @@ void main() {
       },
     );
   }
-}
 
-class _CoreProcesses extends WindowsCoreProcess {
-  Set<int> pids = {};
-  Object? error;
+  testWidgets(
+    'MSIX coalesced status and uplink events still detect a new Core session',
+    (tester) async {
+      final signals = StreamController<void>();
+      void Function()? triggerUplink;
+      final events = <VpnStatus>[];
+      final core = FakeWindowsCoreProcess()..pids = {42};
+      Completer<String>? pendingRead;
+      final api = WindowsMsixFfiApi(
+        coreProcess: core,
+        statusNotifications: (_) => signals.stream,
+        subscribeUplink: (callback) {
+          triggerUplink = callback;
+          return () {};
+        },
+        readUplink: () async => 'wifi',
+        native: WindowsNativeApi.forTest((request) async {
+          final pending = pendingRead;
+          if (pending != null) return pending.future;
+          return response('connected');
+        }),
+        readRequest: () async =>
+            StartVpnRequest(null, null, null, null)..snapshotToken = token,
+        notify: (status) async => events.add(status),
+      );
+      addTearDown(api.disposeVpnStatus);
+      await api.observeVpnStatus();
+      expect(events, [VpnStatus.connected]);
 
-  @override
-  Future<Set<int>> findPids() async {
-    if (error != null) throw error!;
-    return {...pids};
-  }
+      // Block an in-flight read so a status event and an uplink sample coalesce
+      // into the same queued reconcile pass.
+      final blocked = Completer<String>();
+      pendingRead = blocked;
+      signals.add(null);
+      await tester.pump();
+      core.created = 'reconnected';
+      triggerUplink!();
+      await tester.pump(const Duration(milliseconds: 200));
+      signals.add(null);
+      await tester.pump();
+      pendingRead = null;
+      blocked.complete(response('connected'));
+      await tester.pump();
+
+      expect(events, [VpnStatus.connected, VpnStatus.connected]);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(events, [VpnStatus.connected, VpnStatus.connected]);
+      await signals.close();
+    },
+  );
 }

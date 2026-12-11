@@ -13,6 +13,7 @@ import 'package:onexray/service/connect/ordinary_plan.dart';
 export 'package:onexray/service/connect/ordinary_plan.dart'
     show OrdinaryPlanRestore;
 import 'package:onexray/service/connect/preparation.dart';
+import 'package:onexray/service/connect/probe_session.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/connect/settings.dart';
@@ -113,7 +114,8 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   final state = ValueNotifier(const ConnectionView());
   final startupProbeFailure = ValueNotifier<int?>(null);
   Timer? _startupProbeTimer;
-  ConnectionRuntime? _startupProbeRuntime;
+  final StartupProbeSessions _probeSessions;
+  String? _startupProbeSessionId;
   int _startupProbeEpoch = 0;
   bool _startupProbeScheduled = false;
   Future<void>? _initializing;
@@ -151,6 +153,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     Future<ConnectionTraffic> Function(ConnectionRuntime)? readTraffic,
     Future<ConnectionRuntime?> Function()? readRuntime,
     Future<bool?> Function(ConnectionRuntime)? probe,
+    this._probeSessions = const StartupProbeSessions(),
     this.startupProbeDelay = const Duration(seconds: 1),
     Stream<VpnStatus>? statusEvents,
     Future<void> Function()? observeStatus,
@@ -376,6 +379,9 @@ class ConnectionCoordinator with WidgetsBindingObserver {
         !_refreshing &&
         _pendingStatus == null &&
         state.value.phase == phase &&
+        // A new native run can reuse the snapshot and arrive as "connected"
+        // if the intermediate stop/start happened while Flutter was away.
+        phase != ConnectionPhase.connected &&
         state.value.issue != 'runtimeUnavailable') {
       return;
     }
@@ -1173,6 +1179,15 @@ class ConnectionCoordinator with WidgetsBindingObserver {
       permission: permission,
       error: error,
     );
+    if (!liveTraffic) {
+      final runtime = current.runtime;
+      final id = current.sessionId;
+      final session = current.connected && runtime != null && id != null
+          ? '${runtime.platform.name}:${runtime.request.captureMode}:$id'
+          : null;
+      if (session != _startupProbeSessionId) _invalidateStartupProbe();
+      _startupProbeSessionId = session;
+    }
     _syncTrafficSampling();
     _syncStartupProbe();
   }
@@ -1181,64 +1196,24 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     _startupProbeEpoch++;
     _startupProbeTimer?.cancel();
     _startupProbeTimer = null;
-    _startupProbeRuntime = null;
+    _startupProbeSessionId = null;
     _startupProbeScheduled = false;
     startupProbeFailure.value = null;
-  }
-
-  static bool _hasPreparedAppleTime(ConnectionRuntime runtime) {
-    if (runtime.platform != ConnectionPlatform.ios) return false;
-    final metadata = runtime.request.metadataJson;
-    if (metadata == null) return false;
-    try {
-      return (jsonDecode(metadata) as Map<String, dynamic>)['startedAt'] ==
-          runtime.startedAt.microsecondsSinceEpoch;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  static bool _sameStartupProbeSession(
-    ConnectionRuntime previous,
-    ConnectionRuntime current,
-  ) {
-    if (previous.identity == current.identity) return true;
-    // NE's connected time replaces preparation time without starting a new
-    // session. A later different native time still identifies a saved restart.
-    return previous.platform == ConnectionPlatform.ios &&
-        current.platform == ConnectionPlatform.ios &&
-        previous.request.metadataJson == current.request.metadataJson &&
-        previous.request.metricsPort == current.request.metricsPort &&
-        previous.xrayJson == current.xrayJson &&
-        (_hasPreparedAppleTime(previous) || _hasPreparedAppleTime(current));
   }
 
   bool _isCurrentStartupProbe(int epoch) =>
       !_closed &&
       epoch == _startupProbeEpoch &&
-      _startupProbeRuntime != null &&
+      _startupProbeSessionId != null &&
       state.value.phase == ConnectionPhase.connected &&
       state.value.runtime != null &&
-      _sameStartupProbeSession(_startupProbeRuntime!, state.value.runtime!) &&
       (_pendingStatus == null || _pendingStatus == VpnStatus.connected);
 
   void _syncStartupProbe() {
     if (_closed) return;
     final view = state.value;
     final runtime = view.runtime;
-    if (view.phase != ConnectionPhase.connected || runtime == null) {
-      if (_startupProbeRuntime != null) _invalidateStartupProbe();
-      return;
-    }
-    final previous = _startupProbeRuntime;
-    if (previous == null || !_sameStartupProbeSession(previous, runtime)) {
-      _invalidateStartupProbe();
-      _startupProbeRuntime = runtime;
-    } else if (previous.identity != runtime.identity &&
-        !_hasPreparedAppleTime(runtime)) {
-      // Keep a known native timestamp if a later read only has saved metadata.
-      _startupProbeRuntime = runtime;
-    }
+    if (view.phase != ConnectionPhase.connected || runtime == null) return;
     if (_startupProbeScheduled ||
         !_ready ||
         !_appVisible ||
@@ -1252,17 +1227,36 @@ class ConnectionCoordinator with WidgetsBindingObserver {
     _startupProbeScheduled = true;
     _startupProbeTimer = Timer(startupProbeDelay, () {
       _startupProbeTimer = null;
-      if (!_isCurrentStartupProbe(epoch)) return;
+      if (_closed ||
+          epoch != _startupProbeEpoch ||
+          state.value.phase != ConnectionPhase.connected) {
+        return;
+      }
       if (!_appVisible || _commandActive || _refreshing || _commands.isPaused) {
         _startupProbeScheduled = false;
         return;
       }
-      unawaited(_runStartupProbe(runtime, epoch));
+      final session = _startupProbeSessionId;
+      if (session == null) {
+        // An inactive window already reconciles on resume.
+        if (!_observingLifecycle ||
+            WidgetsBinding.instance.lifecycleState !=
+                AppLifecycleState.inactive) {
+          unawaited(refresh());
+        }
+      } else if (_isCurrentStartupProbe(epoch)) {
+        unawaited(_runStartupProbe(runtime, epoch, session));
+      }
     });
   }
 
-  Future<void> _runStartupProbe(ConnectionRuntime runtime, int epoch) async {
+  Future<void> _runStartupProbe(
+    ConnectionRuntime runtime,
+    int epoch,
+    String session,
+  ) async {
     try {
+      if (!_probeSessions.claim(session, proxy: runtime.isProxy)) return;
       final reachable = await _probe(runtime);
       if (reachable == false && _appVisible && _isCurrentStartupProbe(epoch)) {
         startupProbeFailure.value = epoch;

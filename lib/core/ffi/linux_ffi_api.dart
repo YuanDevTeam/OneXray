@@ -13,6 +13,7 @@ import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/core/pigeon/model_reader.dart';
+import 'package:onexray/core/proxy/linux_process_identity.dart';
 import 'package:onexray/core/tools/logger.dart';
 import 'package:path/path.dart' as p;
 
@@ -70,15 +71,15 @@ class LinuxFfiApi extends BaseFfiApi {
 
   @override
   Future<NativeVpnCommandResult> readVpnStatus() async {
-    final running = await queryCoreRunning();
-    if (running == null) {
+    try {
+      return await readMonitoredStatus(
+        _monitor,
+        transition: _transition,
+        sessionId: LinuxProcessIdentity().sessionId,
+      );
+    } catch (_) {
       return commandFailed('Unable to read Linux Core process state.');
     }
-    return commandSuccess(
-      status:
-          _transition ??
-          (running ? VpnStatus.connected : VpnStatus.disconnected),
-    );
   }
 
   @override
@@ -93,7 +94,13 @@ class LinuxFfiApi extends BaseFfiApi {
         return commandFailed(error);
       }
       await _notify(VpnStatus.connected);
-      return commandSuccess(status: VpnStatus.connected);
+      final pid = _coreProcess?.pid;
+      return commandSuccess(
+        status: VpnStatus.connected,
+        sessionId: pid == null
+            ? null
+            : await LinuxProcessIdentity().sessionId(pid),
+      );
     } catch (error) {
       return commandFailed(failureDetails(error));
     } finally {

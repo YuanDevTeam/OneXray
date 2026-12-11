@@ -500,7 +500,9 @@ data class NativeVpnCommandResult (
   val state: NativeVpnCommandState,
   val status: VpnStatus? = null,
   val permission: PlatformPermissionResult? = null,
-  val message: String? = null
+  val message: String? = null,
+  val sessionId: String? = null,
+  val connectedAtMilliseconds: Long? = null
 )
  {
   companion object {
@@ -509,7 +511,9 @@ data class NativeVpnCommandResult (
       val status = pigeonVar_list[1] as VpnStatus?
       val permission = pigeonVar_list[2] as PlatformPermissionResult?
       val message = pigeonVar_list[3] as String?
-      return NativeVpnCommandResult(state, status, permission, message)
+      val sessionId = pigeonVar_list[4] as String?
+      val connectedAtMilliseconds = pigeonVar_list[5] as Long?
+      return NativeVpnCommandResult(state, status, permission, message, sessionId, connectedAtMilliseconds)
     }
   }
   fun toList(): List<Any?> {
@@ -518,6 +522,8 @@ data class NativeVpnCommandResult (
       status,
       permission,
       message,
+      sessionId,
+      connectedAtMilliseconds,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -528,7 +534,7 @@ data class NativeVpnCommandResult (
       return true
     }
     val other = other as NativeVpnCommandResult
-    return MessagesPigeonUtils.deepEquals(this.state, other.state) && MessagesPigeonUtils.deepEquals(this.status, other.status) && MessagesPigeonUtils.deepEquals(this.permission, other.permission) && MessagesPigeonUtils.deepEquals(this.message, other.message)
+    return MessagesPigeonUtils.deepEquals(this.state, other.state) && MessagesPigeonUtils.deepEquals(this.status, other.status) && MessagesPigeonUtils.deepEquals(this.permission, other.permission) && MessagesPigeonUtils.deepEquals(this.message, other.message) && MessagesPigeonUtils.deepEquals(this.sessionId, other.sessionId) && MessagesPigeonUtils.deepEquals(this.connectedAtMilliseconds, other.connectedAtMilliseconds)
   }
 
   override fun hashCode(): Int {
@@ -537,10 +543,12 @@ data class NativeVpnCommandResult (
     result = 31 * result + MessagesPigeonUtils.deepHash(this.status)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.permission)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.message)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.sessionId)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.connectedAtMilliseconds)
     return result
   }
   override fun toString(): String {
-    return "NativeVpnCommandResult(state=$state, status=$status, permission=$permission, message=$message)"
+    return "NativeVpnCommandResult(state=$state, status=$status, permission=$permission, message=$message, sessionId=$sessionId, connectedAtMilliseconds=$connectedAtMilliseconds)"
   }
 }
 
@@ -1146,7 +1154,6 @@ interface AppleWidgetHostApi {
   fun beginPreparation(callback: (Result<String>) -> Unit)
   fun finishPreparation(token: String, callback: (Result<Unit>) -> Unit)
   fun startPreparedVpn(token: String, requestJson: String, callback: (Result<NativeVpnCommandResult>) -> Unit)
-  fun connectedAtMilliseconds(callback: (Result<Long?>) -> Unit)
   fun setStartBlocked(blocked: Boolean, callback: (Result<Unit>) -> Unit)
 
   companion object {
@@ -1240,24 +1247,6 @@ interface AppleWidgetHostApi {
             val tokenArg = args[0] as String
             val requestJsonArg = args[1] as String
             api.startPreparedVpn(tokenArg, requestJsonArg) { result: Result<NativeVpnCommandResult> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(MessagesPigeonUtils.wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(MessagesPigeonUtils.wrapResult(data))
-              }
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.onexray.AppleWidgetHostApi.connectedAtMilliseconds$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            api.connectedAtMilliseconds{ result: Result<Long?> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(MessagesPigeonUtils.wrapError(error))

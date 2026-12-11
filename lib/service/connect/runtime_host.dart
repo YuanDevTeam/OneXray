@@ -33,12 +33,14 @@ typedef InspectConnection = Future<HostConnection> Function(
 
 class HostConnection {
   final VpnStatus status;
+  final String? sessionId;
   final ConnectionRuntime? runtime;
   final ConnectionTraffic? traffic;
   final PlatformPermissionResult? permission;
   final bool? systemProxyActive;
   const HostConnection(
     this.status, {
+    this.sessionId,
     this.runtime,
     this.traffic,
     this.permission,
@@ -63,7 +65,7 @@ class ConnectionRuntimeHost {
   final AppHostApi _host = AppHostApi();
   final String? _runDirectory;
   final Future<XrayMetricsVars> Function(int port)? _metrics;
-  final Future<VpnStatus> Function()? _readStatus;
+  final Future<NativeVpnCommandResult> Function() _readVpnStatus;
   final Future<NativeVpnCommandResult> Function(ConnectionRuntime runtime)?
   _startVpn;
   final Future<void> Function(ConnectionRuntime runtime)? _writeStartFile;
@@ -71,7 +73,6 @@ class ConnectionRuntimeHost {
   final AppleWidgetHostApi _appleWidgetApi;
   final Future<NativeVpnCommandResult> Function(String, String)?
   _startPreparedVpn;
-  final Future<int?> Function()? _connectedAtMilliseconds;
   final Future<bool> Function()? _prefersProxy;
   final Future<NativeVpnCommandResult> Function()? _readProxyStatus;
   final Future<NativeVpnCommandResult> Function(ConnectionRuntime)? _startProxy;
@@ -82,25 +83,31 @@ class ConnectionRuntimeHost {
     String? runDirectory,
     Future<XrayMetricsVars> Function(int port)? readMetrics,
     Future<VpnStatus> Function()? readStatus,
+    Future<NativeVpnCommandResult> Function()? readVpnStatus,
     Future<NativeVpnCommandResult> Function(ConnectionRuntime runtime)?
     startVpn,
     Future<void> Function(ConnectionRuntime runtime)? writeStartFile,
     Future<NativeVpnCommandResult> Function()? stopVpn,
     AppleWidgetHostApi? appleWidgetApi,
     Future<NativeVpnCommandResult> Function(String, String)? startPreparedVpn,
-    Future<int?> Function()? connectedAtMilliseconds,
     Future<bool> Function()? prefersProxy,
     Future<NativeVpnCommandResult> Function()? readProxyStatus,
     Future<NativeVpnCommandResult> Function(ConnectionRuntime)? startProxy,
     Future<NativeVpnCommandResult> Function()? stopProxy,
   }) : _runDirectory = runDirectory,
-       _readStatus = readStatus,
+       _readVpnStatus =
+           readVpnStatus ??
+           (readStatus == null
+               ? AppHostApi().readVpnStatus
+               : () async => NativeVpnCommandResult(
+                   state: NativeVpnCommandState.success,
+                   status: await readStatus(),
+                 )),
        _startVpn = startVpn,
        _writeStartFile = writeStartFile,
        _stopVpn = stopVpn,
        _appleWidgetApi = appleWidgetApi ?? AppleWidgetHostApi(),
        _startPreparedVpn = startPreparedVpn,
-       _connectedAtMilliseconds = connectedAtMilliseconds,
        _prefersProxy = prefersProxy,
        _readProxyStatus = readProxyStatus,
        _startProxy = startProxy,
@@ -157,20 +164,12 @@ class ConnectionRuntimeHost {
       AppPlatform.isDesktop && _prefersProxy != null;
 
   Future<NativeVpnCommandResult> _nativeStatus({required bool proxy}) async {
-    final readStatus = _readStatus;
-    if (readStatus != null && !proxy) {
-      return NativeVpnCommandResult(
-        state: NativeVpnCommandState.success,
-        status: await readStatus(),
-      );
-    }
     return proxy
         ? await (_readProxyStatus?.call() ?? DesktopProxyHost().readStatus())
-        : await _host.readVpnStatus();
+        : await _readVpnStatus();
   }
 
-  ({VpnStatus status, PlatformPermissionResult? permission, String? message})
-  _confirmedStatus(NativeVpnCommandResult result) {
+  NativeVpnCommandResult _confirmedStatus(NativeVpnCommandResult result) {
     if (result.state != NativeVpnCommandState.success ||
         result.status == null) {
       throw ConnectionHostException(
@@ -179,11 +178,7 @@ class ConnectionRuntimeHost {
         cause: result.message ?? result.permission?.message,
       );
     }
-    return (
-      status: result.status!,
-      permission: result.permission,
-      message: result.message,
-    );
+    return result;
   }
 
   Future<({bool proxy, NativeVpnCommandResult result})> _backend(
@@ -338,12 +333,7 @@ class ConnectionRuntimeHost {
     VpnStatus? observedStatus,
   }) async {
     final bool proxy;
-    final ({
-      VpnStatus status,
-      PlatformPermissionResult? permission,
-      String? message,
-    })
-    platform;
+    final NativeVpnCommandResult platform;
     if (_selectDesktopBackend) {
       // A saved mode or an NE notification cannot identify the active backend.
       final selected = await _backend(runtime);
@@ -356,19 +346,20 @@ class ConnectionRuntimeHost {
     } else {
       proxy =
           AppPlatform.isDesktop && (_runningProxy ?? runtime?.isProxy ?? false);
-      platform = observedStatus == null || proxy
+      platform =
+          observedStatus == null ||
+              observedStatus == VpnStatus.connected ||
+              proxy
           ? _confirmedStatus(await _nativeStatus(proxy: proxy))
-          : (status: observedStatus, permission: null, message: null);
+          : NativeVpnCommandResult(
+              state: NativeVpnCommandState.success,
+              status: observedStatus,
+            );
     }
     _runningProxy = platform.status == VpnStatus.disconnected ? null : proxy;
     if (platform.status == VpnStatus.connected &&
         runtime?.platform == ConnectionPlatform.ios) {
-      final readConnectedAt =
-          _connectedAtMilliseconds ??
-          (_readStatus == null && _startVpn == null
-              ? _appleWidgetApi.connectedAtMilliseconds
-              : null);
-      final milliseconds = await readConnectedAt?.call();
+      final milliseconds = platform.connectedAtMilliseconds;
       if (milliseconds != null && milliseconds > 0) {
         runtime = runtime!.withStartedAt(
           DateTime.fromMillisecondsSinceEpoch(milliseconds),
@@ -376,7 +367,8 @@ class ConnectionRuntimeHost {
       }
     }
     return HostConnection(
-      platform.status,
+      platform.status!,
+      sessionId: platform.sessionId,
       runtime: platform.status == VpnStatus.disconnected ? null : runtime,
       permission: platform.permission,
       systemProxyActive: proxy && DesktopProxyHost().systemProxyActive,
@@ -488,6 +480,7 @@ class ConnectionRuntimeHost {
     return HostConnection(
       result.status!,
       runtime: runtime,
+      sessionId: result.sessionId,
       permission: result.permission,
       systemProxyActive:
           runtime.isProxy && DesktopProxyHost().systemProxyActive,

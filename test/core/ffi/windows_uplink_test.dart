@@ -17,6 +17,8 @@ import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
 
+import '../../support/fake_windows_core_process.dart';
+
 const _window = Duration(milliseconds: 200);
 const _confirm = Duration(milliseconds: 300);
 
@@ -759,6 +761,7 @@ class _Session {
 
   _Session({required this.registrationUnavailable}) {
     api = WindowsMsixFfiApi(
+      coreProcess: FakeWindowsCoreProcess(),
       statusNotifications: (_) => statusEvents.stream,
       subscribeUplink: (callback) {
         if (registrationUnavailable) {

@@ -104,9 +104,6 @@ abstract class AppleWidgetHostApi {
   NativeVpnCommandResult startPreparedVpn(String token, String requestJson);
 
   @asyncCallback
-  int? connectedAtMilliseconds();
-
-  @asyncCallback
   void setStartBlocked(bool blocked);
 }
 
@@ -233,6 +230,8 @@ class NativeVpnCommandResult {
     this.permission,
     this.message,
     this.status,
+    this.sessionId,
+    this.connectedAtMilliseconds,
   });
 
   final NativeVpnCommandState state;
@@ -241,6 +240,10 @@ class NativeVpnCommandResult {
   final VpnStatus? status;
   final PlatformPermissionResult? permission;
   final String? message;
+  // Identifies this live backend run, including starts that reuse a saved request.
+  final String? sessionId;
+  // Epoch milliseconds when the native VPN entered connected state, if reported.
+  final int? connectedAtMilliseconds;
 }
 
 class AndroidAppInfo {

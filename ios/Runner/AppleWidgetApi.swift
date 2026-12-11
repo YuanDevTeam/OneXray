@@ -61,10 +61,6 @@ final class AppleWidgetApi: NSObject, @preconcurrency AppleWidgetHostApi {
         }
     }
 
-    func connectedAtMilliseconds(completion: @escaping (Result<Int64?, Error>) -> Void) {
-        completion(.success(VPNManager.shared.connectedAtMilliseconds()))
-    }
-
     func setStartBlocked(blocked: Bool, completion: @escaping (Result<Void, Error>) -> Void) {
         do {
             try VPNManager.shared.setStartBlocked(blocked)

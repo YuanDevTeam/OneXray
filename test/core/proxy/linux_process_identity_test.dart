@@ -16,9 +16,35 @@ Future<String> _read(String path) async => switch (path) {
 };
 
 void main() {
+  test('Linux reads the real process start and boot identity', () async {
+    final processes = LinuxProcessIdentity();
+    final id = await processes.sessionId(pid);
+    expect(id, isNotNull);
+    expect(await processes.sessionId(pid), id);
+  }, skip: !Platform.isLinux);
+
+  test('the tunnel session distinguishes PID reuse and reboot without reading the executable', () async {
+    var created = '12345';
+    var boot = _boot;
+    final identity = LinuxProcessIdentity(
+      readText: (path) async => switch (path) {
+        '/proc/42/stat' => _stat(created: created),
+        '/proc/sys/kernel/random/boot_id' => boot,
+        _ => await _read(path),
+      },
+    );
+    final first = await identity.sessionId(42);
+    expect(first, '$_boot:42:12345');
+    expect(await identity.sessionId(42), first);
+    created = '12346';
+    expect(await identity.sessionId(42), isNot(first));
+    created = '12345';
+    boot = 'cfd1ce18-fa37-4f4b-bad6-ea9f523019db';
+    expect(await identity.sessionId(42), isNot(first));
+  });
   test('a new owned spawn records known image and readable identity without ptrace-gated readlink', () async {
     var imageReads = 0;
-    final identity = LinuxProxyProcessIdentity(
+    final identity = LinuxProcessIdentity(
       readText: _read,
       resolveImage: (path) async {
         imageReads++;
@@ -42,7 +68,7 @@ void main() {
   });
 
   test('cold recovery refuses an unverifiable image rather than assuming its PID is owned', () async {
-    final identity = LinuxProxyProcessIdentity(
+    final identity = LinuxProcessIdentity(
       readText: _read,
       resolveImage: (path) async => throw FileSystemException(
         'Permission denied',
@@ -64,7 +90,7 @@ void main() {
 
   test('PID start time is rechecked around the image lookup', () async {
     var reads = 0;
-    final identity = LinuxProxyProcessIdentity(
+    final identity = LinuxProcessIdentity(
       readText: (path) async {
         if (path == '/proc/42/stat') {
           return _stat(created: ++reads == 1 ? '12345' : '99999');
@@ -79,9 +105,9 @@ void main() {
   test(
     'boot identity distinguishes a reused PID and start time after reboot',
     () async {
-      final first = await LinuxProxyProcessIdentity(readText: _read)
+      final first = await LinuxProcessIdentity(readText: _read)
           .captureSpawned(42, '/opt/OneXray/OneXrayCore');
-      final second = await LinuxProxyProcessIdentity(
+      final second = await LinuxProcessIdentity(
         readText: (path) async => path.endsWith('boot_id')
             ? 'a3a0ffb2-3e2d-43fb-9579-f536ef00ca18'
             : _read(path),
@@ -93,7 +119,7 @@ void main() {
   test(
     'a process gone before metadata capture is not a successful launch',
     () async {
-      final identity = LinuxProxyProcessIdentity(
+      final identity = LinuxProcessIdentity(
         readText: (path) async => throw FileSystemException(
           'No such process',
           path,
