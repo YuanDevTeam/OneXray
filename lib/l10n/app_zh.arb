@@ -760,6 +760,7 @@
   "prototypeBypassLocalSubnetsHint": "不通过 VPN 访问当前直连子网中的设备。关闭后，这些流量进入 Xray 路由，但下方指定的网段仍会绕过 VPN。",
   "appleExcludedNetworksHint": "这些网段通过物理网络访问，不进入 VPN。不会更改 DNS 服务器。",
   "appleExcludedNetworksInactive": "开启“接管全部流量”时，不应用排除网段。已保存的列表会保留。",
+  "appleWifiConnectInactive": "与“使用其他 Wi-Fi 时”的“断开 VPN”不兼容。",
   "appleHideVpnIcon": "隐藏 VPN 图标",
   "appleHideVpnIconHint": "隐藏状态栏中的 VPN 图标。可能影响网络切换，重新连接后生效。",
   "appleHideVpnIconInactive": "开启“接管全部流量”时不生效，已保存的选择会保留。",

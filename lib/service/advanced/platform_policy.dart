@@ -72,6 +72,10 @@ final class PlatformPolicy {
         throw const FormatException('Invalid Apple network action');
       }
     }
+    const wifiActions = {'connect', 'disconnect', 'ignore'};
+    if (!wifiActions.contains(apple['otherWifiAction'])) {
+      throw const FormatException('Invalid Apple Wi-Fi action');
+    }
     for (final key in ['connectWifiSsids', 'disconnectWifiSsids']) {
       // SSIDs are exact names; trimming nonblank values would change the match.
       apple[key] = (apple[key] as List<String>)
@@ -252,11 +256,20 @@ final class PlatformPolicy {
       if (alwaysOn) {
         rules.add({'mode': 'connect', 'interfaceType': 'any'});
       } else if (onDemand) {
+        final otherWifi = apple['otherWifiAction'];
         for (final action in ['disconnect', 'connect']) {
+          // A starting tunnel is briefly evaluated as Wi-Fi without an SSID.
+          // A named connect rule would then lose to the disconnect rule below
+          // and stop the tunnel, so the saved list stays out of the rules.
+          if (action == 'connect' && otherWifi == 'disconnect') continue;
           final ssids = (apple['${action}WifiSsids'] as List).cast<String>();
           if (ssids.isNotEmpty) {
             rules.add({'mode': action, 'interfaceType': 'wifi', 'ssid': ssids});
           }
+        }
+        // Named networks match first; a rule without SSIDs covers the rest.
+        if (otherWifi != 'ignore') {
+          rules.add({'mode': otherWifi, 'interfaceType': 'wifi'});
         }
         final network = platform == ConnectionPlatform.ios
             ? 'cellular'
@@ -346,6 +359,7 @@ const _defaults = <String, dynamic>{
     'onDemandEnabled': false,
     'connectWifiSsids': <String>[],
     'disconnectWifiSsids': <String>[],
+    'otherWifiAction': 'ignore',
     'cellularAction': 'connect',
     'ethernetAction': 'connect',
   },

@@ -31,6 +31,7 @@ void main() {
       'captureAllTraffic': true,
       'alwaysOn': true,
       'connectWifiSsids': ['Exact Wi-Fi'],
+      'otherWifiAction': 'connect',
       'cellularAction': 'disconnect',
       'ethernetAction': 'disconnect',
     },

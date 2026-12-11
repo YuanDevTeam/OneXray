@@ -12,6 +12,13 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 bool _mobile(BuildContext context) =>
     MediaQuery.sizeOf(context).width <= AppLayout.mobileBreakpoint;
 
+String _networkActionLabel(AppLocalizations l, String action) =>
+    switch (action) {
+      'connect' => l.prototypeConnectAutomatically,
+      'disconnect' => l.prototypeDisconnectVpn,
+      _ => l.prototypeKeepCurrentConnection,
+    };
+
 class AppleSettingToggle extends StatelessWidget {
   const AppleSettingToggle({
     super.key,
@@ -100,8 +107,9 @@ class AppleWifiPreview extends StatelessWidget {
         .strings('apple', 'disconnectWifiSsids')
         .where((name) => name.trim().isNotEmpty)
         .toList();
+    final otherWifi = controller.group('apple')['otherWifiAction'] as String;
     final sections = <Widget>[
-      if (connect.isEmpty && disconnect.isEmpty)
+      if (connect.isEmpty && disconnect.isEmpty && otherWifi == 'ignore')
         Container(
           constraints: BoxConstraints(minHeight: mobile ? 58 : 62),
           padding: EdgeInsets.symmetric(
@@ -130,12 +138,12 @@ class AppleWifiPreview extends StatelessWidget {
             ],
           ),
         ),
-      if (connect.isNotEmpty)
+      if (connect.isNotEmpty && !controller.connectWifiInactive)
         _WifiRuleLine(names: connect, disconnect: false, editable: editable),
       if (disconnect.isNotEmpty)
         _WifiRuleLine(names: disconnect, disconnect: true, editable: editable),
       if (showNetwork) _NetworkChoice(controller: controller),
-      _WifiFallback(editable: editable, onEdit: onEdit),
+      _WifiFallback(action: otherWifi, editable: editable, onEdit: onEdit),
     ];
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -373,9 +381,7 @@ class _NetworkChoiceButton extends StatelessWidget {
               : AppTypography.appleNetworkActionDesktop,
         ),
         child: Text(
-          choice == 'connect'
-              ? l.prototypeConnectAutomatically
-              : l.prototypeDisconnectVpn,
+          _networkActionLabel(l, choice),
           textAlign: TextAlign.center,
         ),
       ),
@@ -384,7 +390,12 @@ class _NetworkChoiceButton extends StatelessWidget {
 }
 
 class _WifiFallback extends StatelessWidget {
-  const _WifiFallback({required this.editable, this.onEdit});
+  const _WifiFallback({
+    required this.action,
+    required this.editable,
+    this.onEdit,
+  });
+  final String action;
   final bool editable;
   final VoidCallback? onEdit;
 
@@ -415,7 +426,7 @@ class _WifiFallback extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadii.chip),
               ),
               child: Text(
-                l.prototypeKeepCurrentConnection,
+                _networkActionLabel(l, action),
                 style: mobile
                     ? AppTypography.appleFallbackPill
                     : AppTypography.appleFallbackPillDesktop,
@@ -477,16 +488,57 @@ class _WifiFallback extends StatelessWidget {
   }
 }
 
+class AppleOtherWifiSection extends StatelessWidget {
+  const AppleOtherWifiSection({super.key, required this.controller});
+  final PolicyEditorController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final selected = controller.group('apple')['otherWifiAction'] as String;
+    return SettingSection(
+      title: l.prototypeOtherWifiNetworks,
+      padding: EdgeInsets.zero,
+      children: [
+        Semantics(
+          label: l.prototypeOtherWifiNetworks,
+          child: ShadSelect<String>(
+            key: ValueKey(selected),
+            initialValue: selected,
+            enabled: !controller.blocked,
+            selectedOptionBuilder: (_, action) =>
+                Text(_networkActionLabel(l, action)),
+            options: [
+              for (final action in const ['connect', 'disconnect', 'ignore'])
+                ShadOption(
+                  value: action,
+                  child: Text(_networkActionLabel(l, action)),
+                ),
+            ],
+            onChanged: (action) {
+              if (action != null && action != selected) {
+                controller.update('otherWifiAction', action, section: 'apple');
+              }
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class AppleWifiEditorSection extends StatefulWidget {
   const AppleWifiEditorSection({
     super.key,
     required this.title,
+    this.warning,
     required this.values,
     required this.otherValues,
     required this.onChanged,
     required this.enabled,
   });
   final String title;
+  final String? warning;
   final List<String> values;
   final List<String> otherValues;
   final ValueChanged<List<String>> onChanged;
@@ -554,6 +606,33 @@ class _AppleWifiEditorSectionState extends State<AppleWifiEditorSection> {
       title: widget.title,
       padding: EdgeInsets.zero,
       children: [
+        if (widget.warning != null) ...[
+          Semantics(
+            liveRegion: true,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  LucideIcons.circleAlert,
+                  size: 17,
+                  color: palette.destructive,
+                ),
+                SizedBox(width: mobile ? 7 : 8),
+                Expanded(
+                  child: Text(
+                    widget.warning!,
+                    style:
+                        (mobile
+                                ? AppTypography.appleWifiDescription
+                                : AppTypography.appleWifiDescriptionDesktop)
+                            .copyWith(color: palette.destructive),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         for (var index = 0; index < widget.values.length; index++) ...[
           _WifiInputRow(
             key: ObjectKey(fields[index]),
