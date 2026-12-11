@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:win32/win32.dart';
 import 'package:onexray/core/ffi/desktop_core_exit.dart';
 import 'package:onexray/core/ffi/windows/core_process.dart';
 import 'package:onexray/core/ffi/windows/exe_ffi_api.dart';
@@ -85,12 +88,46 @@ void main() {
     expect(observed.sessionId, '42:test-start');
   });
 
-  test('Windows identifies a live process by PID and creation time', () {
+  test('Windows identifies a live process by PID and creation time', () async {
     final processes = WindowsCoreProcess();
-    final id = processes.sessionId(pid);
+    final id = await processes.sessionId(pid);
     expect(id, matches(RegExp('^$pid:[0-9]+\$')));
-    expect(processes.sessionId(pid), id);
+    expect(await processes.sessionId(pid), id);
   }, skip: !Platform.isWindows);
+
+  test(
+    'Windows snapshot reader extracts PID and CreateTime without OpenProcess',
+    () {
+      using((arena) {
+        final stride = sizeOf<SYSTEM_PROCESS_INFORMATION>();
+        final total = stride * 2;
+        final buffer = arena<Uint8>(total);
+        final first = buffer.cast<SYSTEM_PROCESS_INFORMATION>().ref;
+        first.NextEntryOffset = stride;
+        first.NumberOfThreads = 0;
+        first.UniqueProcessId = HANDLE(Pointer.fromAddress(42));
+        (buffer + 0x20).cast<Int64>().value = 1111;
+
+        final secondPtr = buffer + stride;
+        final second = secondPtr.cast<SYSTEM_PROCESS_INFORMATION>().ref;
+        second.NextEntryOffset = 0;
+        second.NumberOfThreads = 3;
+        second.UniqueProcessId = HANDLE(Pointer.fromAddress(42));
+        (secondPtr + 0x20).cast<Int64>().value = 133700000000000000;
+
+        String? found;
+        walkSystemProcessSnapshot(buffer, total, (entryPtr, entry) {
+          if (entry.NumberOfThreads > 0 &&
+              entry.UniqueProcessId.address == 42) {
+            found = '42:${readSystemProcessCreateTime(entryPtr)}';
+            return false;
+          }
+          return true;
+        });
+        expect(found, '42:133700000000000000');
+      });
+    },
+  );
 
   test('EXE stops every named Core without a saved PID record', () async {
     process.pids.addAll({42, 84});
@@ -501,7 +538,7 @@ void main() {
 
 class _Process extends WindowsCoreProcess {
   @override
-  String sessionId(int pid) => '$pid:test-start';
+  Future<String?> sessionId(int pid) async => '$pid:test-start';
   final pids = <int>{};
   bool get running => pids.isNotEmpty;
   set running(bool value) => value ? pids.add(42) : pids.clear();

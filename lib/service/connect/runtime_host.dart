@@ -359,7 +359,7 @@ class ConnectionRuntimeHost {
     _runningProxy = platform.status == VpnStatus.disconnected ? null : proxy;
     if (platform.status == VpnStatus.connected &&
         runtime?.platform == ConnectionPlatform.ios) {
-      final milliseconds = int.tryParse(platform.sessionId ?? '');
+      final milliseconds = platform.connectedAtMilliseconds;
       if (milliseconds != null && milliseconds > 0) {
         runtime = runtime!.withStartedAt(
           DateTime.fromMillisecondsSinceEpoch(milliseconds),

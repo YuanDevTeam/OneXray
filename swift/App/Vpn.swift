@@ -480,8 +480,11 @@ class VPNManager {
         #endif
     }
 
-    func sessionId(for status: VpnStatus) -> String? {
-        status == .connected ? connectedAtMilliseconds().map { String($0) } : nil
+    func sessionInfo(for status: VpnStatus) -> (sessionId: String?, connectedAtMilliseconds: Int64?) {
+        guard status == .connected, let connectedAt = connectedAtMilliseconds() else {
+            return (nil, nil)
+        }
+        return (String(connectedAt), connectedAt)
     }
 
     #if os(iOS)
@@ -664,12 +667,14 @@ class VPNManager {
             do {
                 let status = try await readVpnStatus()
                 guard validateStart() else { return cancelledStartResult }
+                let session = sessionInfo(for: status)
                 return NativeVpnCommandResult(
                     state: .success,
                     status: status,
                     permission: permission,
                     message: nil,
-                    sessionId: sessionId(for: status)
+                    sessionId: session.sessionId,
+                    connectedAtMilliseconds: session.connectedAtMilliseconds
                 )
             } catch {
                 return NativeVpnCommandResult(
@@ -710,7 +715,13 @@ class VPNManager {
         }
         #if !targetEnvironment(simulator)
         if vpn?.connection.status == .connected {
-            return NativeVpnCommandResult(state: .success, status: .connected, sessionId: sessionId(for: .connected))
+            let session = sessionInfo(for: .connected)
+            return NativeVpnCommandResult(
+                state: .success,
+                status: .connected,
+                sessionId: session.sessionId,
+                connectedAtMilliseconds: session.connectedAtMilliseconds
+            )
         }
         if let status = vpn?.connection.status, [.connecting, .reasserting].contains(status) {
             return NativeVpnCommandResult(state: .success, status: .connecting)

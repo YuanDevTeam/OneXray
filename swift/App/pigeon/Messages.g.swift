@@ -443,6 +443,7 @@ struct NativeVpnCommandResult: Hashable, CustomStringConvertible {
   var permission: PlatformPermissionResult? = nil
   var message: String? = nil
   var sessionId: String? = nil
+  var connectedAtMilliseconds: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -452,13 +453,15 @@ struct NativeVpnCommandResult: Hashable, CustomStringConvertible {
     let permission: PlatformPermissionResult? = nilOrValue(pigeonVar_list[2])
     let message: String? = nilOrValue(pigeonVar_list[3])
     let sessionId: String? = nilOrValue(pigeonVar_list[4])
+    let connectedAtMilliseconds: Int64? = nilOrValue(pigeonVar_list[5])
 
     return NativeVpnCommandResult(
       state: state,
       status: status,
       permission: permission,
       message: message,
-      sessionId: sessionId
+      sessionId: sessionId,
+      connectedAtMilliseconds: connectedAtMilliseconds
     )
   }
   func toList() -> [Any?] {
@@ -468,13 +471,14 @@ struct NativeVpnCommandResult: Hashable, CustomStringConvertible {
       permission,
       message,
       sessionId,
+      connectedAtMilliseconds,
     ]
   }
   static func == (lhs: NativeVpnCommandResult, rhs: NativeVpnCommandResult) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MessagesPigeonInternal.deepEquals(lhs.state, rhs.state) && MessagesPigeonInternal.deepEquals(lhs.status, rhs.status) && MessagesPigeonInternal.deepEquals(lhs.permission, rhs.permission) && MessagesPigeonInternal.deepEquals(lhs.message, rhs.message) && MessagesPigeonInternal.deepEquals(lhs.sessionId, rhs.sessionId)
+    return MessagesPigeonInternal.deepEquals(lhs.state, rhs.state) && MessagesPigeonInternal.deepEquals(lhs.status, rhs.status) && MessagesPigeonInternal.deepEquals(lhs.permission, rhs.permission) && MessagesPigeonInternal.deepEquals(lhs.message, rhs.message) && MessagesPigeonInternal.deepEquals(lhs.sessionId, rhs.sessionId) && MessagesPigeonInternal.deepEquals(lhs.connectedAtMilliseconds, rhs.connectedAtMilliseconds)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -484,10 +488,11 @@ struct NativeVpnCommandResult: Hashable, CustomStringConvertible {
     MessagesPigeonInternal.deepHash(value: permission, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: message, hasher: &hasher)
     MessagesPigeonInternal.deepHash(value: sessionId, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: connectedAtMilliseconds, hasher: &hasher)
   }
 
   public var description: String {
-    return "NativeVpnCommandResult(state: \(String(describing: state)), status: \(String(describing: status)), permission: \(String(describing: permission)), message: \(String(describing: message)), sessionId: \(String(describing: sessionId)))"
+    return "NativeVpnCommandResult(state: \(String(describing: state)), status: \(String(describing: status)), permission: \(String(describing: permission)), message: \(String(describing: message)), sessionId: \(String(describing: sessionId)), connectedAtMilliseconds: \(String(describing: connectedAtMilliseconds)))"
   }
 }
 

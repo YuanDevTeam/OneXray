@@ -98,8 +98,8 @@ Windows 保留独立纯色 Flutter 控制栏，布局扣除控制栏高度；Win
 Windows 隐藏启动时，当前官方 `getCurrent()` 仅查找活跃窗口；App 保留按当前进程和 Flutter runner 类
 解析 HWND 的兼容适配，解析时不显示或激活窗口。
 macOS 通过 `Info.plist`（含 `macos_se`）设置 `FLTEnableImpeller = false` 临时使用 Skia（Metal），
-规避当前 Flutter 3.50 稳定版 Impeller 在暗唤醒后因 `FlutterBackBufferCache` 返回错误尺寸 surface 触发的空指针崩溃（`flutter/flutter#185394` / `#192522`）；
-待稳定版 SDK 包含该修复后需重新验收再恢复默认后端。
+规避当前 Flutter 3.50 稳定版 Impeller 在暗唤醒后因 `FlutterBackBufferCache` 返回错误尺寸 surface 触发的空指针崩溃（`flutter/flutter#185394`）；
+待上游稳定版 SDK 包含 surface 缓存尺寸修复后需重新验收再恢复默认后端。
 Linux 通过 Flutter 官方项目设置使用 Skia，
 兼容当前 Impeller/GLES 在 Mesa SVGA3D 上完成初始化后正文仍空白的问题；
 升级到包含上游修复的 SDK 后，需在真实驱动上重新验收再恢复默认后端。

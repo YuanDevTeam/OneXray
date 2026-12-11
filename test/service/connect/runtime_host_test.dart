@@ -83,7 +83,8 @@ void main() {
       readVpnStatus: () async => NativeVpnCommandResult(
         state: NativeVpnCommandState.success,
         status: VpnStatus.connected,
-        sessionId: connectedAt.millisecondsSinceEpoch.toString(),
+        sessionId: 'apple-session-1',
+        connectedAtMilliseconds: connectedAt.millisecondsSinceEpoch,
       ),
     );
     final observed = (await host.inspect(runtime)).runtime!;

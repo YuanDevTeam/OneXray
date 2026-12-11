@@ -72,15 +72,10 @@ class LinuxFfiApi extends BaseFfiApi {
   @override
   Future<NativeVpnCommandResult> readVpnStatus() async {
     try {
-      final pids = await _monitor.readPids();
-      final status =
-          _transition ??
-          (pids.isEmpty ? VpnStatus.disconnected : VpnStatus.connected);
-      return commandSuccess(
-        status: status,
-        sessionId: status == VpnStatus.connected && pids.length == 1
-            ? await LinuxProxyProcessIdentity().sessionId(pids.single)
-            : null,
+      return await readMonitoredStatus(
+        _monitor,
+        transition: _transition,
+        sessionId: LinuxProcessIdentity().sessionId,
       );
     } catch (_) {
       return commandFailed('Unable to read Linux Core process state.');
@@ -104,7 +99,7 @@ class LinuxFfiApi extends BaseFfiApi {
         status: VpnStatus.connected,
         sessionId: pid == null
             ? null
-            : await LinuxProxyProcessIdentity().sessionId(pid),
+            : await LinuxProcessIdentity().sessionId(pid),
       );
     } catch (error) {
       return commandFailed(failureDetails(error));

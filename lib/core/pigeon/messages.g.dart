@@ -393,6 +393,7 @@ class NativeVpnCommandResult {
     this.permission,
     this.message,
     this.sessionId,
+    this.connectedAtMilliseconds,
   });
 
   NativeVpnCommandState state;
@@ -405,8 +406,17 @@ class NativeVpnCommandResult {
 
   String? sessionId;
 
+  int? connectedAtMilliseconds;
+
   List<Object?> _toList() {
-    return <Object?>[state, status, permission, message, sessionId];
+    return <Object?>[
+      state,
+      status,
+      permission,
+      message,
+      sessionId,
+      connectedAtMilliseconds,
+    ];
   }
 
   Object encode() {
@@ -421,6 +431,7 @@ class NativeVpnCommandResult {
       permission: result[2] as PlatformPermissionResult?,
       message: result[3] as String?,
       sessionId: result[4] as String?,
+      connectedAtMilliseconds: result[5] as int?,
     );
   }
 
@@ -437,7 +448,8 @@ class NativeVpnCommandResult {
         _deepEquals(status, other.status) &&
         _deepEquals(permission, other.permission) &&
         _deepEquals(message, other.message) &&
-        _deepEquals(sessionId, other.sessionId);
+        _deepEquals(sessionId, other.sessionId) &&
+        _deepEquals(connectedAtMilliseconds, other.connectedAtMilliseconds);
   }
 
   @override
@@ -446,7 +458,7 @@ class NativeVpnCommandResult {
 
   @override
   String toString() {
-    return 'NativeVpnCommandResult(state: $state, status: $status, permission: $permission, message: $message, sessionId: $sessionId)';
+    return 'NativeVpnCommandResult(state: $state, status: $status, permission: $permission, message: $message, sessionId: $sessionId, connectedAtMilliseconds: $connectedAtMilliseconds)';
   }
 }
 

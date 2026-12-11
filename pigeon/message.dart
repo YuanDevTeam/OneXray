@@ -231,6 +231,7 @@ class NativeVpnCommandResult {
     this.message,
     this.status,
     this.sessionId,
+    this.connectedAtMilliseconds,
   });
 
   final NativeVpnCommandState state;
@@ -241,6 +242,8 @@ class NativeVpnCommandResult {
   final String? message;
   // Identifies this live backend run, including starts that reuse a saved request.
   final String? sessionId;
+  // Epoch milliseconds when the native VPN entered connected state, if reported.
+  final int? connectedAtMilliseconds;
 }
 
 class AndroidAppInfo {

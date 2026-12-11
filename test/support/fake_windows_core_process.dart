@@ -6,7 +6,7 @@ class FakeWindowsCoreProcess extends WindowsCoreProcess {
   Object? error;
 
   @override
-  String sessionId(int pid) => '$pid:$created';
+  Future<String?> sessionId(int pid) async => '$pid:$created';
 
   @override
   Future<Set<int>> findPids() async {

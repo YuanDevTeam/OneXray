@@ -64,15 +64,10 @@ class WindowsExeFfiApi extends WindowsFfiApi {
   @override
   Future<NativeVpnCommandResult> readVpnStatus() async {
     try {
-      final pids = await _monitor.readPids();
-      final status =
-          _transition ??
-          (pids.isEmpty ? VpnStatus.disconnected : VpnStatus.connected);
-      return commandSuccess(
-        status: status,
-        sessionId: status == VpnStatus.connected && pids.length == 1
-            ? _process.sessionId(pids.single)
-            : null,
+      return await readMonitoredStatus(
+        _monitor,
+        transition: _transition,
+        sessionId: _process.sessionId,
       );
     } catch (error, stackTrace) {
       return _failed('read', error, stackTrace);
@@ -132,7 +127,7 @@ class WindowsExeFfiApi extends WindowsFfiApi {
       await _notify(VpnStatus.connected);
       return commandSuccess(
         status: VpnStatus.connected,
-        sessionId: _process.sessionId(pid),
+        sessionId: await _process.sessionId(pid),
       );
     } catch (error, stackTrace) {
       try {

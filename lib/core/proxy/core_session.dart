@@ -225,7 +225,7 @@ final class ProcessProxyCoreSession implements ProxyCoreSession {
         }),
       );
       _identity = Platform.isLinux
-          ? await LinuxProxyProcessIdentity().captureSpawned(
+          ? await LinuxProcessIdentity().captureSpawned(
               process.pid,
               await File(executable).resolveSymbolicLinks(),
             )
@@ -300,7 +300,7 @@ final class ProcessProxyCoreSession implements ProxyCoreSession {
     if (Platform.isWindows) {
       _WindowsProcessIdentity().terminate(identity);
     } else {
-      await LinuxProxyProcessIdentity().signalIfMatches(identity, 15);
+      await LinuxProcessIdentity().signalIfMatches(identity, 15);
     }
     var deadline = DateTime.now().add(const Duration(seconds: 3));
     while (DateTime.now().isBefore(deadline)) {
@@ -309,7 +309,7 @@ final class ProcessProxyCoreSession implements ProxyCoreSession {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     if (!Platform.isWindows) {
-      await LinuxProxyProcessIdentity().signalIfMatches(identity, 9);
+      await LinuxProcessIdentity().signalIfMatches(identity, 9);
     }
     deadline = DateTime.now().add(const Duration(seconds: 2));
     while (DateTime.now().isBefore(deadline)) {
@@ -326,7 +326,7 @@ final class ProcessProxyCoreSession implements ProxyCoreSession {
       return _readProcessIdentityOverride(processId);
     }
     if (Platform.isWindows) return _WindowsProcessIdentity().read(processId);
-    return LinuxProxyProcessIdentity().read(processId);
+    return LinuxProcessIdentity().read(processId);
   }
 }
 

@@ -501,7 +501,8 @@ data class NativeVpnCommandResult (
   val status: VpnStatus? = null,
   val permission: PlatformPermissionResult? = null,
   val message: String? = null,
-  val sessionId: String? = null
+  val sessionId: String? = null,
+  val connectedAtMilliseconds: Long? = null
 )
  {
   companion object {
@@ -511,7 +512,8 @@ data class NativeVpnCommandResult (
       val permission = pigeonVar_list[2] as PlatformPermissionResult?
       val message = pigeonVar_list[3] as String?
       val sessionId = pigeonVar_list[4] as String?
-      return NativeVpnCommandResult(state, status, permission, message, sessionId)
+      val connectedAtMilliseconds = pigeonVar_list[5] as Long?
+      return NativeVpnCommandResult(state, status, permission, message, sessionId, connectedAtMilliseconds)
     }
   }
   fun toList(): List<Any?> {
@@ -521,6 +523,7 @@ data class NativeVpnCommandResult (
       permission,
       message,
       sessionId,
+      connectedAtMilliseconds,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -531,7 +534,7 @@ data class NativeVpnCommandResult (
       return true
     }
     val other = other as NativeVpnCommandResult
-    return MessagesPigeonUtils.deepEquals(this.state, other.state) && MessagesPigeonUtils.deepEquals(this.status, other.status) && MessagesPigeonUtils.deepEquals(this.permission, other.permission) && MessagesPigeonUtils.deepEquals(this.message, other.message) && MessagesPigeonUtils.deepEquals(this.sessionId, other.sessionId)
+    return MessagesPigeonUtils.deepEquals(this.state, other.state) && MessagesPigeonUtils.deepEquals(this.status, other.status) && MessagesPigeonUtils.deepEquals(this.permission, other.permission) && MessagesPigeonUtils.deepEquals(this.message, other.message) && MessagesPigeonUtils.deepEquals(this.sessionId, other.sessionId) && MessagesPigeonUtils.deepEquals(this.connectedAtMilliseconds, other.connectedAtMilliseconds)
   }
 
   override fun hashCode(): Int {
@@ -541,10 +544,11 @@ data class NativeVpnCommandResult (
     result = 31 * result + MessagesPigeonUtils.deepHash(this.permission)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.message)
     result = 31 * result + MessagesPigeonUtils.deepHash(this.sessionId)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.connectedAtMilliseconds)
     return result
   }
   override fun toString(): String {
-    return "NativeVpnCommandResult(state=$state, status=$status, permission=$permission, message=$message, sessionId=$sessionId)"
+    return "NativeVpnCommandResult(state=$state, status=$status, permission=$permission, message=$message, sessionId=$sessionId, connectedAtMilliseconds=$connectedAtMilliseconds)"
   }
 }
 

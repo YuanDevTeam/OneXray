@@ -415,4 +415,55 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'MSIX coalesced status and uplink events still detect a new Core session',
+    (tester) async {
+      final signals = StreamController<void>();
+      void Function()? triggerUplink;
+      final events = <VpnStatus>[];
+      final core = FakeWindowsCoreProcess()..pids = {42};
+      Completer<String>? pendingRead;
+      final api = WindowsMsixFfiApi(
+        coreProcess: core,
+        statusNotifications: (_) => signals.stream,
+        subscribeUplink: (callback) {
+          triggerUplink = callback;
+          return () {};
+        },
+        readUplink: () async => 'wifi',
+        native: WindowsNativeApi.forTest((request) async {
+          final pending = pendingRead;
+          if (pending != null) return pending.future;
+          return response('connected');
+        }),
+        readRequest: () async =>
+            StartVpnRequest(null, null, null, null)..snapshotToken = token,
+        notify: (status) async => events.add(status),
+      );
+      addTearDown(api.disposeVpnStatus);
+      await api.observeVpnStatus();
+      expect(events, [VpnStatus.connected]);
+
+      // Block an in-flight read so a status event and an uplink sample coalesce
+      // into the same queued reconcile pass.
+      final blocked = Completer<String>();
+      pendingRead = blocked;
+      signals.add(null);
+      await tester.pump();
+      core.created = 'reconnected';
+      triggerUplink!();
+      await tester.pump(const Duration(milliseconds: 200));
+      signals.add(null);
+      await tester.pump();
+      pendingRead = null;
+      blocked.complete(response('connected'));
+      await tester.pump();
+
+      expect(events, [VpnStatus.connected, VpnStatus.connected]);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(events, [VpnStatus.connected, VpnStatus.connected]);
+      await signals.close();
+    },
+  );
 }

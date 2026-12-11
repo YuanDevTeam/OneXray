@@ -37,12 +37,14 @@ final class AppHostApi: @preconcurrency BridgeHostApi {
                         message: permission.message
                     )))
                 } else {
+                    let session = VPNManager.shared.sessionInfo(for: status)
                     completion(.success(NativeVpnCommandResult(
                         state: .success,
                         status: status,
                         permission: permission,
                         message: status == .disconnected ? VPNManager.shared.lastCommandError : nil,
-                        sessionId: VPNManager.shared.sessionId(for: status)
+                        sessionId: session.sessionId,
+                        connectedAtMilliseconds: session.connectedAtMilliseconds
                     )))
                 }
             } catch {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart' show protected;
 import 'package:isolate_manager/isolate_manager.dart';
+import 'package:onexray/core/ffi/core_process_monitor.dart';
 import 'package:onexray/core/ffi/generated_bindings.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/core/pigeon/model.dart';
@@ -130,6 +131,24 @@ abstract class BaseFfiApi {
     return PlatformPermissionResult(
       kind: PlatformPermissionKind.none,
       state: PlatformPermissionState.notRequired,
+    );
+  }
+
+  @protected
+  Future<NativeVpnCommandResult> readMonitoredStatus(
+    CoreProcessMonitor monitor, {
+    required VpnStatus? transition,
+    required Future<String?> Function(int pid) sessionId,
+  }) async {
+    final pids = await monitor.readPids();
+    final status =
+        transition ??
+        (pids.isEmpty ? VpnStatus.disconnected : VpnStatus.connected);
+    return commandSuccess(
+      status: status,
+      sessionId: status == VpnStatus.connected && pids.length == 1
+          ? await sessionId(pids.single)
+          : null,
     );
   }
 
