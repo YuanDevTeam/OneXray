@@ -20,7 +20,10 @@
     <!-- Routed dialogs currently complete twice during Android predictive back. -->
     <application
         android:name="${applicationName}"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="false"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="OneXray"
         android:networkSecurityConfig="@xml/network_security_config"
