@@ -114,4 +114,90 @@ final class StartRequestStorageTests: XCTestCase {
             ))
         }
     }
+
+    func testTunnelDnsSetsEmptyMatchDomainAndIgnoresInactiveIPv6() throws {
+        let ipv4Only = try TunnelDnsConfiguration.resolve(
+            ipv4: "8.8.8.8",
+            ipv6: "not-a-valid-inactive-draft",
+            enableIPv6: false,
+            enableDot: false,
+            dnsServerName: ""
+        )
+        XCTAssertEqual(ipv4Only.servers, ["8.8.8.8"])
+        XCTAssertNil(ipv4Only.dotServerName)
+        XCTAssertEqual(ipv4Only.matchDomains, [""])
+        XCTAssertTrue(ipv4Only.matchDomainsNoSearch)
+
+        let dualStackDot = try TunnelDnsConfiguration.resolve(
+            ipv4: "8.8.8.8",
+            ipv6: "2001:4860:4860::8888",
+            enableIPv6: true,
+            enableDot: true,
+            dnsServerName: "dns.google"
+        )
+        XCTAssertEqual(dualStackDot.servers, ["8.8.8.8", "2001:4860:4860::8888"])
+        XCTAssertEqual(dualStackDot.dotServerName, "dns.google")
+        XCTAssertEqual(dualStackDot.matchDomains, [""])
+        XCTAssertTrue(dualStackDot.matchDomainsNoSearch)
+    }
+
+    func testTunnelDnsRejectsMissingActiveServersOrInvalidFamilyOrDotName() {
+        XCTAssertThrowsError(try TunnelDnsConfiguration.resolve(
+            ipv4: nil,
+            ipv6: "2001:4860:4860::8888",
+            enableIPv6: false,
+            enableDot: false,
+            dnsServerName: nil
+        )) { error in
+            XCTAssertEqual(error as? TunnelDnsConfigurationError, .missingServers)
+        }
+
+        XCTAssertThrowsError(try TunnelDnsConfiguration.resolve(
+            ipv4: "",
+            ipv6: "",
+            enableIPv6: true,
+            enableDot: false,
+            dnsServerName: nil
+        )) { error in
+            XCTAssertEqual(error as? TunnelDnsConfigurationError, .missingServers)
+        }
+
+        XCTAssertThrowsError(try TunnelDnsConfiguration.resolve(
+            ipv4: "2001:4860:4860::8888",
+            ipv6: nil,
+            enableIPv6: false,
+            enableDot: false,
+            dnsServerName: nil
+        )) { error in
+            XCTAssertEqual(
+                error as? TunnelDnsConfigurationError,
+                .invalidIPv4Address("2001:4860:4860::8888")
+            )
+        }
+
+        XCTAssertThrowsError(try TunnelDnsConfiguration.resolve(
+            ipv4: "8.8.8.8",
+            ipv6: "8.8.4.4",
+            enableIPv6: true,
+            enableDot: false,
+            dnsServerName: nil
+        )) { error in
+            XCTAssertEqual(
+                error as? TunnelDnsConfigurationError,
+                .invalidIPv6Address("8.8.4.4")
+            )
+        }
+
+        for invalidName: String? in [nil, "", "   ", "dns google"] {
+            XCTAssertThrowsError(try TunnelDnsConfiguration.resolve(
+                ipv4: "8.8.8.8",
+                ipv6: nil,
+                enableIPv6: false,
+                enableDot: true,
+                dnsServerName: invalidName
+            )) { error in
+                XCTAssertEqual(error as? TunnelDnsConfigurationError, .missingDotServerName)
+            }
+        }
+    }
 }

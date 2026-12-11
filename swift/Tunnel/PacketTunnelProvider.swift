@@ -234,51 +234,59 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func buildSettings(request: StartVpnRequest) throws -> NEPacketTunnelNetworkSettings {
+        guard let tun = request.tun else {
+            throw TunnelDnsConfigurationError.missingServers
+        }
         let ipv4 = NEIPv4Settings(addresses: ["198.18.0.1"], subnetMasks: ["255.254.0.0"])
         ipv4.includedRoutes = [NEIPv4Route.default()]
 
         let settings = NEPacketTunnelNetworkSettings(tunnelRemoteAddress: ProxyHost)
         settings.ipv4Settings = ipv4
         settings.mtu = TunMtu
-        var servers: [String] = []
-        if let tun = request.tun {
-            if let tunDnsIPv4 = tun.tunDnsIPv4 {
-                servers.append(tunDnsIPv4)
-            }
-            if let enableIPv6 = tun.enableIPv6, enableIPv6 {
-                let ipv6 = NEIPv6Settings(addresses: ["fc00::1"], networkPrefixLengths: [64])
-                ipv6.includedRoutes = [NEIPv6Route.default()]
-                settings.ipv6Settings = ipv6
-                if let tunDnsIPv6 = tun.tunDnsIPv6 {
-                    servers.append(tunDnsIPv6)
-                }
-            }
 
-            if let enableDot = tun.enableDot, enableDot {
-                let dnsSettings = NEDNSOverTLSSettings(servers: servers)
-                if let serverName = tun.dnsServerName {
-                    dnsSettings.serverName = serverName
+        let enableIPv6 = tun.enableIPv6 == true
+        if enableIPv6 {
+            let ipv6 = NEIPv6Settings(addresses: ["fc00::1"], networkPrefixLengths: [64])
+            ipv6.includedRoutes = [NEIPv6Route.default()]
+            settings.ipv6Settings = ipv6
+        }
+
+        let dnsConfig = try TunnelDnsConfiguration.resolve(
+            ipv4: tun.tunDnsIPv4,
+            ipv6: tun.tunDnsIPv6,
+            enableIPv6: enableIPv6,
+            enableDot: tun.enableDot == true,
+            dnsServerName: tun.dnsServerName
+        )
+        let dnsSettings: NEDNSSettings
+        if let dotServerName = dnsConfig.dotServerName {
+            let dotSettings = NEDNSOverTLSSettings(servers: dnsConfig.servers)
+            dotSettings.serverName = dotServerName
+            dnsSettings = dotSettings
+        } else {
+            dnsSettings = NEDNSSettings(servers: dnsConfig.servers)
+        }
+        // Prefer tunnel DNS for default domains in split-tunnel mode; routing
+        // to the DNS server IPs still obeys excluded/LAN routes and Xray rules.
+        dnsSettings.matchDomains = dnsConfig.matchDomains
+        dnsSettings.matchDomainsNoSearch = dnsConfig.matchDomainsNoSearch
+        settings.dnsSettings = dnsSettings
+
+        if tun.includeAllNetworks != true {
+            var excludedRoutes = tun.excludedRoutes ?? []
+            #if os(iOS)
+            // Keep the default routes; these exceptions affect iOS's VPN badge.
+            // They are runtime-only and never alter the user's exclusion list.
+            if tun.hideVpnIcon == true {
+                if !excludedRoutes.contains("0.0.0.0/31") {
+                    excludedRoutes.append("0.0.0.0/31")
                 }
-                settings.dnsSettings = dnsSettings
-            } else {
-                settings.dnsSettings = NEDNSSettings(servers: servers)
-            }
-            if tun.includeAllNetworks != true {
-                var excludedRoutes = tun.excludedRoutes ?? []
-                #if os(iOS)
-                // Keep the default routes; these exceptions affect iOS's VPN badge.
-                // They are runtime-only and never alter the user's exclusion list.
-                if tun.hideVpnIcon == true {
-                    if !excludedRoutes.contains("0.0.0.0/31") {
-                        excludedRoutes.append("0.0.0.0/31")
-                    }
-                    if tun.enableIPv6 == true, !excludedRoutes.contains("::/127") {
-                        excludedRoutes.append("::/127")
-                    }
+                if enableIPv6, !excludedRoutes.contains("::/127") {
+                    excludedRoutes.append("::/127")
                 }
-                #endif
-                try applyExcludedRoutes(excludedRoutes, to: settings)
             }
+            #endif
+            try applyExcludedRoutes(excludedRoutes, to: settings)
         }
         return settings
     }

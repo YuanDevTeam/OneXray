@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public let ProxyHost = "127.0.0.1"
@@ -70,6 +71,94 @@ enum StartRequestKindError: LocalizedError {
         switch self {
         case .unsupportedMode: return "Unsupported connection capture mode."
         case .notTunnel: return "A local proxy configuration cannot start a VPN tunnel."
+        }
+    }
+}
+
+enum TunnelDnsConfigurationError: LocalizedError, Equatable {
+    case missingServers
+    case invalidIPv4Address(String)
+    case invalidIPv6Address(String)
+    case missingDotServerName
+
+    var errorDescription: String? {
+        switch self {
+        case .missingServers:
+            return "Tunnel DNS configuration requires at least one active DNS server."
+        case .invalidIPv4Address(let value):
+            return "Invalid tunnel IPv4 DNS server address: \(value)"
+        case .invalidIPv6Address(let value):
+            return "Invalid tunnel IPv6 DNS server address: \(value)"
+        case .missingDotServerName:
+            return "DNS over TLS requires a non-empty server name."
+        }
+    }
+}
+
+struct TunnelDnsConfiguration: Equatable {
+    let servers: [String]
+    let dotServerName: String?
+    let matchDomains: [String]
+    let matchDomainsNoSearch: Bool
+
+    /// Validates active tunnel DNS servers and DoT server name before building
+    /// `NEDNSSettings`. Sets `matchDomains = [""]` so Apple's system resolver
+    /// prioritizes the tunnel DNS servers for default domains even when
+    /// `excludedRoutes` or iOS `hideVpnIcon` make the tunnel split-tunnel.
+    /// This controls system resolver priority, not IP routing to the DNS server
+    /// addresses themselves (excluded/LAN routes still apply) or app-level DoH.
+    static func resolve(
+        ipv4: String?,
+        ipv6: String?,
+        enableIPv6: Bool,
+        enableDot: Bool,
+        dnsServerName: String?
+    ) throws -> TunnelDnsConfiguration {
+        var servers: [String] = []
+        if let ipv4, !ipv4.isEmpty {
+            guard isValidAddress(ipv4, family: AF_INET) else {
+                throw TunnelDnsConfigurationError.invalidIPv4Address(ipv4)
+            }
+            servers.append(ipv4)
+        }
+        if enableIPv6, let ipv6, !ipv6.isEmpty {
+            guard isValidAddress(ipv6, family: AF_INET6) else {
+                throw TunnelDnsConfigurationError.invalidIPv6Address(ipv6)
+            }
+            servers.append(ipv6)
+        }
+        guard !servers.isEmpty else {
+            throw TunnelDnsConfigurationError.missingServers
+        }
+        let resolvedDotServerName: String?
+        if enableDot {
+            guard let name = dnsServerName,
+                  !name.isEmpty,
+                  name.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
+                throw TunnelDnsConfigurationError.missingDotServerName
+            }
+            resolvedDotServerName = name
+        } else {
+            resolvedDotServerName = nil
+        }
+        return TunnelDnsConfiguration(
+            servers: servers,
+            dotServerName: resolvedDotServerName,
+            matchDomains: [""],
+            matchDomainsNoSearch: true
+        )
+    }
+
+    private static func isValidAddress(_ value: String, family: Int32) -> Bool {
+        guard value.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
+            return false
+        }
+        if family == AF_INET {
+            var addr = in_addr()
+            return inet_pton(AF_INET, value, &addr) == 1
+        } else {
+            var addr = in6_addr()
+            return inet_pton(AF_INET6, value, &addr) == 1
         }
     }
 }
