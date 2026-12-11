@@ -133,6 +133,7 @@ class PreferencesKey {
   }
 
   static const _backup = '${_namespace}backup';
+  static const _backupPendingReleases = '${_namespace}backupPendingReleases';
   static const _localApi = '${_namespace}localApi';
   static const _automaticBackup = '${_namespace}automaticBackup';
   static const _backupInterval = '${_namespace}backupInterval';
@@ -154,6 +155,33 @@ class PreferencesKey {
 
   Future<void> saveBackup(Map<String, dynamic> value) =>
       _prefs.setString(_backup, JsonTool.encodeJsonToBase64(value));
+
+  Future<void> clearBackup() => _prefs.remove(_backup);
+
+  Future<List<Map<String, dynamic>>> readBackupPendingReleases() async {
+    final value = await _prefs.getString(_backupPendingReleases);
+    if (value == null) return const [];
+    try {
+      final decoded = JsonTool.decoder.convert(value);
+      if (decoded is! List) return const [];
+      return decoded.whereType<Map<String, dynamic>>().toList();
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  Future<void> saveBackupPendingReleases(
+    List<Map<String, dynamic>> value,
+  ) async {
+    if (value.isEmpty) {
+      await _prefs.remove(_backupPendingReleases);
+      return;
+    }
+    await _prefs.setString(
+      _backupPendingReleases,
+      JsonTool.encoder.convert(value),
+    );
+  }
 
   Future<bool> readAutomaticBackup() async =>
       await _prefs.getBool(_automaticBackup) ?? true;
@@ -193,7 +221,9 @@ class PreferencesKey {
   Future<void> saveServerSort(String value) =>
       _prefs.setString(_serverSort, value);
 
-  Future<void> clearUserDataPreferences() async {
+  Future<void> clearUserDataPreferences({
+    bool includeBackupBinding = true,
+  }) async {
     await Future.wait([
       _prefs.remove('app2.runningConfigId'),
       _prefs.remove('app2.lastConfigId'),
@@ -202,7 +232,7 @@ class PreferencesKey {
       _prefs.remove(_appUpdateSkippedVersion),
       _prefs.remove(_pingState),
       _prefs.remove(_autoUpdate),
-      _prefs.remove(_backup),
+      if (includeBackupBinding) _prefs.remove(_backup),
       _prefs.remove(_localApi),
       _prefs.remove(_automaticBackup),
       _prefs.remove(_backupInterval),

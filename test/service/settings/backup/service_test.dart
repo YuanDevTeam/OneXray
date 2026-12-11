@@ -9,7 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/backup/codec.dart';
 import 'package:onexray/core/backup/model.dart';
 import 'package:onexray/core/backup/storage.dart';
+import 'package:onexray/core/constants/preferences.dart';
 import 'package:onexray/core/db/database/database.dart';
+import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
 import 'package:onexray/service/advanced/xray/data_update/state.dart';
@@ -32,6 +34,8 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late AppDatabase db;
+  late ConnectionCoordinator coordinator;
+  late Directory root;
   late BackupAssets assets;
   late BackupService service;
   late AppDataCleanupService cleanup;
@@ -39,6 +43,8 @@ void main() {
   late MemoryBackupStorage storage;
   var stops = 0;
   var stopFails = false;
+  var clearFails = false;
+  Future<void> Function()? onClear;
   Future<void> Function()? beforeRestore;
   var now = DateTime(2026, 9, 16);
 
@@ -64,7 +70,7 @@ void main() {
     addTearDown(db.close);
     final parent = await Directory('../references/onexray-tests').absolute
         .create(recursive: true);
-    final root = await parent.createTemp('backup-service-');
+    root = await parent.createTemp('backup-service-');
     addTearDown(() => root.delete(recursive: true));
     final geodata = GeoDataService.forTesting(
       database: db,
@@ -76,9 +82,11 @@ void main() {
     assets = BackupAssets(db, geodata, platform: ConnectionPlatform.android);
     stops = 0;
     stopFails = false;
+    clearFails = false;
+    onClear = null;
     beforeRestore = null;
     now = DateTime(2026, 9, 16);
-    final coordinator = ConnectionCoordinator(
+    coordinator = ConnectionCoordinator(
       database: db,
       readRuntime: () async => null,
       inspect: (_, {observedStatus}) async =>
@@ -119,9 +127,11 @@ void main() {
         loadRows: (_) async => fail('No subscriptions'),
         schedulePing: (_) {},
       ),
+      runtimeDirectory: '${root.path}/run',
       clear: () async {
+        await onClear?.call();
+        if (clearFails) throw StateError('Fixture clear failed');
         await db.coreConfigDao.clear();
-        preferences.settings = const BackupSettings();
       },
     );
   });
@@ -424,8 +434,192 @@ void main() {
     expect(await clearing, true);
     await service.load();
     expect(service.state.settings.target, null);
+    expect(storage.released, ['fixture']);
     expect(storage.writes, 1);
   });
+
+  test(
+    'full clear releases grant after other cleanup steps while narrow clear and restore keep it',
+    () async {
+      final originalBytes = Uint8List.fromList(utf8.encode('user backup'));
+      storage.bytes = originalBytes;
+      preferences.settings = BackupSettings(target: storage.target);
+      final rawBackup = {'target': storage.target!.toJson()};
+      await PreferencesKey().saveBackup(rawBackup);
+      await PreferencesKey().saveServerSort('name');
+
+      expect(await cleanup.clearConnectionResources(), true);
+      expect(storage.released, isEmpty);
+      expect(preferences.settings.target, storage.target);
+      expect(storage.bytes, originalBytes);
+
+      await cleanup.runForRestore(() async {});
+      expect(storage.released, isEmpty);
+      expect(preferences.settings.target, storage.target);
+
+      onClear = () async {
+        await PreferencesKey().clearUserDataPreferences(
+          includeBackupBinding: false,
+        );
+        throw const FileSystemException('Fixture runtime/geodata failure');
+      };
+      await expectLater(
+        cleanup.clearFromSettings(),
+        throwsA(isA<AppFailure>()),
+      );
+      expect(await PreferencesKey().readServerSort(), isNull);
+      expect(await PreferencesKey().readBackup(), rawBackup);
+      expect(storage.released, isEmpty);
+      expect(preferences.settings.target, storage.target);
+      expect(preferences.pending, isEmpty);
+      expect(storage.bytes, originalBytes);
+
+      onClear = null;
+      expect(await cleanup.clearFromSettings(), true);
+      await service.load();
+      expect(storage.released, ['fixture']);
+      expect(preferences.settings.target, null);
+      expect(preferences.pending, isEmpty);
+      expect(service.state.settings.target, null);
+      expect(storage.bytes, originalBytes);
+    },
+  );
+
+  test(
+    'binding delete failure preserves grant and stale pending entries never revoke active bindings',
+    () async {
+      preferences.settings = BackupSettings(target: storage.target);
+      preferences.beforeClear = () async =>
+          throw const FileSystemException('Fixture prefs write failed');
+      await expectLater(
+        cleanup.clearFromSettings(),
+        throwsA(isA<AppFailure>()),
+      );
+      await service.load();
+      expect(preferences.settings.target, storage.target);
+      expect(preferences.pending, isEmpty);
+      expect(storage.released, isEmpty);
+
+      preferences.beforeClear = null;
+      preferences.pending = [storage.target!];
+      await service.load();
+      expect(preferences.settings.target, storage.target);
+      expect(preferences.pending, isEmpty);
+      expect(storage.released, isEmpty);
+    },
+  );
+
+  test(
+    'transient release failure retries on restart without modifying the backup file',
+    () async {
+      final originalBytes = Uint8List.fromList(utf8.encode('user backup'));
+      storage.bytes = originalBytes;
+      preferences.settings = BackupSettings(target: storage.target);
+      storage.onRelease = () async =>
+          throw const FileSystemException('Fixture grant release failed');
+
+      expect(await cleanup.clearFromSettings(), true);
+      await service.load();
+      expect(preferences.settings.target, null);
+      expect(service.state.settings.target, null);
+      expect(storage.released, isEmpty);
+      expect(preferences.pending.map((item) => item.identifier), ['fixture']);
+      expect(storage.bytes, originalBytes);
+
+      storage.onRelease = null;
+      final restarted = BackupService.forTesting(
+        storage: storage,
+        preferences: preferences,
+        assets: assets,
+        now: () => now,
+      );
+      addTearDown(restarted.close);
+      await restarted.load();
+      expect(storage.released, ['fixture']);
+      expect(preferences.pending, isEmpty);
+      expect(storage.bytes, originalBytes);
+    },
+  );
+
+  test(
+    'rebinding the same URI after a failed release cancels pending revocation',
+    () async {
+      preferences.settings = BackupSettings(target: storage.target);
+      storage.onRelease = () async =>
+          throw const FileSystemException('Fixture grant release failed');
+
+      expect(await cleanup.clearFromSettings(), true);
+      await service.load();
+      expect(preferences.pending.map((item) => item.identifier), ['fixture']);
+      expect(storage.released, isEmpty);
+
+      storage.onRelease = null;
+      storage.bytes = null;
+      expect(await service.select(create: false), true);
+      expect(preferences.settings.target?.identifier, 'fixture');
+      expect(preferences.pending, isEmpty);
+      expect(storage.released, isEmpty);
+
+      await service.load();
+      expect(preferences.settings.target?.identifier, 'fixture');
+      expect(storage.released, isEmpty);
+    },
+  );
+
+  test(
+    'stalled native release does not block maintenance and guards same-URI rebind',
+    () async {
+      final finishRelease = Completer<void>();
+      storage.onRelease = () => finishRelease.future;
+      preferences.settings = BackupSettings(target: storage.target);
+      final timedService = BackupService.forTesting(
+        storage: storage,
+        preferences: preferences,
+        assets: assets,
+        now: () => now,
+        releaseTimeout: const Duration(milliseconds: 20),
+      );
+      addTearDown(() async {
+        if (!finishRelease.isCompleted) finishRelease.complete();
+        await Future<void>.delayed(Duration.zero);
+        await timedService.close();
+      });
+      final timedCleanup = AppDataCleanupService.forTesting(
+        coordinator: coordinator,
+        geodata: assets.geodata,
+        backup: timedService,
+        ping: PingService.forTesting(
+          database: db,
+          runBatch: (_, _) async => fail('No probes'),
+        ),
+        subscriptions: SubscriptionService.forTesting(
+          database: db,
+          loadRows: (_) async => fail('No subscriptions'),
+          schedulePing: (_) {},
+        ),
+        runtimeDirectory: '${root.path}/run',
+        clear: () async => db.coreConfigDao.clear(),
+      );
+
+      expect(await timedCleanup.clearFromSettings(), true);
+      await timedService.load();
+      expect(preferences.settings.target, null);
+      expect(storage.released, isEmpty);
+      expect(preferences.pending.map((item) => item.identifier), ['fixture']);
+      expect(await timedCleanup.clearConnectionResources(), true);
+      await timedService.load();
+      await expectLater(timedService.select(create: false), throwsStateError);
+      expect(storage.selections, isEmpty);
+
+      storage.onRelease = null;
+      finishRelease.complete();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(storage.released, ['fixture']);
+      expect(preferences.pending, isEmpty);
+      expect(await timedService.select(create: false), true);
+    },
+  );
 
   test('restore owns destructive gate; repeated restore and clear cannot deadlock it', () async {
     final preview = await savedPreview();
@@ -908,17 +1102,33 @@ void main() {
 
 class MemoryBackupPreferences extends BackupPreferences {
   BackupSettings settings = const BackupSettings();
+  List<BackupTarget> pending = const [];
   bool enabled = true;
   AutoUpdateInterval period = AutoUpdateInterval.threeDays;
   Future<void> Function()? beforeInterval;
   Future<void> Function()? beforeSaveInterval;
   Future<void> Function(BackupSettings)? beforeSave;
+  Future<void> Function()? beforeClear;
   @override
   Future<BackupSettings> read() async => settings;
   @override
   Future<void> save(BackupSettings value) async {
     await beforeSave?.call(value);
     settings = value;
+  }
+
+  @override
+  Future<void> clear() async {
+    await beforeClear?.call();
+    settings = const BackupSettings();
+  }
+
+  @override
+  Future<List<BackupTarget>> pendingReleases() async => List.of(pending);
+
+  @override
+  Future<void> savePendingReleases(List<BackupTarget> targets) async {
+    pending = List.of(targets);
   }
 
   @override

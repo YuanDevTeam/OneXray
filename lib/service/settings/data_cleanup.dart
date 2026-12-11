@@ -195,6 +195,11 @@ final class AppDataCleanupService {
         deleting = true;
         await _automation.clear();
         await (_clearOverride ?? _clear)();
+        if (_backup != null) {
+          await _backup.commitUnbindForDataClear();
+        } else {
+          await PreferencesKey().clearBackup();
+        }
       });
       return true;
     } catch (e, stackTrace) {
@@ -270,7 +275,9 @@ final class AppDataCleanupService {
 
   Future<void> _clear() async {
     await AppStartupService().unregisterForDataCleanup();
-    await PreferencesKey().clearUserDataPreferences();
+    await PreferencesKey().clearUserDataPreferences(
+      includeBackupBinding: false,
+    );
     AppEventBus.instance.resetServerSort();
     await LocalApiService.instance.clearAfterDataClear();
     await _clearDatabase();

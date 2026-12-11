@@ -7,6 +7,7 @@ import 'package:onexray/core/backup/model.dart';
 import 'package:onexray/core/backup/storage.dart';
 import 'package:onexray/core/constants/preferences.dart';
 import 'package:onexray/core/db/database/database.dart';
+import 'package:onexray/core/tools/logger.dart';
 import 'package:onexray/service/advanced/xray/data_update/state.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
@@ -101,6 +102,22 @@ class BackupPreferences {
       BackupSettings.fromJson(await PreferencesKey().readBackup() ?? {});
   Future<void> save(BackupSettings value) =>
       PreferencesKey().saveBackup(value.toJson());
+  Future<void> clear() => PreferencesKey().clearBackup();
+  Future<List<BackupTarget>> pendingReleases() async {
+    final rows = await PreferencesKey().readBackupPendingReleases();
+    final targets = <BackupTarget>[];
+    for (final row in rows) {
+      try {
+        targets.add(BackupTarget.fromJson(row));
+      } catch (_) {}
+    }
+    return targets;
+  }
+
+  Future<void> savePendingReleases(List<BackupTarget> targets) =>
+      PreferencesKey().saveBackupPendingReleases([
+        for (final target in targets) target.toJson(),
+      ]);
   Future<bool> automatic() => PreferencesKey().readAutomaticBackup();
   Future<void> saveAutomatic(bool value) =>
       PreferencesKey().saveAutomaticBackup(value);
@@ -134,6 +151,8 @@ class BackupPreview {
 /// Only backup operations are mutually exclusive. Ordinary save/probe/download
 /// operations do not join this gate. Destructive restore uses the cleanup gate.
 class BackupService extends Cubit<BackupState> {
+  static const _defaultReleaseTimeout = Duration(seconds: 5);
+
   static final BackupService _singleton = BackupService._(
     PlatformBackupStorage(),
     BackupPreferences(),
@@ -141,6 +160,7 @@ class BackupService extends Cubit<BackupState> {
     DateTime.now,
     null,
     PlatformBackupStorage.supported,
+    _defaultReleaseTimeout,
   );
   factory BackupService() => _singleton;
   BackupService._(
@@ -150,6 +170,7 @@ class BackupService extends Cubit<BackupState> {
     this._now,
     this._restoreOverride,
     this._supported,
+    this._releaseTimeout,
   ) : super(const BackupState());
   @visibleForTesting
   factory BackupService.forTesting({
@@ -158,7 +179,16 @@ class BackupService extends Cubit<BackupState> {
     required BackupAssets assets,
     required DateTime Function() now,
     Future<void> Function(Future<void> Function())? restore,
-  }) => BackupService._(storage, preferences, assets, now, restore, true);
+    Duration releaseTimeout = _defaultReleaseTimeout,
+  }) => BackupService._(
+    storage,
+    preferences,
+    assets,
+    now,
+    restore,
+    true,
+    releaseTimeout,
+  );
 
   static bool get supported => PlatformBackupStorage.supported;
   final BackupStorage _storage;
@@ -170,6 +200,8 @@ class BackupService extends Cubit<BackupState> {
   final DateTime Function() _now;
   final Future<void> Function(Future<void> Function())? _restoreOverride;
   final bool _supported;
+  final Duration _releaseTimeout;
+  final Map<String, Future<void>> _inFlightReleases = {};
   Completer<void>? _operation;
   Completer<void>? _toggle;
   bool _paused = false;
@@ -182,7 +214,10 @@ class BackupService extends Cubit<BackupState> {
     }
     if (_operation != null || _paused) return;
     try {
-      await _run(BackupOperation.loading, _reload, clearError: false);
+      await _run(BackupOperation.loading, () async {
+        await _reload();
+        await _drainPendingReleases(activeTarget: state.settings.target);
+      }, clearError: false);
     } catch (_) {
       // _run exposes a local settings failure without affecting startup.
     }
@@ -241,6 +276,9 @@ class BackupService extends Cubit<BackupState> {
     bool local = false,
     ResolveExistingBackup? onExisting,
   }) => _run(BackupOperation.selecting, () async {
+    if (_inFlightReleases.isNotEmpty) {
+      throw StateError('Previous backup grant release is still finishing.');
+    }
     await _reload();
     final selected = await _storage.select(create: create, local: local);
     if (selected == null) return false;
@@ -280,6 +318,7 @@ class BackupService extends Cubit<BackupState> {
           rethrow;
         }
       }
+      await _removePendingRelease(selected.identifier);
       final previousTarget = previous.target;
       if (previousTarget != null &&
           previousTarget.identifier != selected.identifier) {
@@ -293,6 +332,7 @@ class BackupService extends Cubit<BackupState> {
     } finally {
       if (!bound && previous.target?.identifier != selected.identifier) {
         await _storage.release(selected);
+        await _removePendingRelease(selected.identifier);
       }
     }
   });
@@ -316,6 +356,7 @@ class BackupService extends Cubit<BackupState> {
     try {
       await _run(BackupOperation.writing, () async {
         await _reload(forAutomaticCheck: true);
+        await _drainPendingReleases(activeTarget: state.settings.target);
         final settings = state.settings;
         if (!state.automatic || settings.target == null) {
           return;
@@ -439,6 +480,110 @@ class BackupService extends Cubit<BackupState> {
       if (_operation != null) _operation!.future,
       if (_toggle != null) _toggle!.future,
     ]);
+  }
+
+  /// Persists the pending grant release before deleting the binding key so
+  /// native revocation can run outside the maintenance lock and retry on load.
+  Future<void> commitUnbindForDataClear() async {
+    final target = (await _preferences.read()).target;
+    var recordedPending = false;
+    if (_supported && target != null) {
+      final pending = await _preferences.pendingReleases();
+      if (!pending.any((item) => item.identifier == target.identifier)) {
+        await _preferences.savePendingReleases([...pending, target]);
+        recordedPending = true;
+      }
+    }
+    try {
+      await _preferences.clear();
+    } catch (_) {
+      if (recordedPending && target != null) {
+        await _removePendingRelease(target.identifier);
+      }
+      rethrow;
+    }
+    if (!isClosed) {
+      emit(state.copyWith(settings: const BackupSettings(), clearError: true));
+    }
+  }
+
+  Future<void> _drainPendingReleases({BackupTarget? activeTarget}) async {
+    if (!_supported) return;
+    List<BackupTarget> pending;
+    try {
+      pending = await _preferences.pendingReleases();
+    } catch (error) {
+      ygLogger('read pending backup releases error: $error');
+      return;
+    }
+    if (pending.isEmpty) return;
+    final activeId = activeTarget?.identifier;
+    for (final target in pending) {
+      if (_paused) return;
+      if (target.identifier == activeId) {
+        await _removePendingRelease(target.identifier);
+        continue;
+      }
+      if (_inFlightReleases.containsKey(target.identifier)) {
+        continue;
+      }
+      final (ok, persistedTarget) = await _readPersistedTarget();
+      if (!ok) {
+        continue;
+      }
+      if (persistedTarget?.identifier == target.identifier) {
+        await _removePendingRelease(target.identifier);
+        continue;
+      }
+      final done = Completer<void>();
+      _inFlightReleases[target.identifier] = done.future;
+      unawaited(
+        Future<void>.sync(() => _storage.release(target)).then<void>(
+          (_) async {
+            try {
+              await _removePendingRelease(target.identifier);
+            } finally {
+              _inFlightReleases.remove(target.identifier);
+              done.complete();
+            }
+          },
+          onError: (Object error) {
+            _inFlightReleases.remove(target.identifier);
+            ygLogger('release backup grant error: $error');
+            done.complete();
+          },
+        ),
+      );
+      try {
+        await done.future.timeout(_releaseTimeout);
+      } on TimeoutException {
+        ygLogger('release backup grant timed out: ${target.identifier}');
+      }
+    }
+  }
+
+  Future<(bool, BackupTarget?)> _readPersistedTarget() async {
+    try {
+      return (true, (await _preferences.read()).target);
+    } catch (error) {
+      ygLogger('read backup binding error: $error');
+      return (false, null);
+    }
+  }
+
+  Future<void> _removePendingRelease(String identifier) async {
+    try {
+      final pending = await _preferences.pendingReleases();
+      final next = [
+        for (final item in pending)
+          if (item.identifier != identifier) item,
+      ];
+      if (next.length != pending.length) {
+        await _preferences.savePendingReleases(next);
+      }
+    } catch (error) {
+      ygLogger('save pending backup releases error: $error');
+    }
   }
 
   void resumeAfterDataClear() {
