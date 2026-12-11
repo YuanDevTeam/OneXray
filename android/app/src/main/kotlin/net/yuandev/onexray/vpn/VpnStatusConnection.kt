@@ -31,12 +31,15 @@ class VpnStatusConnection(
     // Kept after stop/death so their delayed broadcasts cannot describe a new launch.
     private var latestStartRequestId = 0L
 
-    suspend fun read(): VpnStatus = withContext(Dispatchers.Main) {
+    suspend fun read(): VpnStatus = readSession().first
+
+    suspend fun readSession(): Pair<VpnStatus, Long?> = withContext(Dispatchers.Main) {
         target?.let {
-            return@withContext if (it == VpnStatus.CONNECTED) VpnStatus.CONNECTING else VpnStatus.DISCONNECTING
+            val status = if (it == VpnStatus.CONNECTED) VpnStatus.CONNECTING else VpnStatus.DISCONNECTING
+            return@withContext status to null
         }
         if (service == null && !VpnController.readVpnRunning(context)) {
-            return@withContext VpnStatus.DISCONNECTED
+            return@withContext VpnStatus.DISCONNECTED to null
         }
         val binder = bind()
         val (status, startRequestId) = withContext(Dispatchers.IO) {
@@ -53,7 +56,7 @@ class VpnStatusConnection(
             }
         }
         latestStartRequestId = maxOf(latestStartRequestId, startRequestId)
-        status
+        status to startRequestId.takeIf { status == VpnStatus.CONNECTED && it > 0 && it == latestStartRequestId }
     }
 
     suspend fun changed(

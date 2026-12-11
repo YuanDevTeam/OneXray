@@ -41,7 +41,8 @@ final class AppHostApi: @preconcurrency BridgeHostApi {
                         state: .success,
                         status: status,
                         permission: permission,
-                        message: status == .disconnected ? VPNManager.shared.lastCommandError : nil
+                        message: status == .disconnected ? VPNManager.shared.lastCommandError : nil,
+                        sessionId: VPNManager.shared.sessionId(for: status)
                     )))
                 }
             } catch {

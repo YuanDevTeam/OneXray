@@ -215,6 +215,17 @@ void main() {
   });
   tearDown(() async => core.controller.close());
 
+  test('the proxy session survives status reads and changes on restart with the same request', () async {
+    final request = _request();
+    final first = await host.start(request, autoSetSystemProxy: false);
+    expect(first.sessionId, isNotNull);
+    expect((await host.readStatus()).sessionId, first.sessionId);
+    expect((await host.stop()).sessionId, isNull);
+    final second = await host.start(request, autoSetSystemProxy: false);
+    expect(second.sessionId, isNotNull);
+    expect(second.sessionId, isNot(first.sessionId));
+  });
+
   test('auto start confirms readiness and journals before applying; stop restores before closing Core', () async {
     final started = await host.start(_request(), autoSetSystemProxy: true);
     expect(started.state, NativeVpnCommandState.success);

@@ -33,6 +33,27 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class VpnStatusConnectionTest {
+    @Test fun reattachingReadsTheSameStartIdUntilTheServiceStartsAgain() = withStatus { context, first, _ ->
+        first.changed(true, null, context.startRequestId)
+        assertEquals(VpnStatus.CONNECTED to 100L, first.readSession())
+        first.close()
+
+        val reopened = VpnStatusConnection(context) {}
+        try {
+            reopened.changed(true, null, context.startRequestId)
+            assertEquals(VpnStatus.CONNECTED to 100L, reopened.readSession())
+            reopened.changed(true, null, 101L)
+            // An old Binder response must not claim the newer connection.
+            assertEquals(VpnStatus.CONNECTED to null, reopened.readSession())
+            context.startRequestId = 101L
+            assertEquals(VpnStatus.CONNECTED to 101L, reopened.readSession())
+            context.status = VpnStatus.CONNECTING
+            assertEquals(VpnStatus.CONNECTING to null, reopened.readSession())
+        } finally {
+            reopened.close()
+        }
+    }
+
     @Test fun delayedPreviousStopBroadcastDoesNotFailTheNextStart() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val context = StatusContext(RuntimeEnvironment.getApplication())
