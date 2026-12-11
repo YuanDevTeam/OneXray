@@ -43,6 +43,11 @@ struct PathSnapshot: Equatable, Sendable {
 ///
 /// iOS reports no error on sockets left on the previous interface, so Xray keeps
 /// reusing them until its own timeouts fire. Closing them makes Core dial again.
+///
+/// A sleep stalls the connections in the same way without any path change: a peer
+/// that sent data while the device slept waits for its backed-off retransmission
+/// timer before it sends anything again, so a connection that still acknowledges
+/// Core's data can stay silent for up to a minute after the wake.
 struct PathChangePolicy: Sendable {
     struct Tunables: Sendable {
         /// Wait for the system to finish moving routes after the last change of a burst.
@@ -52,6 +57,9 @@ struct PathChangePolicy: Sendable {
         /// Later resets are deferred, never dropped. A reset keeps nothing in memory,
         /// so this only stops a flapping path from closing connections all the time.
         var minInterval = 5.0
+        /// A shorter sleep is ignored. A peer's retransmission arrives within about
+        /// the time the device slept, so such connections recover by themselves.
+        var minSleep = 10.0
     }
 
     let tunables: Tunables
@@ -62,6 +70,9 @@ struct PathChangePolicy: Sendable {
     /// delay inside a burst is not recorded.
     private var strayed: [PathSnapshot] = []
     private var latest: PathSnapshot?
+    /// The device slept since the last reset, so the connections on every earlier
+    /// path, the current one included, may be stalled.
+    private var staleAfterSleep = false
     private var seeded = false
     private var burstStart: Double?
     private var settleDue: Double?
@@ -85,7 +96,9 @@ struct PathChangePolicy: Sendable {
             baseline = snapshot
             return
         }
-        guard snapshot != latest else { return }
+        // With a reset after a sleep pending and nothing scheduled, a repeated
+        // callback still starts the settle delay.
+        guard snapshot != latest || (staleAfterSleep && settleDue == nil) else { return }
         latest = snapshot
         guard snapshot != nil else {
             // Nothing to reconnect onto; the burst restarts once a path returns.
@@ -96,6 +109,22 @@ struct PathChangePolicy: Sendable {
         let start = burstStart ?? now
         burstStart = start
         settleDue = min(now + tunables.settleDelay, start + tunables.maxBurst)
+    }
+
+    /// Feeds a wake after `slept` seconds of sleep and returns whether it counts.
+    /// The connections that were open across a sleep of `minSleep` or longer are
+    /// reset on whatever path is usable, after the same settle delay as a change.
+    /// Before the first path callback Core has no connection yet.
+    @discardableResult
+    mutating func woke(after slept: Double, now: Double) -> Bool {
+        guard seeded, slept >= tunables.minSleep else { return false }
+        staleAfterSleep = true
+        // Offline: the settle delay starts with the path that returns.
+        guard latest != nil else { return true }
+        let start = burstStart ?? now
+        burstStart = start
+        settleDue = min(now + tunables.settleDelay, start + tunables.maxBurst)
+        return true
     }
 
     /// Returns the earlier paths that connections may still be open on when they
@@ -116,11 +145,14 @@ struct PathChangePolicy: Sendable {
         guard let baseline else {
             // The Core started offline, so no connection can be left on an old path.
             self.baseline = current
+            staleAfterSleep = false
             return nil
         }
         // A return to the baseline still resets when connections were opened on a
-        // path in between, because that path may be gone.
-        let previous = ([baseline] + strayed).filter { $0 != current }
+        // path in between, because that path may be gone. After a sleep the
+        // connections on the current path are as old as the others.
+        let earlier = [baseline] + strayed
+        let previous = staleAfterSleep ? earlier : earlier.filter { $0 != current }
         guard !previous.isEmpty else { return nil }
         if let last = lastReset, now - last < tunables.minInterval {
             deferredUntil = last + tunables.minInterval
@@ -130,6 +162,7 @@ struct PathChangePolicy: Sendable {
         lastReset = now
         self.baseline = current
         strayed = []
+        staleAfterSleep = false
         return previous
     }
 
