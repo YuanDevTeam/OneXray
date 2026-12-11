@@ -162,8 +162,29 @@ class AppUpdateService {
   }
 
   Future<void> openUpdate(AppUpdateInfo updateInfo) async {
-    if (!await launchUrl(updateInfo.updateUri)) {
+    final uri = _validatedUpdateUri(updateInfo);
+    if (!await launchUrl(uri)) {
       throw StateError('Could not open update page');
+    }
+  }
+
+  Uri _validatedUpdateUri(AppUpdateInfo updateInfo) {
+    switch (updateInfo.destination) {
+      case AppUpdateDestination.appStore:
+        return Uri.parse(_appStoreUrl);
+      case AppUpdateDestination.googlePlay:
+        return Uri.parse(_googlePlayUrl);
+      case AppUpdateDestination.microsoftStore:
+        return Uri.parse(_microsoftStoreUrl);
+      case AppUpdateDestination.githubRelease:
+        final expectedVersion = _parseVersion(updateInfo.latestVersion);
+        if (expectedVersion == null) {
+          return _GitHubRelease.fallbackReleaseUri;
+        }
+        return _GitHubRelease.validatedReleaseUri(
+          updateInfo.updateUri.toString(),
+          expectedVersion: expectedVersion,
+        );
     }
   }
 
@@ -200,7 +221,7 @@ class AppUpdateService {
     return (item1: releaseUri, item2: AppUpdateDestination.githubRelease);
   }
 
-  Version? _parseVersion(String value) {
+  static Version? _parseVersion(String value) {
     var text = value.trim();
     if (text.startsWith("v") || text.startsWith("V")) {
       text = text.substring(1);
@@ -224,23 +245,63 @@ class _GitHubRelease {
     required this.releaseUri,
   });
 
+  static final Uri fallbackReleaseUri = Uri.parse(
+    AppUpdateService._githubLatestReleaseUrl,
+  );
+  static const _releaseTagUrlPrefix =
+      'https://github.com/YuanDevTeam/OneXray/releases/tag/';
+  static final RegExp _validReleaseTagPattern = RegExp(
+    r'^[vV]?\d+\.\d+\.\d+'
+    r'(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?'
+    r'(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$',
+  );
+
   static _GitHubRelease? fromJson(Map<String, dynamic> json) {
-    final tagName = json["tag_name"];
-    if (tagName is! String || tagName.isEmpty) {
+    final rawTagName = json["tag_name"];
+    if (rawTagName is! String) {
       return null;
     }
-    final htmlUrl = json["html_url"];
-    final releaseUri = htmlUrl is String && htmlUrl.isNotEmpty
-        ? Uri.tryParse(htmlUrl)
-        : Uri.tryParse(AppUpdateService._githubLatestReleaseUrl);
-    if (releaseUri == null) {
+    final tagName = rawTagName.trim();
+    if (tagName.isEmpty) {
       return null;
     }
     final body = json["body"];
     return _GitHubRelease(
       tagName: tagName,
       body: body is String ? body : "",
-      releaseUri: releaseUri,
+      releaseUri: validatedReleaseUri(json["html_url"], expectedTag: tagName),
+    );
+  }
+
+  static Uri validatedReleaseUri(
+    Object? htmlUrl, {
+    String? expectedTag,
+    Version? expectedVersion,
+  }) {
+    if (htmlUrl is! String) {
+      return fallbackReleaseUri;
+    }
+    final raw = htmlUrl.trim();
+    if (!raw.startsWith(_releaseTagUrlPrefix)) {
+      return fallbackReleaseUri;
+    }
+    final rawTag = raw.substring(_releaseTagUrlPrefix.length);
+    if (!_validReleaseTagPattern.hasMatch(rawTag)) {
+      return fallbackReleaseUri;
+    }
+    if (expectedTag != null && rawTag != expectedTag.trim()) {
+      return fallbackReleaseUri;
+    }
+    if (expectedVersion != null) {
+      final urlVersion = AppUpdateService._parseVersion(rawTag);
+      if (urlVersion == null || urlVersion != expectedVersion) {
+        return fallbackReleaseUri;
+      }
+    }
+    return Uri(
+      scheme: 'https',
+      host: 'github.com',
+      pathSegments: ['YuanDevTeam', 'OneXray', 'releases', 'tag', rawTag],
     );
   }
 }
