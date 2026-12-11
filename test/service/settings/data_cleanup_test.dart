@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:onexray/core/errors/failure.dart';
@@ -11,6 +12,7 @@ import 'package:onexray/core/backup/storage.dart';
 import 'package:onexray/core/db/database/constants.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
+import 'package:onexray/service/advanced/xray/geodata/model.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
@@ -576,6 +578,339 @@ void main() {
     expect(native.clears, 1);
     expect(native.blocked, isFalse);
   });
+
+  Future<String> readDatabaseBytes(File dbFile) async {
+    final buffer = StringBuffer();
+    for (final suffix in ['', '-wal', '-journal']) {
+      final file = File('${dbFile.path}$suffix');
+      if (await file.exists()) {
+        buffer.write(String.fromCharCodes(await file.readAsBytes()));
+      }
+    }
+    return buffer.toString();
+  }
+
+  for (final journalMode in ['DELETE', 'WAL']) {
+    test(
+      'narrow cleanup scrubs deleted SQLite and Base64 credentials ($journalMode)',
+      () async {
+        final dbFile = File('${root.path}/scrub-$journalMode.sqlite');
+        final fileDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+        addTearDown(fileDb.close);
+        await fileDb.customStatement('PRAGMA journal_mode = $journalMode');
+        final pragma = await fileDb.customSelect('PRAGMA secure_delete').get();
+        expect(pragma.single.read<int>('secure_delete'), 1);
+
+        final fileCoordinator = ConnectionCoordinator(
+          database: fileDb,
+          readRuntime: () async => null,
+          inspect: (_, {observedStatus}) async =>
+              const HostConnection(VpnStatus.disconnected),
+          prepare: (_, _) async => throw StateError('Must not prepare'),
+          start: (_) async => throw StateError('Must not start VPN'),
+          stop: () async => const HostConnection(VpnStatus.disconnected),
+        );
+        await fileCoordinator.initialize(
+          observe: false,
+          registerReferences: false,
+        );
+        addTearDown(fileCoordinator.dispose);
+        final fileGeodata = GeoDataService.forTesting(
+          database: fileDb,
+          directory: '${root.path}/scrub-$journalMode-dat',
+          download: (_, _, _) async => fail('No download expected'),
+          count: (_, _, _) async => fail('No indexing expected'),
+          copyBundled: (_) async => fail('No asset installation expected'),
+        );
+        final cleanup = AppDataCleanupService.forTesting(
+          coordinator: fileCoordinator,
+          geodata: fileGeodata,
+          subscriptions: SubscriptionService.forTesting(
+            database: fileDb,
+            loadRows: (_) async => throw StateError('must not download'),
+            schedulePing: (_) {},
+          ),
+          ping: PingService.forTesting(
+            database: fileDb,
+            runBatch: (_, _) async => throw StateError('must not probe'),
+          ),
+          automation: AndroidAutomationService(
+            api: _AutomationHost(),
+            supported: true,
+          ),
+          runtimeDirectory: '${root.path}/scrub-$journalMode-run',
+          walCheckpointRetryDelay: Duration.zero,
+          clear: () async =>
+              fail('Narrow cleanup must not invoke full cleanup'),
+        );
+
+        const secretNode = 'secret-node-credential-9f3a2c';
+        const secretSubUrl = 'https://secret.example/sub-token-8b4d1e';
+        const secretAgeKey = 'AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQ';
+        final encodedConfig = base64Encode(
+          utf8.encode(
+            jsonEncode({
+              'tag': secretNode,
+              'protocol': 'vless',
+              'settings': {
+                'vnext': [
+                  {
+                    'address': 'node.secret.example',
+                    'users': [
+                      {'id': 'secret-uuid-7d2e4c9a'},
+                    ],
+                  },
+                ],
+              },
+            }),
+          ),
+        );
+        await fileDb.coreConfigDao.insertRow(
+          CoreConfigCompanion.insert(
+            name: secretNode,
+            type: 'outbound',
+            tags: '',
+            data: Value(encodedConfig),
+            delay: 0,
+            subId: 0,
+          ),
+        );
+        await fileDb.subscriptionDao.insertRow(
+          SubscriptionCompanion.insert(
+            name: 'Secret Sub',
+            url: secretSubUrl,
+            ageSecretKey: const Value(secretAgeKey),
+            timestamp: DateTime(2026),
+          ),
+        );
+
+        final before = await readDatabaseBytes(dbFile);
+        expect(before, contains(secretNode));
+        expect(before, contains(encodedConfig));
+        expect(before, contains(secretSubUrl));
+        expect(before, contains(secretAgeKey));
+
+        expect(await cleanup.clearConnectionResources(), isTrue);
+        expect(cleanup.hasPendingWalCheckpoint, isFalse);
+
+        final after = await readDatabaseBytes(dbFile);
+        expect(after, isNot(contains(secretNode)));
+        expect(after, isNot(contains(encodedConfig)));
+        expect(after, isNot(contains(secretSubUrl)));
+        expect(after, isNot(contains(secretAgeKey)));
+        if (journalMode == 'WAL') {
+          final wal = File('${dbFile.path}-wal');
+          if (await wal.exists()) {
+            expect(await wal.length(), 0);
+          }
+        }
+      },
+    );
+  }
+
+  test(
+    'busy WAL checkpoint marks pending scrub and completes after reader closes',
+    () async {
+      final dbFile = File('${root.path}/busy-wal.sqlite');
+      final fileDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+      addTearDown(fileDb.close);
+      await fileDb.customStatement('PRAGMA journal_mode = WAL');
+
+      final fileCoordinator = ConnectionCoordinator(
+        database: fileDb,
+        readRuntime: () async => null,
+        inspect: (_, {observedStatus}) async =>
+            const HostConnection(VpnStatus.disconnected),
+        prepare: (_, _) async => throw StateError('Must not prepare'),
+        start: (_) async => throw StateError('Must not start VPN'),
+        stop: () async => const HostConnection(VpnStatus.disconnected),
+      );
+      await fileCoordinator.initialize(
+        observe: false,
+        registerReferences: false,
+      );
+      addTearDown(fileCoordinator.dispose);
+      final fileGeodata = GeoDataService.forTesting(
+        database: fileDb,
+        directory: '${root.path}/busy-dat',
+        download: (_, _, _) async => fail('No download expected'),
+        count: (_, _, _) async => fail('No indexing expected'),
+        copyBundled: (_) async => fail('No asset installation expected'),
+      );
+      final cleanup = AppDataCleanupService.forTesting(
+        coordinator: fileCoordinator,
+        geodata: fileGeodata,
+        subscriptions: SubscriptionService.forTesting(
+          database: fileDb,
+          loadRows: (_) async => throw StateError('must not download'),
+          schedulePing: (_) {},
+        ),
+        ping: PingService.forTesting(
+          database: fileDb,
+          runBatch: (_, _) async => throw StateError('must not probe'),
+        ),
+        automation: AndroidAutomationService(
+          api: _AutomationHost(),
+          supported: true,
+        ),
+        runtimeDirectory: '${root.path}/busy-run',
+        walCheckpointRetryDelay: Duration.zero,
+        clear: () async => fail('Narrow cleanup must not invoke full cleanup'),
+      );
+
+      final encodedConfig = base64Encode(
+        utf8.encode('{"secret":"wal-reader-contended-token"}'),
+      );
+      await fileDb.coreConfigDao.insertRow(
+        CoreConfigCompanion.insert(
+          name: 'Contended',
+          type: 'raw',
+          tags: '',
+          data: Value(encodedConfig),
+          delay: 0,
+          subId: 0,
+        ),
+      );
+
+      final readerDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+      var readerClosed = false;
+      addTearDown(() async {
+        if (!readerClosed) {
+          try {
+            await readerDb.customStatement('COMMIT');
+          } catch (_) {}
+          await readerDb.close();
+        }
+      });
+      await readerDb.customStatement('BEGIN');
+      await readerDb.customSelect('SELECT count(*) FROM core_config').get();
+
+      expect(await cleanup.clearConnectionResources(), isTrue);
+      expect(await fileDb.select(fileDb.coreConfig).get(), isEmpty);
+      expect(cleanup.hasPendingWalCheckpoint, isTrue);
+
+      await readerDb.customStatement('COMMIT');
+      await readerDb.close();
+      readerClosed = true;
+
+      expect(await cleanup.retryPendingWalCheckpoint(), isTrue);
+      expect(cleanup.hasPendingWalCheckpoint, isFalse);
+      final after = await readDatabaseBytes(dbFile);
+      expect(after, isNot(contains(encodedConfig)));
+      final wal = File('${dbFile.path}-wal');
+      if (await wal.exists()) {
+        expect(await wal.length(), 0);
+      }
+    },
+  );
+
+  test(
+    'full clear scrubs deleted credentials even after default geodata rebuild',
+    () async {
+      final dbFile = File('${root.path}/full-clear.sqlite');
+      final fileDb = AppDatabase.forTesting(NativeDatabase(dbFile));
+      addTearDown(fileDb.close);
+      await fileDb.customStatement('PRAGMA journal_mode = WAL');
+
+      final fileCoordinator = ConnectionCoordinator(
+        database: fileDb,
+        readRuntime: () async => null,
+        inspect: (_, {observedStatus}) async =>
+            const HostConnection(VpnStatus.disconnected),
+        prepare: (_, _) async => throw StateError('Must not prepare'),
+        start: (_) async => throw StateError('Must not start VPN'),
+        stop: () async => const HostConnection(VpnStatus.disconnected),
+      );
+      await fileCoordinator.initialize(
+        observe: false,
+        registerReferences: false,
+      );
+      addTearDown(fileCoordinator.dispose);
+      final fileGeodata = GeoDataService.forTesting(
+        database: fileDb,
+        directory: '${root.path}/full-dat',
+        download: (_, _, _) async => fail('No download expected'),
+        count: (path, name, type) async {
+          await File('$path/$name.json').writeAsString(
+            jsonEncode({
+              'categoryCount': 1,
+              'ruleCount': 2,
+              'codes': [
+                {'code': type == GeoDataType.ip ? 'cn' : 'CN', 'ruleCount': 2},
+              ],
+            }),
+          );
+        },
+        copyBundled: (path) async {
+          for (final name in ['geoip', 'geosite']) {
+            await File('$path/$name.dat').writeAsString('bundled');
+          }
+          await File('$path/timestamp.txt').writeAsString('123');
+        },
+      );
+      final runDir = await Directory('${root.path}/full-run').create();
+      await File('${runDir.path}/start.json').writeAsString('old runtime');
+      final cleanup = AppDataCleanupService.forTesting(
+        coordinator: fileCoordinator,
+        geodata: fileGeodata,
+        subscriptions: SubscriptionService.forTesting(
+          database: fileDb,
+          loadRows: (_) async => throw StateError('must not download'),
+          schedulePing: (_) {},
+        ),
+        ping: PingService.forTesting(
+          database: fileDb,
+          runBatch: (_, _) async => throw StateError('must not probe'),
+        ),
+        automation: AndroidAutomationService(
+          api: _AutomationHost(),
+          supported: true,
+        ),
+        runtimeDirectory: runDir.path,
+        unregisterStartup: () async {},
+        clearCache: () async {},
+        walCheckpointRetryDelay: Duration.zero,
+      );
+
+      final encodedConfig = base64Encode(
+        utf8.encode('{"secret":"full-clear-credential-3a9c7e"}'),
+      );
+      const secretSubUrl = 'https://secret.example/full-clear-sub';
+      await fileDb.coreConfigDao.insertRow(
+        CoreConfigCompanion.insert(
+          name: 'Full Clear Secret',
+          type: 'raw',
+          tags: '',
+          data: Value(encodedConfig),
+          delay: 0,
+          subId: 0,
+        ),
+      );
+      await fileDb.subscriptionDao.insertRow(
+        SubscriptionCompanion.insert(
+          name: 'Secret Sub',
+          url: secretSubUrl,
+          timestamp: DateTime(2026),
+        ),
+      );
+
+      final before = await readDatabaseBytes(dbFile);
+      expect(before, contains(encodedConfig));
+      expect(before, contains(secretSubUrl));
+
+      expect(await cleanup.clearFromSettings(), isTrue);
+      expect(cleanup.hasPendingWalCheckpoint, isFalse);
+      expect(
+        (await fileDb.geoDataDao.allSources).map((row) => row.id),
+        unorderedEquals([-1, -2]),
+      );
+      expect(await File('${runDir.path}/start.json').exists(), isFalse);
+
+      final after = await readDatabaseBytes(dbFile);
+      expect(after, isNot(contains(encodedConfig)));
+      expect(after, isNot(contains(secretSubUrl)));
+    },
+  );
 }
 
 class _AutomationHost extends AndroidAutomationHostApi {

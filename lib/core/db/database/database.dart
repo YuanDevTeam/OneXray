@@ -150,6 +150,7 @@ class AppDatabase extends _$AppDatabase {
       // interruption between those callbacks cannot leave the old version.
       await customStatement('PRAGMA user_version = $to');
     }),
+    beforeOpen: (_) => customStatement('PRAGMA secure_delete = ON'),
   );
 
   static Future<Directory> _databaseDirectory() =>

@@ -36,6 +36,9 @@ final class AppDataCleanupService {
 
   factory AppDataCleanupService() => _singleton;
 
+  static const _walCheckpointMaxAttempts = 3;
+  static const _defaultWalCheckpointRetryDelay = Duration(milliseconds: 50);
+
   AppDataCleanupService._(
     this._coordinator,
     this._geodata,
@@ -45,7 +48,13 @@ final class AppDataCleanupService {
     this._backup,
     this._automation, {
     String? runtimeDirectory,
-  }) : _runtimeDirectoryOverride = runtimeDirectory;
+    Future<void> Function()? unregisterStartup,
+    Future<void> Function()? clearCache,
+    Duration walCheckpointRetryDelay = _defaultWalCheckpointRetryDelay,
+  }) : _runtimeDirectoryOverride = runtimeDirectory,
+       _unregisterStartupOverride = unregisterStartup,
+       _clearCacheOverride = clearCache,
+       _walCheckpointRetryDelay = walCheckpointRetryDelay;
 
   @visibleForTesting
   factory AppDataCleanupService.forTesting({
@@ -53,10 +62,13 @@ final class AppDataCleanupService {
     required GeoDataService geodata,
     required SubscriptionService subscriptions,
     required PingService ping,
-    required Future<void> Function() clear,
+    Future<void> Function()? clear,
     BackupService? backup,
     AndroidAutomationService? automation,
     String? runtimeDirectory,
+    Future<void> Function()? unregisterStartup,
+    Future<void> Function()? clearCache,
+    Duration walCheckpointRetryDelay = _defaultWalCheckpointRetryDelay,
   }) => AppDataCleanupService._(
     coordinator,
     geodata,
@@ -66,6 +78,9 @@ final class AppDataCleanupService {
     backup,
     automation ?? AndroidAutomationService(),
     runtimeDirectory: runtimeDirectory,
+    unregisterStartup: unregisterStartup,
+    clearCache: clearCache,
+    walCheckpointRetryDelay: walCheckpointRetryDelay,
   );
 
   final ConnectionCoordinator _coordinator;
@@ -76,7 +91,26 @@ final class AppDataCleanupService {
   final BackupService? _backup;
   final AndroidAutomationService _automation;
   final String? _runtimeDirectoryOverride;
+  final Future<void> Function()? _unregisterStartupOverride;
+  final Future<void> Function()? _clearCacheOverride;
+  final Duration _walCheckpointRetryDelay;
   bool _clearing = false;
+  bool _walCheckpointPending = false;
+
+  /// True when the last database scrub saw a busy or incomplete WAL checkpoint.
+  bool get hasPendingWalCheckpoint => _walCheckpointPending;
+
+  /// Retries a previously busy WAL truncation after concurrent readers close.
+  Future<bool> retryPendingWalCheckpoint() async {
+    if (!_walCheckpointPending) {
+      return true;
+    }
+    final completed = await _truncateWal(_coordinator.db, maxAttempts: 1);
+    if (completed) {
+      _walCheckpointPending = false;
+    }
+    return completed;
+  }
 
   /// Removes connection assets while keeping this device's settings and grants.
   /// The caller owns confirmation; no download, startup action or reconnect runs.
@@ -115,6 +149,7 @@ final class AppDataCleanupService {
             );
           }),
         );
+        await _scrubDeletedPages(_coordinator.db);
         _coordinator.clearTrafficView();
         AppEventBus.instance.clearPingFailures();
       });
@@ -269,7 +304,8 @@ final class AppDataCleanupService {
   }
 
   Future<void> _clear() async {
-    await AppStartupService().unregisterForDataCleanup();
+    await (_unregisterStartupOverride ??
+        AppStartupService().unregisterForDataCleanup)();
     await PreferencesKey().clearUserDataPreferences();
     AppEventBus.instance.resetServerSort();
     await LocalApiService.instance.clearAfterDataClear();
@@ -278,11 +314,11 @@ final class AppDataCleanupService {
     _coordinator.clearTrafficView();
     AppEventBus.instance.clearPingFailures();
     await _geodata.resetAfterDataClear();
-    await _clearCache();
+    await (_clearCacheOverride ?? _clearCache)();
   }
 
   Future<void> _clearDatabase() async {
-    final db = AppDatabase();
+    final db = _coordinator.db;
     await db.transaction(() async {
       await db.geoDataDao.clear();
       await db.coreConfigDao.clear();
@@ -291,10 +327,61 @@ final class AppDataCleanupService {
       await db.routingProfileDao.clear();
       await db.connectionConfigDao.reset();
     });
+    await _scrubDeletedPages(db);
+  }
+
+  Future<void> _scrubDeletedPages(AppDatabase db) async {
+    try {
+      await db.customStatement('VACUUM');
+    } catch (error) {
+      ygLogger('vacuum cleared database error: $error');
+    }
+    final completed = await _truncateWal(
+      db,
+      maxAttempts: _walCheckpointMaxAttempts,
+    );
+    _walCheckpointPending = !completed;
+  }
+
+  Future<bool> _truncateWal(AppDatabase db, {required int maxAttempts}) async {
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        final rows = await db
+            .customSelect('PRAGMA wal_checkpoint(TRUNCATE)')
+            .get();
+        if (rows.isEmpty) {
+          return false;
+        }
+        final row = rows.single;
+        final busy = row.read<int>('busy');
+        final log = row.read<int>('log');
+        final checkpointed = row.read<int>('checkpointed');
+        final complete =
+            busy == 0 &&
+            ((log == -1 && checkpointed == -1) ||
+                (log == 0 && checkpointed == 0));
+        if (complete) {
+          return true;
+        }
+        ygLogger(
+          'checkpoint cleared database incomplete '
+          '(busy=$busy, log=$log, checkpointed=$checkpointed)',
+        );
+      } catch (error) {
+        ygLogger('checkpoint cleared database error: $error');
+        return false;
+      }
+      if (attempt + 1 < maxAttempts) {
+        await Future<void>.delayed(_walCheckpointRetryDelay);
+      }
+    }
+    return false;
   }
 
   Future<void> _clearRuntimeFiles() async {
-    final directory = Directory(VpnConstants.runDir);
+    final directory = Directory(
+      _runtimeDirectoryOverride ?? VpnConstants.runDir,
+    );
     if (!await directory.exists()) return;
     await for (final entry in directory.list(followLinks: false)) {
       await entry.delete(recursive: true);
