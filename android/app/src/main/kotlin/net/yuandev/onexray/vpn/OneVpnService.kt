@@ -32,6 +32,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import libXray.DialerController
 import libXray.LibXray
+import net.yuandev.onexray.AppLog
 import net.yuandev.onexray.MainActivity
 import net.yuandev.onexray.R
 import net.yuandev.onexray.automation.AutomationStore
@@ -244,7 +245,7 @@ class OneVpnService : VpnService() {
     }
 
     private fun initService() {
-        XLog.init()
+        AppLog.init(this)
         val appName = getString(R.string.quick_settings_tile_label)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel("net.yuandev.onexray", appName, NotificationManager.IMPORTANCE_DEFAULT)

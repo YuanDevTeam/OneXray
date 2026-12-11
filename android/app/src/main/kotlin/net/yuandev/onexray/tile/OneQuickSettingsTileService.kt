@@ -10,6 +10,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import net.yuandev.onexray.AppLog
 import net.yuandev.onexray.R
 import net.yuandev.onexray.vpn.VpnController
 import net.yuandev.onexray.vpn.OneVpnService
@@ -17,6 +18,11 @@ import net.yuandev.onexray.vpn.OneVpnService
 class OneQuickSettingsTileService : TileService() {
     private var vpnStatusReceiver: BroadcastReceiver? = null
     private var latestStartRequestId = 0L
+
+    override fun onCreate() {
+        super.onCreate()
+        AppLog.init(this)
+    }
 
     override fun onTileAdded() {
         super.onTileAdded()

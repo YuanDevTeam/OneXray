@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.elvishew.xlog.XLog
+import net.yuandev.onexray.AppLog
 import net.yuandev.onexray.R
 import net.yuandev.onexray.vpn.VpnController
 
@@ -17,7 +18,7 @@ class VpnAutomationReceiver : BroadcastReceiver() {
         val token = try { intent.extras?.get(EXTRA_TOKEN) } catch (_: RuntimeException) { null }
         if (!store.authorized(token)) return
         // A cold receiver can run before either the Activity or VPN service.
-        XLog.init()
+        AppLog.init(context)
 
         try {
             if (action == ACTION_START) {

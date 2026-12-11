@@ -32,6 +32,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        AppLog.init(this)
         registerVpnStatusReceiver()
     }
 

@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import libXray.LibXray
+import net.yuandev.onexray.AppLog
 import net.yuandev.onexray.vpn.VpnController
 import net.yuandev.onexray.vpn.VpnStatusConnection
 import java.io.ByteArrayOutputStream
@@ -60,7 +61,7 @@ class AppHostApi(
     private var flutterApi: AppFlutterApi? = null
 
     fun onInit(api: AppFlutterApi) {
-        XLog.init()
+        AppLog.init(context)
         flutterApi = api
         scope.launch {
             try { api.vpnStatusChanged(vpnStatus.read()) }

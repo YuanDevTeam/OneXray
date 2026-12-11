@@ -18,6 +18,7 @@ import android.widget.RemoteViews
 import androidx.core.text.BidiFormatter
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
+import net.yuandev.onexray.AppLog
 import net.yuandev.onexray.MainActivity
 import net.yuandev.onexray.R
 import net.yuandev.onexray.pigeon.VpnStatus
@@ -27,6 +28,7 @@ import net.yuandev.onexray.vpn.VpnController
 
 class TrafficWidgetProvider : HomeWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
+        AppLog.init(context)
         if (intent.action == Intent.ACTION_LOCALE_CHANGED) {
             publish(context, status, sample)
             return
