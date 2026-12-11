@@ -227,7 +227,10 @@ to the host and requires matching toolchains.
 For each build, [windows.py](app/windows.py) downloads the UWP ZIP for the target
 architecture from the [latest Vole release](https://github.com/YuanDevTeam/Vole/releases/latest).
 It extracts the runtime files and public headers used for FFI generation. Wintun
-is extracted for the selected architecture from its official archive.
+is extracted for the selected architecture from its official archive. Fresh
+downloads and cached archives must match the pinned SHA-256 and size limit in
+`windows.py`, and extraction reads the verified byte snapshot directly; a
+mismatch stops the build. Delete a corrupted cache to download it again.
 
 The [Scoop manifest and validation guide](../windows/packaging/scoop/README.md)
 reuse the stable x64/ARM64 ZIP packages for a proposed Extras listing, including

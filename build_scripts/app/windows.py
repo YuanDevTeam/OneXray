@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import io
 import os
 import shutil
 import zipfile
@@ -23,6 +26,21 @@ _VOLE_ARTIFACTS = (
 VOLE_HEADERS = ("vole.h", "vole_windows_uwp.h")
 _VOLE_RELEASE_URL = "https://github.com/YuanDevTeam/Vole/releases/latest/download"
 _WINTUN_VERSION = "0.14.1"
+_WINTUN_SHA256 = "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51"
+_WINTUN_MAX_BYTES = 4 * 1024 * 1024
+
+
+def _read_verified_bytes(path: Path, expected: str, *, max_bytes: int) -> bytes:
+    with path.open("rb") as handle:
+        payload = handle.read(max_bytes + 1)
+    if len(payload) > max_bytes:
+        raise ValueError(f"Archive {path.name} exceeds {max_bytes} bytes")
+    actual = hashlib.sha256(payload).hexdigest()
+    if not hmac.compare_digest(actual.lower(), expected.lower()):
+        raise ValueError(
+            f"SHA-256 mismatch for {path.name}: expected {expected}, got {actual}"
+        )
+    return payload
 
 
 class WindowsBuilder(Builder):
@@ -66,10 +84,20 @@ class WindowsBuilder(Builder):
         cache.mkdir(parents=True, exist_ok=True)
         archive = cache / f"wintun-{_WINTUN_VERSION}.zip"
         if not archive.is_file():
-            download_file(f"https://www.wintun.net/builds/{archive.name}", str(archive))
+            with TemporaryDirectory(dir=cache) as staging:
+                downloaded = Path(staging) / archive.name
+                download_file(f"https://www.wintun.net/builds/{archive.name}", str(downloaded))
+                payload = _read_verified_bytes(
+                    downloaded, _WINTUN_SHA256, max_bytes=_WINTUN_MAX_BYTES
+                )
+                os.replace(downloaded, archive)
+        else:
+            payload = _read_verified_bytes(
+                archive, _WINTUN_SHA256, max_bytes=_WINTUN_MAX_BYTES
+            )
         destination = Path(self.project_dir) / "app" / "wintun.dll"
         destination.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(archive) as package:
+        with zipfile.ZipFile(io.BytesIO(payload)) as package:
             # Only the official DLL is bundled; attribution lives on the docs site.
             destination.write_bytes(
                 package.read(f"wintun/bin/{self.package_architecture}/wintun.dll")

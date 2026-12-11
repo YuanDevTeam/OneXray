@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import tempfile
@@ -9,9 +10,12 @@ from unittest.mock import patch
 
 from app.windows import (
     _VOLE_ARTIFACTS,
+    _WINTUN_MAX_BYTES,
+    _WINTUN_SHA256,
     _WINTUN_VERSION,
     VOLE_HEADERS,
     WindowsBuilder,
+    _read_verified_bytes,
 )
 from app.windows_msix import pack_msix
 
@@ -285,18 +289,127 @@ class WindowsPackagingTest(unittest.TestCase):
                     self.assertEqual(target.read_bytes(), url.encode())
                 self.assertFalse((self.root / "windows/app/vole.dll.lib").exists())
 
+    def _write_wintun_fixture(self, path: Path, prefix: bytes = b"") -> str:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as package:
+            for architecture, directory in (("x64", "amd64"), ("arm64", "arm64")):
+                package.writestr(
+                    f"wintun/bin/{directory}/wintun.dll", prefix + architecture.encode()
+                )
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
     def test_wintun_extracts_the_selected_architecture(self):
         archive = self.workspace / "references/windows-build" / f"wintun-{_WINTUN_VERSION}.zip"
-        archive.parent.mkdir(parents=True)
-        with zipfile.ZipFile(archive, "w") as package:
-            for architecture, directory in (("x64", "amd64"), ("arm64", "arm64")):
-                package.writestr(f"wintun/bin/{directory}/wintun.dll", architecture.encode())
-        for architecture in ("x64", "arm64"):
-            builder = self.builder(architecture)
-            builder.install_wintun()
-            self.assertEqual(
-                (self.root / "windows/app/wintun.dll").read_bytes(), architecture.encode()
-            )
+        digest = self._write_wintun_fixture(archive)
+        with patch("app.windows._WINTUN_SHA256", digest):
+            for architecture in ("x64", "arm64"):
+                builder = self.builder(architecture)
+                builder.install_wintun()
+                self.assertEqual(
+                    (self.root / "windows/app/wintun.dll").read_bytes(), architecture.encode()
+                )
+
+    def test_wintun_download_verifies_sha256_and_reuses_cache(self):
+        fixture = self.workspace / "fixture-wintun.zip"
+        digest = self._write_wintun_fixture(fixture)
+        payload = fixture.read_bytes()
+
+        def download(url, destination):
+            self.assertEqual(url, f"https://www.wintun.net/builds/wintun-{_WINTUN_VERSION}.zip")
+            Path(destination).write_bytes(payload)
+
+        with (
+            patch("app.windows._WINTUN_SHA256", digest),
+            patch("app.windows.download_file", side_effect=download) as fetch,
+        ):
+            self.builder("x64").install_wintun()
+            self.builder("arm64").install_wintun()
+        fetch.assert_called_once()
+        self.assertEqual((self.root / "windows/app/wintun.dll").read_bytes(), b"arm64")
+
+    def test_wintun_rejects_corrupted_download_without_poisoning_cache(self):
+        cache = self.workspace / "references/windows-build"
+
+        def download(_url, destination):
+            Path(destination).write_bytes(b"corrupted download")
+
+        with (
+            patch("app.windows.download_file", side_effect=download),
+            self.assertRaises(ValueError),
+        ):
+            self.builder("x64").install_wintun()
+        self.assertEqual(list(cache.iterdir()), [])
+        self.assertFalse((self.root / "windows/app/wintun.dll").exists())
+
+    def test_wintun_rejects_tampered_cached_archive(self):
+        archive = self.workspace / "references/windows-build" / f"wintun-{_WINTUN_VERSION}.zip"
+        self._write_wintun_fixture(archive)
+        existing = self.root / "windows/app/wintun.dll"
+        existing.parent.mkdir(parents=True, exist_ok=True)
+        existing.write_bytes(b"previous")
+        with (
+            patch("app.windows._WINTUN_SHA256", "0" * 64),
+            self.assertRaises(ValueError),
+        ):
+            self.builder("x64").install_wintun()
+        self.assertEqual(existing.read_bytes(), b"previous")
+
+    def test_wintun_extracts_verified_snapshot_despite_concurrent_cache_mutation(self):
+        cache = self.workspace / "references/windows-build"
+        archive = cache / f"wintun-{_WINTUN_VERSION}.zip"
+        fixture = self.workspace / "fixture-wintun.zip"
+        digest = self._write_wintun_fixture(fixture)
+        verified_payload = fixture.read_bytes()
+        tampered = self.workspace / "tampered-wintun.zip"
+        self._write_wintun_fixture(tampered, prefix=b"tampered-")
+        tampered_payload = tampered.read_bytes()
+
+        real_replace = os.replace
+
+        def replace_then_tamper(src, dst):
+            real_replace(src, dst)
+            Path(dst).write_bytes(tampered_payload)
+
+        def download(_url, destination):
+            Path(destination).write_bytes(verified_payload)
+
+        with (
+            patch("app.windows._WINTUN_SHA256", digest),
+            patch("app.windows.download_file", side_effect=download),
+            patch("app.windows.os.replace", side_effect=replace_then_tamper),
+        ):
+            self.builder("x64").install_wintun()
+        self.assertEqual((self.root / "windows/app/wintun.dll").read_bytes(), b"x64")
+
+        archive.write_bytes(verified_payload)
+
+        def read_then_tamper(path, expected, *, max_bytes):
+            snapshot = _read_verified_bytes(path, expected, max_bytes=max_bytes)
+            path.write_bytes(tampered_payload)
+            return snapshot
+
+        with (
+            patch("app.windows._WINTUN_SHA256", digest),
+            patch("app.windows._read_verified_bytes", side_effect=read_then_tamper),
+        ):
+            self.builder("arm64").install_wintun()
+        self.assertEqual((self.root / "windows/app/wintun.dll").read_bytes(), b"arm64")
+
+    def test_wintun_rejects_oversized_archive(self):
+        archive = self.workspace / "references/windows-build" / f"wintun-{_WINTUN_VERSION}.zip"
+        digest = self._write_wintun_fixture(archive)
+        self.assertGreater(_WINTUN_MAX_BYTES, 0)
+        with (
+            patch("app.windows._WINTUN_SHA256", digest),
+            patch("app.windows._WINTUN_MAX_BYTES", 16),
+            self.assertRaises(ValueError),
+        ):
+            self.builder("x64").install_wintun()
+        self.assertFalse((self.root / "windows/app/wintun.dll").exists())
+
+    def test_wintun_pinned_sha256_is_valid_digest(self):
+        self.assertEqual(len(_WINTUN_SHA256), 64)
+        self.assertTrue(all(ch in "0123456789abcdef" for ch in _WINTUN_SHA256))
 
     def test_installer_identity_remains_stable(self):
         config = self.config.read_text()
