@@ -570,6 +570,10 @@ class PolicyEditorController extends PageCubit<PolicyEditorPageState> {
       value['ipv6Enabled'] == false &&
       strings('windows', 'excludedCidrs').any((value) => value.contains(':'));
 
+  /// Disconnecting on other Wi-Fi keeps the named connect list out of the rules.
+  bool get connectWifiInactive =>
+      draft != null && group('apple')['otherWifiAction'] == 'disconnect';
+
   bool get wifiConflict {
     if (draft == null) {
       return false;

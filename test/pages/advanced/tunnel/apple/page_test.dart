@@ -9,6 +9,7 @@ import 'package:onexray/pages/advanced/tunnel/apple/page.dart';
 import 'package:onexray/pages/advanced/tunnel/apple/wifi.dart';
 import 'package:onexray/pages/advanced/tunnel/apple/widgets.dart';
 import 'package:onexray/pages/advanced/tunnel/controller.dart';
+import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/theme.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/runtime.dart';
@@ -356,6 +357,134 @@ void main() {
         controller.draft!.original.policy.toJson()['apple']['connectWifiSsids'],
         isEmpty,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'other Wi-Fi action is chosen on the Wi-Fi page and shown on the VPN page',
+    (tester) async {
+      _phone(tester);
+      final controller = _controller(apple: {'onDemandEnabled': true});
+      await tester.pumpWidget(_app(AppleWifiView(controller: controller)));
+      Finder summary(String label) => find.descendant(
+        of: find.byType(AppleWifiPreview),
+        matching: find.text(label),
+      );
+      Future<void> choose(String action) async {
+        await _tap(tester, find.byType(ShadSelect<String>));
+        await _tap(
+          tester,
+          find.byWidgetPredicate(
+            (widget) => widget is ShadOption<String> && widget.value == action,
+          ),
+        );
+      }
+
+      expect(
+        find.descendant(
+          of: find.byType(AppleOtherWifiSection),
+          matching: find.text('Keep current connection'),
+        ),
+        findsOneWidget,
+      );
+      expect(summary('Keep current connection'), findsOneWidget);
+      expect(find.text('No Wi-Fi rules added.'), findsOneWidget);
+
+      await choose('connect');
+      expect(controller.group('apple')['otherWifiAction'], 'connect');
+      expect(summary('Connect automatically'), findsOneWidget);
+      expect(find.text('No Wi-Fi rules added.'), findsNothing);
+      await choose('disconnect');
+      expect(controller.group('apple')['otherWifiAction'], 'disconnect');
+      expect(summary('Disconnect VPN'), findsOneWidget);
+      expect(
+        controller.draft!.original.policy.toJson()['apple']['otherWifiAction'],
+        'ignore',
+      );
+
+      await tester.pumpWidget(
+        _app(
+          AppleVpnView(
+            controller: controller,
+            capabilities: _supported,
+            onEditWifi: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AppleOtherWifiSection), findsNothing);
+      // The cellular selector and the read-only summary share this label.
+      expect(summary('Disconnect VPN'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'disconnecting on other Wi-Fi keeps the connect list but stops applying it',
+    (tester) async {
+      _phone(tester);
+      final controller = _controller(
+        apple: {
+          'onDemandEnabled': true,
+          'connectWifiSsids': ['Home Wi-Fi'],
+          'disconnectWifiSsids': ['Office'],
+        },
+      );
+      await tester.pumpWidget(_app(AppleWifiView(controller: controller)));
+      final l = AppLocalizations.of(
+        tester.element(find.byType(AppleWifiView)),
+      )!;
+      Future<void> choose(String action) async {
+        await _tap(tester, find.byType(ShadSelect<String>));
+        await _tap(
+          tester,
+          find.byWidgetPredicate(
+            (widget) => widget is ShadOption<String> && widget.value == action,
+          ),
+        );
+      }
+
+      List<bool?> fields() => tester
+          .widgetList<TextField>(find.byType(TextField))
+          .map((field) => field.enabled)
+          .toList();
+      Finder summary(String label) => find.descendant(
+        of: find.byType(AppleWifiPreview),
+        matching: find.text(label),
+      );
+      expect(fields(), [true, true]);
+      expect(summary('Home Wi-Fi'), findsOneWidget);
+      expect(find.text(l.appleWifiConnectInactive), findsNothing);
+
+      await choose('disconnect');
+      expect(fields(), [false, true]);
+      final noticeFinder = find.text(l.appleWifiConnectInactive);
+      expect(noticeFinder, findsOneWidget);
+      final palette = ColorManager.palette(
+        tester.element(find.byType(AppleWifiView)),
+      );
+      expect(
+        tester.widget<Text>(noticeFinder).style?.color,
+        palette.mutedForeground,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey(true)),
+          matching: find.byIcon(LucideIcons.info),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(LucideIcons.circleAlert), findsNothing);
+      expect(summary('Home Wi-Fi'), findsNothing);
+      expect(summary('Office'), findsOneWidget);
+      expect(controller.strings('apple', 'connectWifiSsids'), ['Home Wi-Fi']);
+      expect(controller.wifiConflict, isFalse);
+
+      await choose('connect');
+      expect(fields(), [true, true]);
+      expect(find.text(l.appleWifiConnectInactive), findsNothing);
+      expect(summary('Home Wi-Fi'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
