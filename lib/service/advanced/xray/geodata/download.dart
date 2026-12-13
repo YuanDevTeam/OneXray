@@ -1,18 +1,70 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:onexray/core/errors/failure.dart';
-
 import 'package:onexray/core/network/client.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
 import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 
+class GeoDataHttpValidators {
+  final String? etag;
+  final String? lastModified;
+
+  const GeoDataHttpValidators({this.etag, this.lastModified});
+
+  bool get isEmpty => etag == null && lastModified == null;
+}
+
+class GeoDataDownloadResult {
+  final bool notModified;
+  final GeoDataHttpValidators validators;
+
+  const GeoDataDownloadResult({
+    this.notModified = false,
+    this.validators = const GeoDataHttpValidators(),
+  });
+}
+
 /// Keep every redirect HTTPS and bound downloads before indexing/publication.
-Future<void> downloadGeoData(
+Future<GeoDataDownloadResult> downloadGeoData(
   String url,
   File destination, [
   GeoDataDownloadProgress? onProgress,
-]) async {
-  var uri = GeoDataInput.httpsUri(url);
+  GeoDataHttpValidators? validators,
+]) => _downloadGeoData(
+  url,
+  destination,
+  onProgress: onProgress,
+  validators: validators,
+  resolveUri: GeoDataInput.httpsUri,
+);
+
+@visibleForTesting
+Future<GeoDataDownloadResult> downloadGeoDataForTesting(
+  String url,
+  File destination, {
+  GeoDataDownloadProgress? onProgress,
+  GeoDataHttpValidators? validators,
+  Uri Function(String value)? resolveUri,
+}) => _downloadGeoData(
+  url,
+  destination,
+  onProgress: onProgress,
+  validators: validators,
+  resolveUri: resolveUri ?? GeoDataInput.httpsUri,
+);
+
+Future<GeoDataDownloadResult> _downloadGeoData(
+  String url,
+  File destination, {
+  required GeoDataDownloadProgress? onProgress,
+  required GeoDataHttpValidators? validators,
+  required Uri Function(String value) resolveUri,
+}) async {
+  var uri = resolveUri(url);
+  final requestEtag = _sanitizeEtag(validators?.etag);
+  final requestLastModified = _sanitizeHeaderValue(validators?.lastModified);
+  final conditional = requestEtag != null || requestLastModified != null;
   await NetClient().asyncInit();
   for (var redirects = 0; redirects <= 5; redirects++) {
     final client = HttpClient()
@@ -24,6 +76,15 @@ Future<void> downloadGeoData(
         HttpHeaders.userAgentHeader,
         NetClient().downloadUserAgent,
       );
+      if (requestEtag != null) {
+        request.headers.set(HttpHeaders.ifNoneMatchHeader, requestEtag);
+      }
+      if (requestLastModified != null) {
+        request.headers.set(
+          HttpHeaders.ifModifiedSinceHeader,
+          requestLastModified,
+        );
+      }
       final response = await request.close().timeout(
         const Duration(seconds: 60),
       );
@@ -32,8 +93,23 @@ Future<void> downloadGeoData(
         if (location == null) {
           throw const FormatException('Invalid Geodata redirect');
         }
-        uri = GeoDataInput.httpsUri(uri.resolve(location).toString());
+        uri = resolveUri(uri.resolve(location).toString());
         continue;
+      }
+      if (response.statusCode == HttpStatus.notModified && conditional) {
+        await response.drain<void>();
+        return GeoDataDownloadResult(
+          notModified: true,
+          validators: GeoDataHttpValidators(
+            etag: _singleEtag(response.headers) ?? requestEtag,
+            lastModified:
+                _singleHeader(
+                  response.headers,
+                  HttpHeaders.lastModifiedHeader,
+                ) ??
+                requestLastModified,
+          ),
+        );
       }
       const limit = 512 * 1024 * 1024;
       if (response.statusCode != HttpStatus.ok) {
@@ -77,10 +153,44 @@ Future<void> downloadGeoData(
         await sink.close();
       }
       if (received == 0) throw const FormatException('Geodata file is empty');
-      return;
+      return GeoDataDownloadResult(
+        validators: GeoDataHttpValidators(
+          etag: _singleEtag(response.headers),
+          lastModified: _singleHeader(
+            response.headers,
+            HttpHeaders.lastModifiedHeader,
+          ),
+        ),
+      );
     } finally {
       client.close(force: true);
     }
   }
   throw const FormatException('Too many Geodata redirects');
+}
+
+String? _singleEtag(HttpHeaders headers) =>
+    _sanitizeEtag(_singleHeader(headers, HttpHeaders.etagHeader));
+
+String? _sanitizeEtag(String? value) {
+  final sanitized = _sanitizeHeaderValue(value);
+  if (sanitized == null) return null;
+  return RegExp(r'^(?:W/)?"[^"]*"$').hasMatch(sanitized) ? sanitized : null;
+}
+
+String? _singleHeader(HttpHeaders headers, String name) {
+  final values = headers[name];
+  if (values == null || values.length != 1) return null;
+  return _sanitizeHeaderValue(values.single);
+}
+
+String? _sanitizeHeaderValue(String? value) {
+  if (value == null) return null;
+  final trimmed = value.trim();
+  if (trimmed.isEmpty ||
+      trimmed.length > 1024 ||
+      trimmed.contains(RegExp(r'[\x00-\x1f\x7f]'))) {
+    return null;
+  }
+  return trimmed;
 }

@@ -50,7 +50,9 @@ Use the official store buttons above. See the [system requirements](https://onex
 
 ## Documentation and support
 
-[First connection](https://onexray.com/docs/getting-started/) · [Import servers](https://onexray.com/docs/servers/import/) · [Routing](https://onexray.com/docs/connect/smart-routing/) · [Configure with AI](https://onexray.com/docs/ai/) · [All documentation](https://onexray.com/docs/)
+[First connection](https://onexray.com/docs/getting-started/) · [Import servers](https://onexray.com/docs/servers/import/) · [Routing](https://onexray.com/docs/connect/smart-routing/) · [Routing data (GeoIP / GeoSite)](https://onexray.com/docs/advanced/geodata/) · [Configure with AI](https://onexray.com/docs/ai/) · [All documentation](https://onexray.com/docs/)
+
+Need regional GeoIP/GeoSite categories beyond the built-in v2fly lists (such as community lists for Russia, Iran or China)? Add any third-party HTTPS `.dat` file in **Xray → Routing data** and reference it as `ext:<file>:<category>` in Custom Routing—see [Community regional lists](https://onexray.com/docs/advanced/geodata/#community-regional-lists) (note the 50 MB iOS Network Extension memory limit for large `.dat` files).
 
 [Report a bug or request a feature](https://github.com/YuanDevTeam/OneXray/issues) with your App/Core versions and reproduction steps; remove credentials from configurations and logs. Join the [Telegram community](https://t.me/YuanDevTeam).
 

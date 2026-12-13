@@ -66,7 +66,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -81,7 +81,7 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('PRAGMA user_version = $schemaVersion');
     }),
     onUpgrade: (migrator, from, to) => transaction(() async {
-      if (from < 1 || from > 9 || to != schemaVersion) {
+      if (from < 1 || from > 10 || to != schemaVersion) {
         throw StateError('Unsupported database schema upgrade');
       }
 
@@ -144,7 +144,13 @@ class AppDatabase extends _$AppDatabase {
         await migrator.addColumn(coreConfig, coreConfig.manualGroupId);
         await migrator.addColumn(coreConfig, coreConfig.manualSortOrder);
       }
-      await migrator.addColumn(coreConfig, coreConfig.providerGeoData);
+      if (from < 10) {
+        await migrator.addColumn(coreConfig, coreConfig.providerGeoData);
+      }
+      if (from < 11) {
+        await migrator.addColumn(geoData, geoData.etag);
+        await migrator.addColumn(geoData, geoData.lastModified);
+      }
 
       // Drift writes this again after beforeOpen. Commit it with the DDL so an
       // interruption between those callbacks cannot leave the old version.

@@ -1676,6 +1676,26 @@ class $GeoDataTable extends GeoData with TableInfo<$GeoDataTable, GeoDataData> {
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _etagMeta = const VerificationMeta('etag');
+  @override
+  late final GeneratedColumn<String> etag = GeneratedColumn<String>(
+    'etag',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastModifiedMeta = const VerificationMeta(
+    'lastModified',
+  );
+  @override
+  late final GeneratedColumn<String> lastModified = GeneratedColumn<String>(
+    'last_modified',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1686,6 +1706,8 @@ class $GeoDataTable extends GeoData with TableInfo<$GeoDataTable, GeoDataData> {
     categoryCount,
     ruleCount,
     installed,
+    etag,
+    lastModified,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1759,6 +1781,21 @@ class $GeoDataTable extends GeoData with TableInfo<$GeoDataTable, GeoDataData> {
         installed.isAcceptableOrUnknown(data['installed']!, _installedMeta),
       );
     }
+    if (data.containsKey('etag')) {
+      context.handle(
+        _etagMeta,
+        etag.isAcceptableOrUnknown(data['etag']!, _etagMeta),
+      );
+    }
+    if (data.containsKey('last_modified')) {
+      context.handle(
+        _lastModifiedMeta,
+        lastModified.isAcceptableOrUnknown(
+          data['last_modified']!,
+          _lastModifiedMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1800,6 +1837,14 @@ class $GeoDataTable extends GeoData with TableInfo<$GeoDataTable, GeoDataData> {
         DriftSqlType.bool,
         data['${effectivePrefix}installed'],
       )!,
+      etag: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}etag'],
+      ),
+      lastModified: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_modified'],
+      ),
     );
   }
 
@@ -1818,6 +1863,8 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
   final int categoryCount;
   final int ruleCount;
   final bool installed;
+  final String? etag;
+  final String? lastModified;
   const GeoDataData({
     required this.id,
     required this.name,
@@ -1827,6 +1874,8 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
     required this.categoryCount,
     required this.ruleCount,
     required this.installed,
+    this.etag,
+    this.lastModified,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1839,6 +1888,12 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
     map['category_count'] = Variable<int>(categoryCount);
     map['rule_count'] = Variable<int>(ruleCount);
     map['installed'] = Variable<bool>(installed);
+    if (!nullToAbsent || etag != null) {
+      map['etag'] = Variable<String>(etag);
+    }
+    if (!nullToAbsent || lastModified != null) {
+      map['last_modified'] = Variable<String>(lastModified);
+    }
     return map;
   }
 
@@ -1852,6 +1907,10 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
       categoryCount: Value(categoryCount),
       ruleCount: Value(ruleCount),
       installed: Value(installed),
+      etag: etag == null && nullToAbsent ? const Value.absent() : Value(etag),
+      lastModified: lastModified == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastModified),
     );
   }
 
@@ -1869,6 +1928,8 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
       categoryCount: serializer.fromJson<int>(json['categoryCount']),
       ruleCount: serializer.fromJson<int>(json['ruleCount']),
       installed: serializer.fromJson<bool>(json['installed']),
+      etag: serializer.fromJson<String?>(json['etag']),
+      lastModified: serializer.fromJson<String?>(json['lastModified']),
     );
   }
   @override
@@ -1883,6 +1944,8 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
       'categoryCount': serializer.toJson<int>(categoryCount),
       'ruleCount': serializer.toJson<int>(ruleCount),
       'installed': serializer.toJson<bool>(installed),
+      'etag': serializer.toJson<String?>(etag),
+      'lastModified': serializer.toJson<String?>(lastModified),
     };
   }
 
@@ -1895,6 +1958,8 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
     int? categoryCount,
     int? ruleCount,
     bool? installed,
+    Value<String?> etag = const Value.absent(),
+    Value<String?> lastModified = const Value.absent(),
   }) => GeoDataData(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -1904,6 +1969,8 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
     categoryCount: categoryCount ?? this.categoryCount,
     ruleCount: ruleCount ?? this.ruleCount,
     installed: installed ?? this.installed,
+    etag: etag.present ? etag.value : this.etag,
+    lastModified: lastModified.present ? lastModified.value : this.lastModified,
   );
   GeoDataData copyWithCompanion(GeoDataCompanion data) {
     return GeoDataData(
@@ -1917,6 +1984,10 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
           : this.categoryCount,
       ruleCount: data.ruleCount.present ? data.ruleCount.value : this.ruleCount,
       installed: data.installed.present ? data.installed.value : this.installed,
+      etag: data.etag.present ? data.etag.value : this.etag,
+      lastModified: data.lastModified.present
+          ? data.lastModified.value
+          : this.lastModified,
     );
   }
 
@@ -1930,7 +2001,9 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
           ..write('timestamp: $timestamp, ')
           ..write('categoryCount: $categoryCount, ')
           ..write('ruleCount: $ruleCount, ')
-          ..write('installed: $installed')
+          ..write('installed: $installed, ')
+          ..write('etag: $etag, ')
+          ..write('lastModified: $lastModified')
           ..write(')'))
         .toString();
   }
@@ -1945,6 +2018,8 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
     categoryCount,
     ruleCount,
     installed,
+    etag,
+    lastModified,
   );
   @override
   bool operator ==(Object other) =>
@@ -1957,7 +2032,9 @@ class GeoDataData extends DataClass implements Insertable<GeoDataData> {
           other.timestamp == this.timestamp &&
           other.categoryCount == this.categoryCount &&
           other.ruleCount == this.ruleCount &&
-          other.installed == this.installed);
+          other.installed == this.installed &&
+          other.etag == this.etag &&
+          other.lastModified == this.lastModified);
 }
 
 class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
@@ -1969,6 +2046,8 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
   final Value<int> categoryCount;
   final Value<int> ruleCount;
   final Value<bool> installed;
+  final Value<String?> etag;
+  final Value<String?> lastModified;
   const GeoDataCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -1978,6 +2057,8 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
     this.categoryCount = const Value.absent(),
     this.ruleCount = const Value.absent(),
     this.installed = const Value.absent(),
+    this.etag = const Value.absent(),
+    this.lastModified = const Value.absent(),
   });
   GeoDataCompanion.insert({
     this.id = const Value.absent(),
@@ -1988,6 +2069,8 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
     required int categoryCount,
     required int ruleCount,
     this.installed = const Value.absent(),
+    this.etag = const Value.absent(),
+    this.lastModified = const Value.absent(),
   }) : name = Value(name),
        type = Value(type),
        url = Value(url),
@@ -2003,6 +2086,8 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
     Expression<int>? categoryCount,
     Expression<int>? ruleCount,
     Expression<bool>? installed,
+    Expression<String>? etag,
+    Expression<String>? lastModified,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -2013,6 +2098,8 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
       if (categoryCount != null) 'category_count': categoryCount,
       if (ruleCount != null) 'rule_count': ruleCount,
       if (installed != null) 'installed': installed,
+      if (etag != null) 'etag': etag,
+      if (lastModified != null) 'last_modified': lastModified,
     });
   }
 
@@ -2025,6 +2112,8 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
     Value<int>? categoryCount,
     Value<int>? ruleCount,
     Value<bool>? installed,
+    Value<String?>? etag,
+    Value<String?>? lastModified,
   }) {
     return GeoDataCompanion(
       id: id ?? this.id,
@@ -2035,6 +2124,8 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
       categoryCount: categoryCount ?? this.categoryCount,
       ruleCount: ruleCount ?? this.ruleCount,
       installed: installed ?? this.installed,
+      etag: etag ?? this.etag,
+      lastModified: lastModified ?? this.lastModified,
     );
   }
 
@@ -2065,6 +2156,12 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
     if (installed.present) {
       map['installed'] = Variable<bool>(installed.value);
     }
+    if (etag.present) {
+      map['etag'] = Variable<String>(etag.value);
+    }
+    if (lastModified.present) {
+      map['last_modified'] = Variable<String>(lastModified.value);
+    }
     return map;
   }
 
@@ -2078,7 +2175,9 @@ class GeoDataCompanion extends UpdateCompanion<GeoDataData> {
           ..write('timestamp: $timestamp, ')
           ..write('categoryCount: $categoryCount, ')
           ..write('ruleCount: $ruleCount, ')
-          ..write('installed: $installed')
+          ..write('installed: $installed, ')
+          ..write('etag: $etag, ')
+          ..write('lastModified: $lastModified')
           ..write(')'))
         .toString();
   }
@@ -3638,6 +3737,8 @@ typedef $$GeoDataTableCreateCompanionBuilder = GeoDataCompanion Function({
   required int categoryCount,
   required int ruleCount,
   Value<bool> installed,
+  Value<String?> etag,
+  Value<String?> lastModified,
 });
 typedef $$GeoDataTableUpdateCompanionBuilder = GeoDataCompanion Function({
   Value<int> id,
@@ -3648,6 +3749,8 @@ typedef $$GeoDataTableUpdateCompanionBuilder = GeoDataCompanion Function({
   Value<int> categoryCount,
   Value<int> ruleCount,
   Value<bool> installed,
+  Value<String?> etag,
+  Value<String?> lastModified,
 });
 
 class $$GeoDataTableFilterComposer
@@ -3696,6 +3799,16 @@ class $$GeoDataTableFilterComposer
 
   ColumnFilters<bool> get installed => $composableBuilder(
     column: $table.installed,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get etag => $composableBuilder(
+    column: $table.etag,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastModified => $composableBuilder(
+    column: $table.lastModified,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3748,6 +3861,16 @@ class $$GeoDataTableOrderingComposer
     column: $table.installed,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get etag => $composableBuilder(
+    column: $table.etag,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastModified => $composableBuilder(
+    column: $table.lastModified,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$GeoDataTableAnnotationComposer
@@ -3784,6 +3907,14 @@ class $$GeoDataTableAnnotationComposer
 
   GeneratedColumn<bool> get installed =>
       $composableBuilder(column: $table.installed, builder: (column) => column);
+
+  GeneratedColumn<String> get etag =>
+      $composableBuilder(column: $table.etag, builder: (column) => column);
+
+  GeneratedColumn<String> get lastModified => $composableBuilder(
+    column: $table.lastModified,
+    builder: (column) => column,
+  );
 }
 
 class $$GeoDataTableTableManager
@@ -3825,6 +3956,8 @@ class $$GeoDataTableTableManager
                 Value<int> categoryCount = const Value.absent(),
                 Value<int> ruleCount = const Value.absent(),
                 Value<bool> installed = const Value.absent(),
+                Value<String?> etag = const Value.absent(),
+                Value<String?> lastModified = const Value.absent(),
               }) => GeoDataCompanion(
                 id: id,
                 name: name,
@@ -3834,6 +3967,8 @@ class $$GeoDataTableTableManager
                 categoryCount: categoryCount,
                 ruleCount: ruleCount,
                 installed: installed,
+                etag: etag,
+                lastModified: lastModified,
               ),
           createCompanionCallback:
               ({
@@ -3845,6 +3980,8 @@ class $$GeoDataTableTableManager
                 required int categoryCount,
                 required int ruleCount,
                 Value<bool> installed = const Value.absent(),
+                Value<String?> etag = const Value.absent(),
+                Value<String?> lastModified = const Value.absent(),
               }) => GeoDataCompanion.insert(
                 id: id,
                 name: name,
@@ -3854,6 +3991,8 @@ class $$GeoDataTableTableManager
                 categoryCount: categoryCount,
                 ruleCount: ruleCount,
                 installed: installed,
+                etag: etag,
+                lastModified: lastModified,
               ),
           withReferenceMapper: (p0) => p0
               .map(

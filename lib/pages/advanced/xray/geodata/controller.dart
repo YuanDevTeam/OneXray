@@ -215,12 +215,17 @@ class GeoDataController extends PageCubit<GeoDataPageState> {
     final errors = {...state.errors}..remove(key);
     emit(state.copyWith(updating: {...state.updating, key}, errors: errors));
     try {
-      if (file == null || file.id < 0) {
-        await service.updateDefaults();
-      } else {
-        await service.updateCustom(file);
+      final status = file == null || file.id < 0
+          ? await service.updateDefaults()
+          : await service.updateCustom(file);
+      if (context.mounted) {
+        _message(
+          context,
+          status == GeoDataUpdateStatus.upToDate
+              ? l.geodataUpToDate
+              : l.prototypeGeodataUpdated,
+        );
       }
-      if (context.mounted) _message(context, l.prototypeGeodataUpdated);
     } catch (error) {
       emit(
         state.copyWith(
@@ -238,13 +243,19 @@ class GeoDataController extends PageCubit<GeoDataPageState> {
     final l = AppLocalizations.of(context)!;
     emit(state.copyWith(updatingAll: true, errors: const {}));
     try {
+      final result = await service.updateAll();
       final errors = {
-        for (final entry in (await service.updateAll()).entries)
+        for (final entry in result.errors.entries)
           entry.key: appFailureMessage(l, entry.value),
       };
       emit(state.copyWith(errors: errors));
       if (errors.isEmpty && context.mounted) {
-        _message(context, l.prototypeAllGeodataUpdated);
+        _message(
+          context,
+          result.allUpToDate
+              ? l.geodataAllUpToDate
+              : l.prototypeAllGeodataUpdated,
+        );
       }
     } catch (error) {
       if (!failureCancelled(error)) {

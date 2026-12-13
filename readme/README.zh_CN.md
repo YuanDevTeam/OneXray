@@ -50,7 +50,9 @@
 
 ## 文档与支持
 
-[首次连接](https://onexray.com/zh/docs/getting-started/) · [导入服务器](https://onexray.com/zh/docs/servers/import/) · [路由配置](https://onexray.com/zh/docs/connect/smart-routing/) · [使用 AI 配置](https://onexray.com/zh/docs/ai/) · [完整文档](https://onexray.com/zh/docs/)
+[首次连接](https://onexray.com/zh/docs/getting-started/) · [导入服务器](https://onexray.com/zh/docs/servers/import/) · [路由配置](https://onexray.com/zh/docs/connect/smart-routing/) · [路由数据（GeoIP / GeoSite）](https://onexray.com/zh/docs/advanced/geodata/) · [使用 AI 配置](https://onexray.com/zh/docs/ai/) · [完整文档](https://onexray.com/zh/docs/)
+
+如需内置 v2fly 列表以外的地区 GeoIP / GeoSite 分类（例如俄罗斯、伊朗或中国社区规则库），可在 **Xray → 路由数据** 中添加第三方 HTTPS `.dat` 源，并在自定义路由中通过 `ext:<file>:<category>` 引用——详见[社区地区规则源](https://onexray.com/zh/docs/advanced/geodata/#community-regional-lists)（iOS 请注意 Network Extension 50 MB 内存限制，避免加载超大 `.dat` 文件）。
 
 [反馈问题或提出功能建议](https://github.com/YuanDevTeam/OneXray/issues)时，请附上 App / Core 版本和复现步骤，并移除配置与日志中的凭据。也可加入 [Telegram 社区](https://t.me/YuanDevTeam)。
 

@@ -36,7 +36,7 @@ void main() {
       await database.close();
 
       final upgraded = sqlite.sqlite3.open(file.path);
-      expect(upgraded.userVersion, 10);
+      expect(upgraded.userVersion, 11);
       expect(_snapshotV5(upgraded), before);
       upgraded.close();
 
@@ -129,7 +129,7 @@ void main() {
       );
       await database.close();
       final upgraded = sqlite.sqlite3.open(file.path);
-      expect(upgraded.userVersion, 10);
+      expect(upgraded.userVersion, 11);
       expect(_snapshotV3(upgraded), before);
       upgraded.close();
       final reopened = AppDatabase.forTesting(NativeDatabase(file));
@@ -150,7 +150,7 @@ void main() {
     expect(
       (await database.customSelect('PRAGMA user_version').getSingle())
           .read<int>('user_version'),
-      10,
+      11,
     );
   });
 
@@ -210,7 +210,7 @@ void main() {
             .read<String>('name'),
         'WAL-only name',
       );
-      expect(writer.userVersion, 10);
+      expect(writer.userVersion, 11);
       expect(_snapshot(writer, hasAgeKeys: true), _afterUpgrade(before));
       expect(
         file.parent.listSync().where(
@@ -221,7 +221,7 @@ void main() {
     },
   );
 
-  test('new installation creates schema 10 with empty assets and default connection configuration', () async {
+  test('new installation creates schema 11 with empty assets and default connection configuration', () async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);
 
@@ -258,7 +258,7 @@ void main() {
     expect(
       (await database.customSelect('PRAGMA user_version').getSingle())
           .read<int>('user_version'),
-      10,
+      11,
     );
   });
 
@@ -324,7 +324,7 @@ void main() {
           expect(
             (await reopened.customSelect('PRAGMA user_version').getSingle())
                 .read<int>('user_version'),
-            10,
+            11,
           );
           final subId = await reopened.subscriptionDao.insertRow(
             SubscriptionCompanion.insert(
@@ -422,7 +422,7 @@ void main() {
           expect(
             (await database.customSelect('PRAGMA user_version').getSingle())
                 .read<int>('user_version'),
-            10,
+            11,
           );
         } finally {
           await database.close();
@@ -468,7 +468,7 @@ void main() {
     await database.close();
 
     final upgraded = sqlite.sqlite3.open(file.path);
-    expect(upgraded.userVersion, 10);
+    expect(upgraded.userVersion, 11);
     expect(_snapshotV3(upgraded), before);
     upgraded.close();
 
@@ -509,7 +509,7 @@ void main() {
     await database.close();
 
     final upgraded = sqlite.sqlite3.open(file.path);
-    expect(upgraded.userVersion, 10);
+    expect(upgraded.userVersion, 11);
     expect(_snapshotV6(upgraded), before);
     upgraded.close();
     final reopened = AppDatabase.forTesting(NativeDatabase(file));
@@ -534,7 +534,7 @@ void main() {
     );
     await database.close();
     final upgraded = sqlite.sqlite3.open(file.path);
-    expect(upgraded.userVersion, 10);
+    expect(upgraded.userVersion, 11);
     expect(_snapshotV6(upgraded), before);
     upgraded.close();
     final reopened = AppDatabase.forTesting(NativeDatabase(file));
@@ -564,7 +564,7 @@ void main() {
       expect(rows.every((row) => row.manualSortOrder == 0), isTrue);
       await database.close();
       final upgraded = sqlite.sqlite3.open(file.path);
-      expect(upgraded.userVersion, 10);
+      expect(upgraded.userVersion, 11);
       expect(_snapshotV6(upgraded), before);
       upgraded.close();
       final reopened = AppDatabase.forTesting(NativeDatabase(file));
@@ -596,19 +596,46 @@ void main() {
       await database.close();
       final upgraded = sqlite.sqlite3.open(file.path);
       try {
-        expect(upgraded.userVersion, 10);
+        expect(upgraded.userVersion, 11);
       } finally {
         upgraded.close();
       }
     },
   );
 
+  test('schema 10 adds nullable Geodata HTTP validator columns without touching existing rows', () async {
+    final file = await _legacyDatabase(10);
+    final database = AppDatabase.forTesting(NativeDatabase(file));
+    final existing = (await database.geoDataDao.allSources).single;
+    expect(existing.name, 'legacy-geosite');
+    expect(existing.etag, isNull);
+    expect(existing.lastModified, isNull);
+    await database.geoDataDao.updateRow(
+      existing.copyWith(
+        etag: const Value('"v10-etag"'),
+        lastModified: const Value('Sat, 05 Dec 2026 06:36:26 GMT'),
+      ),
+    );
+    await database.close();
+    final upgraded = sqlite.sqlite3.open(file.path);
+    try {
+      expect(upgraded.userVersion, 11);
+    } finally {
+      upgraded.close();
+    }
+    final reopened = AppDatabase.forTesting(NativeDatabase(file));
+    addTearDown(reopened.close);
+    final persisted = (await reopened.geoDataDao.allSources).single;
+    expect(persisted.etag, '"v10-etag"');
+    expect(persisted.lastModified, 'Sat, 05 Dec 2026 06:36:26 GMT');
+  });
+
   test(
     'a future schema is rejected without changing the original database',
     () async {
       final file = await _legacyDatabase(2);
       final legacy = sqlite.sqlite3.open(file.path);
-      legacy.userVersion = 11;
+      legacy.userVersion = 12;
       legacy.close();
       final before = _snapshotFile(file, hasAgeKeys: true);
       final database = AppDatabase.forTesting(NativeDatabase(file));
@@ -617,7 +644,7 @@ void main() {
       expect(await file.exists(), isTrue);
       final check = sqlite.sqlite3.open(file.path);
       try {
-        expect(check.userVersion, 11);
+        expect(check.userVersion, 12);
         expect(_snapshot(check, hasAgeKeys: true), before);
       } finally {
         check.close();
@@ -777,6 +804,11 @@ Future<File> _legacyDatabase(int version) async {
         UPDATE core_config SET manual_group_id = 3, manual_sort_order = 4 WHERE id = 11;
       ''');
     }
+    if (version >= 10) {
+      database.execute(
+        'ALTER TABLE core_config ADD COLUMN provider_geo_data TEXT',
+      );
+    }
     database.execute('PRAGMA user_version = $version');
   } finally {
     database.close();
@@ -816,6 +848,8 @@ Map<String, List<List<Object?>>> _snapshotV5(sqlite.Database database) => {
               ? 'SELECT id, name, url, timestamp, age_secret_key, age_public_key, hwid_enabled, hwid FROM subscription ORDER BY id'
               : table == 'core_config'
               ? 'SELECT id, name, type, tags, data, delay, sub_id, favorite FROM core_config ORDER BY id'
+              : table == 'geo_data'
+              ? 'SELECT id, name, type, url, timestamp, category_count, rule_count, installed FROM geo_data ORDER BY id'
               : 'SELECT * FROM $table ORDER BY id',
         )
         .map((row) => row.values.toList())

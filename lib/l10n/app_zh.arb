@@ -184,6 +184,8 @@
   "geodataUpdateWaiting": "等待中",
   "geodataUpdateVerifying": "正在校验…",
   "geodataUpdateSaving": "正在保存…",
+  "geodataUpToDate": "Geodata 已是最新",
+  "geodataAllUpToDate": "全部 Geodata 已是最新",
   "routingNormalConfiguration": "常规配置",
   "routingAdvancedJson": "高级 JSON",
   "routingAdvancedTemplate": "高级路由模板",

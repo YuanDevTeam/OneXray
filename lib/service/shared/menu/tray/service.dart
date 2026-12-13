@@ -529,26 +529,34 @@ final class TrayService {
           }),
         );
       } else if (key == 'updateGeodata') {
-        final errors = await GeoDataService().updateAll();
+        final result = await GeoDataService().updateAll();
         await _notice(
-          errors.isEmpty
-              ? l.prototypeAllGeodataUpdated
+          result.errors.isEmpty
+              ? (result.allUpToDate
+                    ? l.geodataAllUpToDate
+                    : l.prototypeAllGeodataUpdated)
               : [
-                  for (final entry in errors.entries)
+                  for (final entry in result.errors.entries)
                     '${entry.key == -1 ? l.prototypeDefaultRoutingData : _data.geodata.where((row) => row.id == entry.key).firstOrNull?.name ?? entry.key}: ${appFailureMessage(l, entry.value)}',
                 ].join('\n'),
         );
       } else if (key == 'updateDefaultGeodata') {
-        await GeoDataService().updateDefaults();
-        await _notice(l.prototypeGeodataUpdated);
+        final status = await GeoDataService().updateDefaults();
+        await _notice(
+          status == GeoDataUpdateStatus.upToDate
+              ? l.geodataUpToDate
+              : l.prototypeGeodataUpdated,
+        );
       } else if (key.startsWith('updateGeodata:')) {
         final id = int.tryParse(key.substring('updateGeodata:'.length));
         final file = id == null ? null : await _db.geoDataDao.searchRow(id);
         if (file == null || file.id <= 0) {
           throw const AppFailure(FailureCategory.conflict, 'notFound');
         }
-        await GeoDataService().updateCustom(file);
-        await _notice('${file.name}.dat · ${l.prototypeGeodataUpdated}');
+        final status = await GeoDataService().updateCustom(file);
+        await _notice(
+          '${file.name}.dat · ${status == GeoDataUpdateStatus.upToDate ? l.geodataUpToDate : l.prototypeGeodataUpdated}',
+        );
       }
     } finally {
       _pendingUpdates.remove(key);

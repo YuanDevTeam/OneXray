@@ -34,10 +34,24 @@ abstract interface class GeoDataImport {
   Future<void> dispose();
 }
 
+enum GeoDataUpdateStatus { updated, upToDate }
+
+class GeoDataUpdateAllResult {
+  final Map<int, Object> errors;
+  final bool anyUpdated;
+
+  const GeoDataUpdateAllResult({
+    required this.errors,
+    required this.anyUpdated,
+  });
+
+  bool get allUpToDate => errors.isEmpty && !anyUpdated;
+}
+
 /// All installed Geodata lives directly in one flat directory. Downloads and
 /// rollback backups use short-lived sibling directories only.
 class GeoDataService {
-  Future<Map<int, Object>>? _updateAll;
+  Future<GeoDataUpdateAllResult>? _updateAll;
   static final GeoDataService _singleton = GeoDataService._(
     null,
     null,
@@ -57,15 +71,42 @@ class GeoDataService {
   factory GeoDataService.forTesting({
     required AppDatabase database,
     required String directory,
-    required Future<void> Function(String, File, GeoDataDownloadProgress?)
-    download,
+    Future<void> Function(String, File, GeoDataDownloadProgress?)? download,
+    Future<GeoDataDownloadResult> Function(
+      String,
+      File,
+      GeoDataDownloadProgress?,
+      GeoDataHttpValidators?,
+    )?
+    conditionalDownload,
     required Future<void> Function(String, String, GeoDataType) count,
     required Future<void> Function(String) copyBundled,
-  }) => GeoDataService._(database, directory, download, count, copyBundled);
+  }) {
+    assert(
+      download != null || conditionalDownload != null,
+      'Provide either download or conditionalDownload',
+    );
+    return GeoDataService._(
+      database,
+      directory,
+      conditionalDownload ??
+          (url, file, onProgress, _) async {
+            await download!(url, file, onProgress);
+            return const GeoDataDownloadResult();
+          },
+      count,
+      copyBundled,
+    );
+  }
 
   final AppDatabase? _database;
   final String? _directory;
-  final Future<void> Function(String, File, GeoDataDownloadProgress?)
+  final Future<GeoDataDownloadResult> Function(
+    String,
+    File,
+    GeoDataDownloadProgress?,
+    GeoDataHttpValidators?,
+  )
   _downloadFile;
   final Future<void> Function(String, String, GeoDataType) _count;
   final Future<void> Function(String) _copyBundled;
@@ -125,12 +166,13 @@ class GeoDataService {
     });
   }
 
-  Future<void> _download(
+  Future<GeoDataDownloadResult> _download(
     String url,
     File destination, [
     GeoDataDownloadProgress? onProgress,
+    GeoDataHttpValidators? validators,
   ]) => AppEventBus.instance.trackDownload(
-    () => _downloadFile(url, destination, onProgress),
+    () => _downloadFile(url, destination, onProgress, validators),
   );
 
   /// Each source shows its oldest active update, then a queued Waiting marker.
@@ -216,12 +258,13 @@ class GeoDataService {
     }
   }
 
-  Future<void> _downloadWithProgress(
+  Future<GeoDataDownloadResult> _downloadWithProgress(
     int id,
     Object owner,
     String url,
-    File destination,
-  ) async {
+    File destination, {
+    GeoDataHttpValidators? validators,
+  }) async {
     final fileName = p.basename(destination.path);
     late final GeoDataTransferMeter meter;
     final clock = Stopwatch()..start();
@@ -241,16 +284,38 @@ class GeoDataService {
     try {
       meter.add(clock.elapsed, received);
       report();
-      await _download(url, destination, (bytes, size) {
+      final result = await _download(url, destination, (bytes, size) {
         received = bytes;
         total = size;
         if (meter.add(clock.elapsed, bytes, total: size)) report();
-      });
+      }, validators);
+      if (result.notModified) return result;
       if (meter.flush()) report();
+      _report(id, owner, GeoDataUpdateVerifying(fileName: fileName));
+      return result;
     } finally {
       meter.close();
     }
-    _report(id, owner, GeoDataUpdateVerifying(fileName: fileName));
+  }
+
+  /// Conditional requests are sent only when both the installed DAT and its
+  /// parsed JSON index are intact, so a 304 can never preserve a damaged file.
+  Future<GeoDataHttpValidators?> _validatorsFor(GeoDataData? row) async {
+    if (row == null || !row.installed) return null;
+    final validators = GeoDataHttpValidators(
+      etag: row.etag,
+      lastModified: row.lastModified,
+    );
+    if (validators.isEmpty) return null;
+    try {
+      await _regularFile(File(p.join(_root, '${row.name}.dat')));
+      await _readIndex(File(p.join(_root, '${row.name}.json')));
+      return validators;
+    } on FormatException {
+      return null;
+    } on FileSystemException {
+      return null;
+    }
   }
 
   Future<void> ensureInstalled({bool resetOrphanedFiles = false}) =>
@@ -594,17 +659,20 @@ class GeoDataService {
 
   /// Manual updates keep independent failures, including a failed default pair.
   /// A caller may display the result, but never reconnects as part of an update.
-  Future<Map<int, Object>> updateAll() => _updateAll ??= _updates
+  Future<GeoDataUpdateAllResult> updateAll() => _updateAll ??= _updates
       .track(
         () => AppEventBus.instance.trackDownload(() async {
           const defaults = GeoDataUpdateProgress.defaultsId;
           final owner = Object();
           final errors = <int, Object>{};
+          var anyUpdated = false;
           final custom = await _db.geoDataDao.allRows;
           _queue([defaults, for (final file in custom) file.id], owner);
           try {
             try {
-              await _updateDefaults(owner);
+              if (await _updateDefaults(owner) == GeoDataUpdateStatus.updated) {
+                anyUpdated = true;
+              }
             } catch (error) {
               errors[defaults] = error;
             } finally {
@@ -615,7 +683,10 @@ class GeoDataService {
                 throw const AppFailure(FailureCategory.conflict, 'cancelled');
               }
               try {
-                await _updateCustom(file, owner);
+                if (await _updateCustom(file, owner) ==
+                    GeoDataUpdateStatus.updated) {
+                  anyUpdated = true;
+                }
               } catch (error) {
                 errors[file.id] = error;
               } finally {
@@ -625,7 +696,10 @@ class GeoDataService {
             if (_updates.isPaused) {
               throw const AppFailure(FailureCategory.conflict, 'cancelled');
             }
-            return errors;
+            return GeoDataUpdateAllResult(
+              errors: errors,
+              anyUpdated: anyUpdated,
+            );
           } finally {
             _release(owner);
           }
@@ -633,89 +707,169 @@ class GeoDataService {
       )
       .whenComplete(() => _updateAll = null);
 
-  Future<void> updateDefaults() => _updateDefaults(Object());
+  Future<GeoDataUpdateStatus> updateDefaults() => _updateDefaults(Object());
 
-  Future<void> _updateDefaults(Object owner) => _updates.track(() async {
-    const id = GeoDataUpdateProgress.defaultsId;
-    final stage = await _newStage('download-');
-    _FlatFileChange? change;
-    try {
-      final indexes = <String, XrayGeoList>{};
-      for (final source in _defaults) {
-        await _downloadWithProgress(
-          id,
-          owner,
-          source.url,
-          File(p.join(stage.path, '${source.name}.dat')),
-        );
-        indexes[source.name] = await _index(
-          stage.path,
-          source.name,
-          source.type,
-        );
-      }
-      _report(id, owner, const GeoDataUpdatePublishing());
-      await _publishUpdate(
-        [for (final source in _defaults) source.id],
-        () async => change = await _applyFiles(await _stageFiles(stage)),
-        () => _publishDefaults(_root, DateTime.now(), indexes: indexes),
-      );
-    } finally {
-      _release(owner, id);
-      if (change == null) await _deleteStage(stage);
-    }
-  });
-
-  Future<void> updateCustom(GeoDataData original) =>
-      _updateCustom(original, Object());
-
-  Future<void> _updateCustom(GeoDataData original, Object owner) =>
+  Future<GeoDataUpdateStatus> _updateDefaults(Object owner) =>
       _updates.track(() async {
-        if (original.id <= 0) {
-          throw StateError('Default routing data updates together');
-        }
-        _checkName(original.name);
-        GeoDataInput.httpsUri(original.url);
+        const id = GeoDataUpdateProgress.defaultsId;
         final stage = await _newStage('download-');
         _FlatFileChange? change;
         try {
-          await _downloadWithProgress(
-            original.id,
-            owner,
-            original.url,
-            File(p.join(stage.path, '${original.name}.dat')),
-          );
-          final index = await _index(
-            stage.path,
-            original.name,
-            _type(original.type),
-          );
-          _report(original.id, owner, const GeoDataUpdatePublishing());
-          await _publishUpdate(
-            [original.id],
-            () async => change = await _applyFiles(await _stageFiles(stage)),
-            () async {
-              final current = await _db.geoDataDao.searchRow(original.id);
-              if (current == null || current != original) {
-                throw StateError('Routing data source changed during update');
-              }
-              if (!await _db.geoDataDao.updateRow(
-                current.copyWith(
-                  timestamp: DateTime.now(),
-                  categoryCount: index.categoryCount!,
-                  ruleCount: index.ruleCount!,
-                  installed: true,
+          final rows = await _db.geoDataDao.allSources;
+          _checkDefaultRows(rows);
+          final snapshots =
+              <int, ({GeoDataData? row, GeoDataHttpValidators? validators})>{};
+          for (final source in _defaults) {
+            final row = rows.where((item) => item.id == source.id).firstOrNull;
+            snapshots[source.id] = (
+              row: row,
+              validators: await _validatorsFor(row),
+            );
+          }
+          final indexes = <String, XrayGeoList>{};
+          final results = <String, GeoDataDownloadResult>{};
+          for (final source in _defaults) {
+            final downloaded = await _downloadWithProgress(
+              id,
+              owner,
+              source.url,
+              File(p.join(stage.path, '${source.name}.dat')),
+              validators: snapshots[source.id]?.validators,
+            );
+            results[source.name] = downloaded;
+            if (!downloaded.notModified) {
+              indexes[source.name] = await _index(
+                stage.path,
+                source.name,
+                source.type,
+              );
+            }
+          }
+          final validators = {
+            for (final source in _defaults)
+              source.name: results[source.name]!.validators,
+          };
+          final expectedUnchanged = {
+            for (final source in _defaults)
+              if (results[source.name]!.notModified &&
+                  snapshots[source.id]?.row != null)
+                source.id: snapshots[source.id]!.row!,
+          };
+          if (indexes.isEmpty) {
+            await withFiles(
+              () => _db.transaction(
+                () => _publishDefaults(
+                  _root,
+                  DateTime.now(),
+                  validators: validators,
+                  expectedUnchanged: expectedUnchanged,
                 ),
-              )) {
-                throw StateError('Routing data source is unavailable');
-              }
-            },
+              ),
+            );
+            return GeoDataUpdateStatus.upToDate;
+          }
+          _report(id, owner, const GeoDataUpdatePublishing());
+          await _publishUpdate(
+            [for (final source in _defaults) source.id],
+            () async => change = await _applyFiles(await _stageFiles(stage)),
+            () => _publishDefaults(
+              _root,
+              DateTime.now(),
+              indexes: indexes,
+              validators: validators,
+              expectedUnchanged: expectedUnchanged,
+            ),
           );
+          return GeoDataUpdateStatus.updated;
         } finally {
-          _release(owner, original.id);
+          _release(owner, id);
           if (change == null) await _deleteStage(stage);
         }
       });
+
+  Future<GeoDataUpdateStatus> updateCustom(GeoDataData original) =>
+      _updateCustom(original, Object());
+
+  Future<GeoDataUpdateStatus> _updateCustom(
+    GeoDataData original,
+    Object owner,
+  ) => _updates.track(() async {
+    if (original.id <= 0) {
+      throw StateError('Default routing data updates together');
+    }
+    _checkName(original.name);
+    GeoDataInput.httpsUri(original.url);
+    final stage = await _newStage('download-');
+    _FlatFileChange? change;
+    try {
+      final currentBeforeDownload = await _db.geoDataDao.searchRow(original.id);
+      final validators =
+          currentBeforeDownload != null && currentBeforeDownload == original
+          ? await _validatorsFor(currentBeforeDownload)
+          : null;
+      final downloaded = await _downloadWithProgress(
+        original.id,
+        owner,
+        original.url,
+        File(p.join(stage.path, '${original.name}.dat')),
+        validators: validators,
+      );
+      if (downloaded.notModified) {
+        await withFiles(
+          () => _db.transaction(() async {
+            final current = await _db.geoDataDao.searchRow(original.id);
+            if (current == null || current != original) {
+              throw StateError('Routing data source changed during update');
+            }
+            await _regularFile(File(p.join(_root, '${original.name}.dat')));
+            await _readIndex(File(p.join(_root, '${original.name}.json')));
+            if (!await _db.geoDataDao.updateRow(
+              current.copyWith(
+                timestamp: DateTime.now(),
+                etag: Value(downloaded.validators.etag),
+                lastModified: Value(downloaded.validators.lastModified),
+              ),
+            )) {
+              throw StateError('Routing data source is unavailable');
+            }
+          }),
+        );
+        return GeoDataUpdateStatus.upToDate;
+      }
+      final index = await _index(
+        stage.path,
+        original.name,
+        _type(original.type),
+      );
+      _report(original.id, owner, const GeoDataUpdatePublishing());
+      await _publishUpdate(
+        [original.id],
+        () async => change = await _applyFiles(await _stageFiles(stage)),
+        () async {
+          final current = await _db.geoDataDao.searchRow(original.id);
+          if (current == null || current != original) {
+            throw StateError('Routing data source changed during update');
+          }
+          if (!await _db.geoDataDao.updateRow(
+            current.copyWith(
+              timestamp: DateTime.now(),
+              categoryCount: index.categoryCount!,
+              ruleCount: index.ruleCount!,
+              installed: true,
+              etag: Value(downloaded.validators.etag),
+              lastModified: Value(downloaded.validators.lastModified),
+            ),
+          )) {
+            throw StateError('Routing data source is unavailable');
+          }
+        },
+      );
+      return GeoDataUpdateStatus.updated;
+    } finally {
+      _release(owner, original.id);
+      if (change == null) await _deleteStage(stage);
+    }
+  });
 
   Future<void> deleteGeoDat(GeoDataData row) => withFiles(() async {
     if (row.id <= 0) {
@@ -889,6 +1043,8 @@ class GeoDataService {
     String directory,
     DateTime timestamp, {
     Map<String, XrayGeoList>? indexes,
+    Map<String, GeoDataHttpValidators>? validators,
+    Map<int, GeoDataData>? expectedUnchanged,
   }) async {
     final existing = await _db.geoDataDao.allSources;
     _checkDefaultRows(existing);
@@ -898,6 +1054,11 @@ class GeoDataService {
           indexes?[source.name] ??
           await _readIndex(File(p.join(directory, '${source.name}.json')));
       final old = existing.where((row) => row.id == source.id).firstOrNull;
+      final expected = expectedUnchanged?[source.id];
+      if (expected != null && old != expected) {
+        throw StateError('Routing data source changed during update');
+      }
+      final validator = validators?[source.name];
       final next = GeoDataCompanion.insert(
         id: Value(source.id),
         name: source.name,
@@ -906,6 +1067,8 @@ class GeoDataService {
         timestamp: timestamp,
         categoryCount: index.categoryCount!,
         ruleCount: index.ruleCount!,
+        etag: Value(validator?.etag),
+        lastModified: Value(validator?.lastModified),
       );
       if (old == null) {
         await _db.geoDataDao.insertRow(next);
@@ -915,6 +1078,8 @@ class GeoDataService {
           categoryCount: index.categoryCount!,
           ruleCount: index.ruleCount!,
           installed: true,
+          etag: Value(validator?.etag),
+          lastModified: Value(validator?.lastModified),
         ),
       )) {
         throw StateError('Default routing data is unavailable');
@@ -1285,6 +1450,7 @@ final class _GeoDataImportDraft implements GeoDataImport {
   final Directory _stage;
   final List<GeoDataInput> _sources;
   final _indexes = <String, XrayGeoList>{};
+  final _validators = <String, GeoDataHttpValidators>{};
   _FlatFileChange? _change;
   bool _completed = false;
   bool _disposed = false;
@@ -1296,10 +1462,11 @@ final class _GeoDataImportDraft implements GeoDataImport {
   Future<void> _prepare() async {
     try {
       for (final source in _sources) {
-        await _files._download(
+        final downloaded = await _files._download(
           source.url,
           File(p.join(_stage.path, source.fileName)),
         );
+        _validators[source.name] = downloaded.validators;
         _indexes[source.name] = await _files._index(
           _stage.path,
           source.name,
@@ -1361,6 +1528,7 @@ final class _GeoDataImportDraft implements GeoDataImport {
           limit: 32 * 1024 * 1024,
         );
         final index = _indexes[source.name]!;
+        final validator = _validators[source.name];
         await _files._db.geoDataDao.insertRow(
           GeoDataCompanion.insert(
             name: source.name,
@@ -1369,6 +1537,8 @@ final class _GeoDataImportDraft implements GeoDataImport {
             timestamp: timestamp,
             categoryCount: index.categoryCount!,
             ruleCount: index.ruleCount!,
+            etag: Value(validator?.etag),
+            lastModified: Value(validator?.lastModified),
           ),
         );
       }

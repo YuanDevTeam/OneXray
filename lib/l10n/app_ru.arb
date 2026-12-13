@@ -184,6 +184,8 @@
   "geodataUpdateWaiting": "Ожидание",
   "geodataUpdateVerifying": "Проверка…",
   "geodataUpdateSaving": "Сохранение…",
+  "geodataUpToDate": "Geodata уже актуальны",
+  "geodataAllUpToDate": "Все Geodata уже актуальны",
   "routingNormalConfiguration": "Обычная конфигурация",
   "routingAdvancedJson": "Расширенный JSON",
   "routingAdvancedTemplate": "Расширенный шаблон маршрутизации",
