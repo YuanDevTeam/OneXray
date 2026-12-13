@@ -8,6 +8,7 @@ import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/font.dart';
 import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/pages/shared/widgets/button_progress.dart';
+import 'package:onexray/pages/shared/widgets/input_context_menu.dart';
 import 'package:onexray/pages/shared/widgets/setting_row.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -581,6 +582,7 @@ class SubscriptionFormView extends StatelessWidget {
             enabled: enabled,
             controller: controller,
             focusNode: focusNode,
+            contextMenuBuilder: appInputContextMenuBuilder,
             placeholder: hintText == null
                 ? null
                 : ExcludeSemantics(child: Text(hintText)),
