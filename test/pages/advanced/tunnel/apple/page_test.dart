@@ -9,6 +9,7 @@ import 'package:onexray/pages/advanced/tunnel/apple/page.dart';
 import 'package:onexray/pages/advanced/tunnel/apple/wifi.dart';
 import 'package:onexray/pages/advanced/tunnel/apple/widgets.dart';
 import 'package:onexray/pages/advanced/tunnel/controller.dart';
+import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/theme.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/runtime.dart';
@@ -458,7 +459,23 @@ void main() {
 
       await choose('disconnect');
       expect(fields(), [false, true]);
-      expect(find.text(l.appleWifiConnectInactive), findsOneWidget);
+      final noticeFinder = find.text(l.appleWifiConnectInactive);
+      expect(noticeFinder, findsOneWidget);
+      final palette = ColorManager.palette(
+        tester.element(find.byType(AppleWifiView)),
+      );
+      expect(
+        tester.widget<Text>(noticeFinder).style?.color,
+        palette.mutedForeground,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey(true)),
+          matching: find.byIcon(LucideIcons.info),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(LucideIcons.circleAlert), findsNothing);
       expect(summary('Home Wi-Fi'), findsNothing);
       expect(summary('Office'), findsOneWidget);
       expect(controller.strings('apple', 'connectWifiSsids'), ['Home Wi-Fi']);

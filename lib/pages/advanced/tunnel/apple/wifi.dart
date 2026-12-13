@@ -63,7 +63,7 @@ class AppleWifiView extends StatelessWidget {
                       title: connect
                           ? l.prototypeWifiConnectNetworks
                           : l.prototypeWifiDisconnectNetworks,
-                      warning: connect && controller.connectWifiInactive
+                      notice: connect && controller.connectWifiInactive
                           ? l.appleWifiConnectInactive
                           : null,
                       values: controller.strings(

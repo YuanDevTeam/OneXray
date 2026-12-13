@@ -531,14 +531,14 @@ class AppleWifiEditorSection extends StatefulWidget {
   const AppleWifiEditorSection({
     super.key,
     required this.title,
-    this.warning,
+    this.notice,
     required this.values,
     required this.otherValues,
     required this.onChanged,
     required this.enabled,
   });
   final String title;
-  final String? warning;
+  final String? notice;
   final List<String> values;
   final List<String> otherValues;
   final ValueChanged<List<String>> onChanged;
@@ -606,26 +606,26 @@ class _AppleWifiEditorSectionState extends State<AppleWifiEditorSection> {
       title: widget.title,
       padding: EdgeInsets.zero,
       children: [
-        if (widget.warning != null) ...[
+        if (widget.notice != null) ...[
           Semantics(
             liveRegion: true,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
-                  LucideIcons.circleAlert,
+                  LucideIcons.info,
                   size: 17,
-                  color: palette.destructive,
+                  color: palette.mutedForeground,
                 ),
                 SizedBox(width: mobile ? 7 : 8),
                 Expanded(
                   child: Text(
-                    widget.warning!,
+                    widget.notice!,
                     style:
                         (mobile
                                 ? AppTypography.appleWifiDescription
                                 : AppTypography.appleWifiDescriptionDesktop)
-                            .copyWith(color: palette.destructive),
+                            .copyWith(color: palette.mutedForeground),
                   ),
                 ),
               ],
