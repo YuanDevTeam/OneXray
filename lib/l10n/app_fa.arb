@@ -184,6 +184,8 @@
   "geodataUpdateWaiting": "در انتظار",
   "geodataUpdateVerifying": "در حال بررسی…",
   "geodataUpdateSaving": "در حال ذخیره…",
+  "geodataUpToDate": "Geodata در حال حاضر به‌روز است",
+  "geodataAllUpToDate": "همهٔ Geodata در حال حاضر به‌روز است",
   "routingNormalConfiguration": "پیکربندی معمولی",
   "routingAdvancedJson": "JSON پیشرفته",
   "routingAdvancedTemplate": "الگوی مسیریابی پیشرفته",

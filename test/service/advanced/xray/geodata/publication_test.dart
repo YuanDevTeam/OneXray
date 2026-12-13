@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/model/geo_data_type.dart';
+import 'package:onexray/service/advanced/xray/geodata/download.dart';
 import 'package:onexray/service/advanced/xray/geodata/model.dart';
 import 'package:onexray/service/advanced/xray/geodata/progress.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
@@ -474,8 +476,8 @@ void main() {
     };
     revision = 'two';
     failDownload = 'geosite';
-    final errors = await service.updateAll();
-    expect(errors.keys, [-1]);
+    final result = await service.updateAll();
+    expect(result.errors.keys, [-1]);
     for (final entry in defaults.entries) {
       expect(
         await File(p.join(datRoot.path, '${entry.key}.dat')).readAsString(),
@@ -576,7 +578,7 @@ void main() {
     await service.add(input());
     final row = (await db.geoDataDao.allRows).single;
     final snapshots = recordProgress();
-    expect(await service.updateAll(), isEmpty);
+    expect((await service.updateAll()).errors, isEmpty);
     expect(snapshots.first, {
       GeoDataUpdateProgress.defaultsId: isA<GeoDataUpdateWaiting>(),
       row.id: isA<GeoDataUpdateWaiting>(),
@@ -639,8 +641,8 @@ void main() {
     snapshots.clear();
     failDownload = null;
     failIndex = 'geoip';
-    final errors = await service.updateAll();
-    expect(errors.keys, [GeoDataUpdateProgress.defaultsId]);
+    final result = await service.updateAll();
+    expect(result.errors.keys, [GeoDataUpdateProgress.defaultsId]);
     expect(progressOf(snapshots, GeoDataUpdateProgress.defaultsId).phases, [
       'waiting',
       'downloading geoip.dat',
@@ -666,7 +668,7 @@ void main() {
     final single = service.updateCustom(row);
     await started.future;
     failIndex = 'custom';
-    expect((await service.updateAll()).keys, [row.id]);
+    expect((await service.updateAll()).errors.keys, [row.id]);
     expect(
       snapshots.where((snapshot) => snapshot[row.id] is GeoDataUpdateWaiting),
       isEmpty,
@@ -743,7 +745,7 @@ void main() {
     expect(service.updateProgress.value[row.id], isA<GeoDataUpdateWaiting>());
     failIndex = 'custom';
     release.complete();
-    expect((await all).keys, [row.id]);
+    expect((await all).errors.keys, [row.id]);
     expect(progressOf(snapshots, row.id).phases, [
       'waiting',
       'downloading custom.dat',
@@ -1653,4 +1655,277 @@ void main() {
       await draft.dispose();
     },
   );
+
+  group('conditional HTTP updates (304 Not Modified)', () {
+    test('default pair saves validators, skips work on 304, handles mixed 304/200, and clears validators on bundled rebuild', () async {
+      final receivedValidators = <String, GeoDataHttpValidators?>{};
+      final responseMode = <String, String>{'geoip': '200', 'geosite': '200'};
+      final responseEtags = <String, String?>{
+        'geoip': '"geoip-v1"',
+        'geosite': '"geosite-v1"',
+      };
+      final responseLastMod = <String, String?>{
+        'geoip': 'Sat, 05 Dec 2026 06:36:26 GMT',
+        'geosite': 'Sat, 05 Dec 2026 06:36:27 GMT',
+      };
+      final payloadByName = <String, String>{
+        'geoip': 'geoip-v1',
+        'geosite': 'geosite-v1',
+      };
+      var indexCalls = 0;
+
+      final conditionalService = GeoDataService.forTesting(
+        database: db,
+        directory: datRoot.path,
+        conditionalDownload: (url, file, onProgress, validators) async {
+          final name = p.basenameWithoutExtension(file.path);
+          receivedValidators[name] = validators;
+          if (responseMode[name] == '304') {
+            expect(validators, isNotNull);
+            expect(validators!.isEmpty, isFalse);
+            return GeoDataDownloadResult(
+              notModified: true,
+              validators: GeoDataHttpValidators(
+                etag: responseEtags[name] ?? validators.etag,
+                lastModified: responseLastMod[name] ?? validators.lastModified,
+              ),
+            );
+          }
+          final bytes = utf8.encode(payloadByName[name] ?? 'data');
+          onProgress?.call(0, bytes.length);
+          await file.writeAsBytes(bytes, flush: true);
+          onProgress?.call(bytes.length, bytes.length);
+          return GeoDataDownloadResult(
+            validators: GeoDataHttpValidators(
+              etag: responseEtags[name],
+              lastModified: responseLastMod[name],
+            ),
+          );
+        },
+        count: (path, name, type) async {
+          indexCalls++;
+          await count(path, name, type);
+        },
+        copyBundled: (path) async {
+          for (final name in ['geoip', 'geosite']) {
+            await File(p.join(path, '$name.dat')).writeAsString('bundled');
+          }
+        },
+      );
+
+      await conditionalService.ensureInstalled();
+      final bundledRows = await db.geoDataDao.allSources;
+      expect(
+        bundledRows.every((r) => r.etag == null && r.lastModified == null),
+        isTrue,
+      );
+
+      // 1. Initial full download stores validators.
+      indexCalls = 0;
+      expect(
+        await conditionalService.updateDefaults(),
+        GeoDataUpdateStatus.updated,
+      );
+      expect(receivedValidators['geoip'], isNull);
+      expect(receivedValidators['geosite'], isNull);
+      expect(indexCalls, 2);
+
+      final afterFirst = {
+        for (final row in await db.geoDataDao.allSources) row.name: row,
+      };
+      expect(afterFirst['geoip']!.etag, '"geoip-v1"');
+      expect(
+        afterFirst['geoip']!.lastModified,
+        'Sat, 05 Dec 2026 06:36:26 GMT',
+      );
+      expect(afterFirst['geosite']!.etag, '"geosite-v1"');
+
+      // Backdate timestamps so we can assert 304 advances them.
+      final oldTime = DateTime(2026, 1, 1);
+      for (final row in afterFirst.values) {
+        await db.geoDataDao.updateRow(row.copyWith(timestamp: oldTime));
+      }
+
+      // 2. Both 304: skips indexing and verifying/publishing progress, advances timestamp.
+      responseMode['geoip'] = '304';
+      responseMode['geosite'] = '304';
+      responseEtags['geoip'] = '"geoip-v1-refreshed"';
+      indexCalls = 0;
+      final snapshots = <Map<int, GeoDataUpdateProgress>>[];
+      void record() => snapshots.add(conditionalService.updateProgress.value);
+      conditionalService.updateProgress.addListener(record);
+      addTearDown(
+        () => conditionalService.updateProgress.removeListener(record),
+      );
+
+      expect(
+        await conditionalService.updateDefaults(),
+        GeoDataUpdateStatus.upToDate,
+      );
+      expect(receivedValidators['geoip']?.etag, '"geoip-v1"');
+      expect(receivedValidators['geosite']?.etag, '"geosite-v1"');
+      expect(indexCalls, 0);
+      expect(
+        snapshots.any(
+          (s) =>
+              s[GeoDataUpdateProgress.defaultsId] is GeoDataUpdateVerifying ||
+              s[GeoDataUpdateProgress.defaultsId] is GeoDataUpdatePublishing,
+        ),
+        isFalse,
+      );
+      final after304 = {
+        for (final row in await db.geoDataDao.allSources) row.name: row,
+      };
+      expect(after304['geoip']!.timestamp.isAfter(oldTime), isTrue);
+      expect(after304['geosite']!.timestamp.isAfter(oldTime), isTrue);
+      expect(after304['geoip']!.etag, '"geoip-v1-refreshed"');
+      expect(
+        await File(p.join(datRoot.path, 'geoip.dat')).readAsString(),
+        'geoip-v1',
+      );
+
+      // 3. Mixed: geoip 304, geosite 200 -> updates only geosite file and advances both rows.
+      for (final row in after304.values) {
+        await db.geoDataDao.updateRow(row.copyWith(timestamp: oldTime));
+      }
+      responseMode['geoip'] = '304';
+      responseMode['geosite'] = '200';
+      responseEtags['geosite'] = '"geosite-v2"';
+      payloadByName['geosite'] = 'geosite-v2';
+      indexCalls = 0;
+      expect(
+        await conditionalService.updateDefaults(),
+        GeoDataUpdateStatus.updated,
+      );
+      expect(indexCalls, 1);
+      expect(
+        await File(p.join(datRoot.path, 'geoip.dat')).readAsString(),
+        'geoip-v1',
+      );
+      expect(
+        await File(p.join(datRoot.path, 'geosite.dat')).readAsString(),
+        'geosite-v2',
+      );
+      final afterMixed = {
+        for (final row in await db.geoDataDao.allSources) row.name: row,
+      };
+      expect(afterMixed['geoip']!.timestamp.isAfter(oldTime), isTrue);
+      expect(afterMixed['geosite']!.timestamp.isAfter(oldTime), isTrue);
+      expect(afterMixed['geosite']!.etag, '"geosite-v2"');
+
+      // 4. Damaged index forces unconditional download (validators == null).
+      await File(p.join(datRoot.path, 'geoip.json')).writeAsString('{broken');
+      responseMode['geoip'] = '200';
+      responseMode['geosite'] = '304';
+      receivedValidators.clear();
+      expect(
+        await conditionalService.updateDefaults(),
+        GeoDataUpdateStatus.updated,
+      );
+      expect(receivedValidators['geoip'], isNull);
+      expect(receivedValidators['geosite']?.etag, '"geosite-v2"');
+
+      // 5. Missing default file rebuild clears saved validators back to null.
+      await File(p.join(datRoot.path, 'geoip.dat')).delete();
+      await conditionalService.ensureInstalled();
+      final rebuilt = await db.geoDataDao.allSources;
+      expect(
+        rebuilt.every((r) => r.etag == null && r.lastModified == null),
+        isTrue,
+      );
+    });
+
+    test('custom add stores validators, 304 skips indexing, 200 without headers clears them, and updateAll reports allUpToDate', () async {
+      final received = <String, GeoDataHttpValidators?>{};
+      var mode = '200';
+      String? serverEtag = '"custom-v1"';
+      String? serverLastMod = 'Sat, 05 Dec 2026 06:36:26 GMT';
+      var indexCalls = 0;
+
+      final conditionalService = GeoDataService.forTesting(
+        database: db,
+        directory: datRoot.path,
+        conditionalDownload: (url, file, onProgress, validators) async {
+          final name = p.basenameWithoutExtension(file.path);
+          received[name] = validators;
+          if (mode == '304') {
+            return GeoDataDownloadResult(
+              notModified: true,
+              validators: GeoDataHttpValidators(
+                etag: validators?.etag,
+                lastModified: validators?.lastModified,
+              ),
+            );
+          }
+          await file.writeAsString('payload-$name', flush: true);
+          return GeoDataDownloadResult(
+            validators: GeoDataHttpValidators(
+              etag: serverEtag,
+              lastModified: serverLastMod,
+            ),
+          );
+        },
+        count: (path, name, type) async {
+          indexCalls++;
+          await count(path, name, type);
+        },
+        copyBundled: (path) async {
+          for (final name in ['geoip', 'geosite']) {
+            await File(p.join(path, '$name.dat')).writeAsString('bundled');
+          }
+        },
+      );
+
+      await conditionalService.ensureInstalled();
+      await conditionalService.updateDefaults();
+      await conditionalService.add(input());
+
+      final row = (await db.geoDataDao.allRows).single;
+      expect(row.etag, '"custom-v1"');
+      expect(row.lastModified, 'Sat, 05 Dec 2026 06:36:26 GMT');
+
+      // Backdate timestamp and hit 304 on updateCustom.
+      final oldTime = DateTime(2026, 1, 1);
+      await db.geoDataDao.updateRow(row.copyWith(timestamp: oldTime));
+      final datedRow = (await db.geoDataDao.allRows).single;
+      mode = '304';
+      indexCalls = 0;
+      expect(
+        await conditionalService.updateCustom(datedRow),
+        GeoDataUpdateStatus.upToDate,
+      );
+      expect(received['custom']?.etag, '"custom-v1"');
+      expect(indexCalls, 0);
+      final after304 = (await db.geoDataDao.allRows).single;
+      expect(after304.timestamp.isAfter(oldTime), isTrue);
+
+      // updateAll with everything returning 304 reports allUpToDate == true.
+      final allUpToDate = await conditionalService.updateAll();
+      expect(allUpToDate.errors, isEmpty);
+      expect(allUpToDate.allUpToDate, isTrue);
+
+      // 200 without validators clears stale headers on the row.
+      mode = '200';
+      serverEtag = null;
+      serverLastMod = null;
+      final current = (await db.geoDataDao.allRows).single;
+      expect(
+        await conditionalService.updateCustom(current),
+        GeoDataUpdateStatus.updated,
+      );
+      final cleared = (await db.geoDataDao.allRows).single;
+      expect(cleared.etag, isNull);
+      expect(cleared.lastModified, isNull);
+
+      // Pending (uninstalled) custom row never sends conditional headers.
+      final pending = cleared.copyWith(
+        installed: false,
+        etag: const Value('"stale"'),
+      );
+      await db.geoDataDao.updateRow(pending);
+      received.clear();
+      await conditionalService.updateCustom(pending);
+      expect(received['custom'], isNull);
+    });
+  });
 }

@@ -63,7 +63,7 @@ void main() {
       expect(controller.state.fileBusy(-1), isFalse);
       expect(controller.state.formBusy, isFalse);
       expect(controller.state.canUpdateAll, isFalse);
-      service.pending[42]!.complete();
+      service.pending[42]!.complete(GeoDataUpdateStatus.updated);
       await firstUpdate;
       expect(controller.state.fileBusy(42), isFalse);
       expect(controller.state.fileBusy(43), isTrue);
@@ -72,6 +72,50 @@ void main() {
       expect(controller.state.errors[43], isNotNull);
       expect(controller.state.fileBusy(43), isFalse);
       expect(controller.state.canUpdateAll, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Geodata controller shows up-to-date messages when updates return 304',
+    (tester) async {
+      final custom = _file(42, 'custom', 100);
+      final service = _PendingGeoDataService([custom])
+        ..defaultsStatus = GeoDataUpdateStatus.upToDate
+        ..allResult = const GeoDataUpdateAllResult(
+          errors: {},
+          anyUpdated: false,
+        );
+      final controller = GeoDataController(service: service);
+      addTearDown(controller.close);
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalePolicy.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (value) {
+                context = value;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      await controller.initialize();
+      await tester.pump();
+
+      await controller.update(context, null);
+      await tester.pump();
+      expect(find.text('Geodata is already up to date'), findsOneWidget);
+
+      ScaffoldMessenger.of(context).clearSnackBars();
+      await tester.pump();
+      await controller.updateAll(context);
+      await tester.pump();
+      expect(find.text('All Geodata is already up to date'), findsOneWidget);
+
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -680,7 +724,7 @@ class _PendingGeoDataService implements GeoDataService {
 
   final List<PublishedGeoData> files;
   final calls = <int>[];
-  final pending = <int, Completer<void>>{};
+  final pending = <int, Completer<GeoDataUpdateStatus>>{};
 
   @override
   final _ProgressNotifier updateProgress = _ProgressNotifier();
@@ -708,11 +752,29 @@ class _PendingGeoDataService implements GeoDataService {
   StreamController<List<GeoDataData>>? pendingRows;
 
   @override
-  Future<void> updateCustom(GeoDataData original) {
+  Future<GeoDataUpdateStatus> updateCustom(GeoDataData original) {
     calls.add(original.id);
     return AppEventBus.instance.trackDownload(
-      () => (pending[original.id] = Completer<void>()).future,
+      () => (pending[original.id] = Completer<GeoDataUpdateStatus>()).future,
     );
+  }
+
+  GeoDataUpdateStatus defaultsStatus = GeoDataUpdateStatus.updated;
+  GeoDataUpdateAllResult allResult = const GeoDataUpdateAllResult(
+    errors: {},
+    anyUpdated: true,
+  );
+
+  @override
+  Future<GeoDataUpdateStatus> updateDefaults() async {
+    calls.add(-1);
+    return defaultsStatus;
+  }
+
+  @override
+  Future<GeoDataUpdateAllResult> updateAll() async {
+    calls.add(0);
+    return allResult;
   }
 
   @override

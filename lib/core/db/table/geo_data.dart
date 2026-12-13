@@ -16,4 +16,8 @@ class GeoData extends Table {
   IntColumn get ruleCount => integer()();
 
   BoolColumn get installed => boolean().withDefault(const Constant(true))();
+
+  TextColumn get etag => text().nullable()();
+
+  TextColumn get lastModified => text().nullable()();
 }

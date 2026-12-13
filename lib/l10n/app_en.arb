@@ -207,6 +207,8 @@
   "geodataUpdateWaiting": "Waiting",
   "geodataUpdateVerifying": "Verifying…",
   "geodataUpdateSaving": "Saving…",
+  "geodataUpToDate": "Geodata is already up to date",
+  "geodataAllUpToDate": "All Geodata is already up to date",
   "routingNormalConfiguration": "Normal configuration",
   "routingAdvancedJson": "Advanced JSON",
   "routingAdvancedTemplate": "Advanced routing template",
