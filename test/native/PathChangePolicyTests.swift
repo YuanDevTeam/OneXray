@@ -293,6 +293,23 @@ final class PathChangePolicyTests: XCTestCase {
         XCTAssertEqual(h.policy.baseline, cellular)
     }
 
+    func testWakeDuringPendingSettleCoalescesIntoOneFullReset() {
+        var h = harness(starting: wifi)
+        // A path change starts settling right before a long sleep.
+        h.callback(cellular, at: 10)
+        // On wake, drain() accounts for sleep before tick() runs.
+        XCTAssertTrue(h.woke(after: 200, at: 211.5))
+        // The wake starts a fresh post-wake settle delay rather than expiring against the pre-sleep burstStart.
+        XCTAssertEqual(h.run(until: 212.9), [])
+        XCTAssertEqual(h.run(until: 260), [213.0])
+        // Both the pre-sleep baseline and the unsettled pre-sleep path are stale, so no address is kept.
+        XCTAssertEqual(h.previous, [[wifi, cellular]])
+        XCTAssertNil(PathChangePolicy.keepLocalAddrs(previous: [wifi, cellular], current: cellular,
+                                                     addresses: ["198.51.100.7"]))
+        XCTAssertEqual(h.policy.baseline, cellular)
+        XCTAssertNil(h.policy.nextDue)
+    }
+
     func testWakeResetIsDeferredByTheResetInterval() {
         var h = harness(starting: wifi)
         h.callback(cellular, at: 10)

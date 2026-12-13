@@ -401,6 +401,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// The monitor measures the sleep itself and resets Core's connections when
     /// it was long enough to stall them.
     override func wake() {
+        super.wake()
         Self.stateQueue.async {
             self.pathMonitor?.monitor.noteWake()
         }

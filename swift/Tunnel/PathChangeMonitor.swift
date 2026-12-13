@@ -133,6 +133,7 @@ final class PathChangeMonitor: @unchecked Sendable {
 
     private func drain() {
         guard !cancelled, let onReset else { return }
+        accountForSleep()
         // After the first callback, read the monitor's current path so the gateways and
         // interface order are as fresh as the addresses read from getifaddrs().
         let current = path == nil ? nil : Self.read(monitor.currentPath)

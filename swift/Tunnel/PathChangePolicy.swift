@@ -120,10 +120,14 @@ struct PathChangePolicy: Sendable {
         guard seeded, slept >= tunables.minSleep else { return false }
         staleAfterSleep = true
         // Offline: the settle delay starts with the path that returns.
-        guard latest != nil else { return true }
-        let start = burstStart ?? now
-        burstStart = start
-        settleDue = min(now + tunables.settleDelay, start + tunables.maxBurst)
+        guard let latest else { return true }
+        // If a path change started before the sleep, connections opened on it
+        // before sleep are stale too and must not be kept after waking.
+        if latest != baseline, !strayed.contains(latest) {
+            strayed.append(latest)
+        }
+        burstStart = now
+        settleDue = now + tunables.settleDelay
         return true
     }
 
