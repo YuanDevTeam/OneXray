@@ -149,6 +149,17 @@ class SettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final inSection = _SectionRows.contains(context);
+    final effectivePadding =
+        contentPadding ??
+        (inSection
+            ? const EdgeInsets.symmetric(vertical: AppSpacing.rowVertical)
+            : const EdgeInsets.all(AppSpacing.rowVertical));
+    final highlightOutset =
+        inSection &&
+            effectivePadding.resolve(Directionality.of(context)).horizontal == 0
+        ? AppSpacing.rowHighlightOutset
+        : 0.0;
     final rowHeight =
         minHeight ??
         (MediaQuery.sizeOf(context).width <= AppLayout.mobileBreakpoint
@@ -164,11 +175,7 @@ class SettingRow extends StatelessWidget {
               ),
       ),
       child: Padding(
-        padding:
-            contentPadding ??
-            (_SectionRows.contains(context)
-                ? const EdgeInsets.symmetric(vertical: AppSpacing.rowVertical)
-                : const EdgeInsets.all(AppSpacing.rowVertical)),
+        padding: effectivePadding,
         child: Row(
           children: [
             if (leading != null) ...[
@@ -216,8 +223,17 @@ class SettingRow extends StatelessWidget {
     );
     // InkWell supplies the tap action, but not a button role. Keep descendant
     // controls as separate semantic nodes; do not merge or exclude them.
+    // Section rows omit their own Material so widened ink paints on the card's
+    // Material instead of clipping to the row's content width.
     final row = onTap == null || !enabled
         ? content
+        : highlightOutset > 0
+        ? _SectionRowInkWell(
+            horizontalOutset: highlightOutset,
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+            child: content,
+          )
         : Material(
             type: MaterialType.transparency,
             child: InkWell(
@@ -303,6 +319,28 @@ class SettingRow extends StatelessWidget {
   IconThemeData _iconTheme(BuildContext context) {
     return IconThemeData(size: 20, color: ColorManager.secondaryText(context));
   }
+}
+
+/// Widens section-row ink highlights into the card's horizontal padding while
+/// keeping row icons and titles aligned with the section heading.
+class _SectionRowInkWell extends InkWell {
+  final double horizontalOutset;
+
+  const _SectionRowInkWell({
+    required this.horizontalOutset,
+    super.onTap,
+    super.borderRadius,
+    super.child,
+  });
+
+  @override
+  RectCallback getRectCallback(RenderBox referenceBox) =>
+      () => Rect.fromLTRB(
+        -horizontalOutset,
+        0,
+        referenceBox.size.width + horizontalOutset,
+        referenceBox.size.height,
+      );
 }
 
 class SwitchSettingRow extends StatelessWidget {
