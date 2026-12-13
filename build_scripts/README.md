@@ -84,12 +84,13 @@ uses the `xcode-27` label; `macos-27` is not an available runner label.
 | [Microsoft Store](../.github/workflows/publish-microsoft-store.yml) | One Windows job downloads the Build metadata and Store packages, then bundles the two MSIX files selected by the verifier. |
 | [WinGet](../.github/workflows/update-winget.yml): `winget` | Rust, uv and cargo-install Actions provide tooling; Komac and the manifest helper retain release checks, generation and submission. |
 
-The shared [Flutter Action](../.github/actions/setup-flutter/action.yml) uses
-[subosito/flutter-action](https://github.com/subosito/flutter-action) for macOS
-and x64 hosts. Windows/Linux ARM64 have no stable SDK archives in Flutter's
-release index, so `actions/checkout` obtains `flutter/flutter@stable` and Flutter
-bootstraps its native Dart SDK. Both paths expose `FLUTTER_ROOT`, `PUB_CACHE` and
-the Pub executable directory for Flutter tooling.
+The shared [Flutter Action](../.github/actions/setup-flutter/action.yml) clones
+`flutter/flutter@stable` directly into `RUNNER_TEMP/flutter-sdk` (outside
+`GITHUB_WORKSPACE`) and lets Flutter bootstrap its native Dart SDK on every
+host OS and architecture (macOS, Linux x64/ARM64, and Windows x64/ARM64). This
+avoids archive-index gaps on Windows/Linux ARM64 and third-party unpacker
+dependencies on Windows, while exposing `FLUTTER_ROOT`, `PUB_CACHE` and the Pub
+executable directory for Flutter tooling.
 
 [setup-uv](https://github.com/astral-sh/setup-uv) replaces pip-based installation.
 [release-downloader](https://github.com/robinraju/release-downloader) handles

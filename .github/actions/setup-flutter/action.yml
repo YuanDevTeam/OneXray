@@ -1,41 +1,31 @@
 name: Setup Flutter
-description: Install stable Flutter on all OneXray build hosts
+description: Install stable Flutter on all OneXray CI hosts
 
 runs:
   using: composite
   steps:
-    - name: Install Flutter SDK
-      if: runner.os == 'macOS' || runner.arch != 'ARM64'
-      uses: subosito/flutter-action@v2
-      with:
-        channel: stable
-
-    # The stable release archive index has no Windows/Linux ARM64 SDKs.
-    # Checkout lets Flutter bootstrap the native Dart SDK on those hosts.
-    - name: Checkout Flutter for ARM64
-      if: runner.os != 'macOS' && runner.arch == 'ARM64'
-      uses: actions/checkout@v7
-      with:
-        repository: flutter/flutter
-        ref: stable
-        fetch-tags: true
-        path: references/flutter-sdk
-        persist-credentials: false
-
-    - name: Configure Flutter paths for ARM64
-      if: runner.os != 'macOS' && runner.arch == 'ARM64'
+    - name: Configure Flutter paths
       uses: actions/github-script@v9
       with:
         script: |
           const path = require('node:path');
-          const flutterRoot = path.join(process.env.GITHUB_WORKSPACE, 'references', 'flutter-sdk');
+          const flutterRoot = path.join(process.env.RUNNER_TEMP, 'flutter-sdk');
           const pubCache = path.join(process.env.RUNNER_TEMP, 'flutter-pub-cache');
           core.exportVariable('FLUTTER_ROOT', flutterRoot);
           core.exportVariable('PUB_CACHE', pubCache);
           core.addPath(path.join(flutterRoot, 'bin'));
           core.addPath(path.join(pubCache, 'bin'));
 
-    - name: Bootstrap the Flutter checkout for ARM64
-      if: runner.os != 'macOS' && runner.arch == 'ARM64'
+    # Clone flutter/flutter@stable directly outside GITHUB_WORKSPACE so every
+    # OS and architecture (including Windows/Linux ARM64 and validate.yml)
+    # shares one path and lets Flutter bootstrap its own native Dart SDK.
+    - name: Clone Flutter SDK
+      shell: bash
+      run: |
+        rm -rf "$FLUTTER_ROOT"
+        git clone --branch stable --single-branch --depth 1 -c core.longpaths=true \
+          https://github.com/flutter/flutter.git "$FLUTTER_ROOT"
+
+    - name: Bootstrap Flutter SDK
       shell: bash
       run: flutter --version
