@@ -50,7 +50,9 @@
 
 ## Документация и поддержка
 
-[Первое подключение](https://onexray.com/ru/docs/getting-started/) · [Импорт серверов](https://onexray.com/ru/docs/servers/import/) · [Маршрутизация](https://onexray.com/ru/docs/connect/smart-routing/) · [Настройка с помощью ИИ](https://onexray.com/ru/docs/ai/) · [Вся документация](https://onexray.com/ru/docs/)
+[Первое подключение](https://onexray.com/ru/docs/getting-started/) · [Импорт серверов](https://onexray.com/ru/docs/servers/import/) · [Маршрутизация](https://onexray.com/ru/docs/connect/smart-routing/) · [Данные маршрутизации (GeoIP / GeoSite)](https://onexray.com/ru/docs/advanced/geodata/) · [Настройка с помощью ИИ](https://onexray.com/ru/docs/ai/) · [Вся документация](https://onexray.com/ru/docs/)
+
+Если нужны региональные категории GeoIP/GeoSite сверх встроенных списков v2fly (например, списки сообщества для России, Ирана или Китая), добавьте сторонний HTTPS-файл `.dat` в **Xray → Данные маршрутизации** и используйте `ext:<file>:<category>` в пользовательской маршрутизации — см. [Региональные списки сообщества](https://onexray.com/ru/docs/advanced/geodata/#community-regional-lists) (учитывайте лимит памяти 50 МБ сетевого расширения iOS для крупных `.dat`-файлов).
 
 [Сообщая об ошибке или предлагая функцию](https://github.com/YuanDevTeam/OneXray/issues), укажите версии приложения/Core и шаги воспроизведения; удалите учётные данные из конфигураций и журналов. Присоединяйтесь к [сообществу Telegram](https://t.me/YuanDevTeam).
 
