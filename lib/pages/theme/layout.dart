@@ -68,6 +68,7 @@ abstract final class AppSpacing {
   static const sectionHeaderVertical = 16.0;
   static const rowVertical = 12.0;
   static const rowIconGap = 12.0;
+  static const rowHighlightOutset = 12.0;
   static double advancedDesktopGutter(double viewportWidth) => page;
   static const page = 28.0;
   static const desktopPageTop = 24.0;

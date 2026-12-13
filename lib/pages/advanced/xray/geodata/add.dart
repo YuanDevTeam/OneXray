@@ -5,6 +5,7 @@ import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/advanced/xray/geodata/controller.dart';
 import 'package:onexray/pages/shared/widgets/app_activity.dart';
 import 'package:onexray/pages/shared/widgets/button_progress.dart';
+import 'package:onexray/pages/shared/widgets/input_context_menu.dart';
 import 'package:onexray/pages/shared/widgets/page_action_bar.dart';
 import 'package:onexray/pages/shared/widgets/page_app_bar.dart';
 import 'package:onexray/pages/shared/widgets/setting_row.dart';
@@ -101,6 +102,7 @@ class GeoDataAddPage extends StatelessWidget {
                       ShadInput(
                         key: const ValueKey('geodata-source-name'),
                         controller: controller.name,
+                        contextMenuBuilder: appInputContextMenuBuilder,
                         enabled: !state.formBusy,
                         autofocus: true,
                         autocorrect: false,
@@ -122,6 +124,7 @@ class GeoDataAddPage extends StatelessWidget {
                       ShadInput(
                         key: const ValueKey('geodata-source-url'),
                         controller: controller.url,
+                        contextMenuBuilder: appInputContextMenuBuilder,
                         enabled: !state.formBusy,
                         keyboardType: TextInputType.url,
                         autocorrect: false,

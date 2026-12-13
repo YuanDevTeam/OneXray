@@ -1,9 +1,11 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/pages/shared/widgets/section.dart';
 import 'package:onexray/pages/shared/widgets/setting_row.dart';
 import 'package:onexray/pages/shared/widgets/settings_page.dart';
+import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/pages/theme/theme.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -459,6 +461,155 @@ void main() {
     expect(enabled, isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  for (final direction in TextDirection.values) {
+    testWidgets(
+      'section row hover highlight extends 12px into card padding in $direction',
+      (tester) async {
+        const leadingKey = ValueKey('hover-leading-icon');
+        await _pumpSection(
+          tester,
+          SettingSection(
+            title: 'Xray tools',
+            icon: LucideIcons.settings,
+            padding: EdgeInsets.zero,
+            children: [
+              SettingRow(
+                title: 'Diagnostics',
+                leading: const Icon(LucideIcons.activity, key: leadingKey),
+                showChevron: true,
+                onTap: () {},
+              ),
+              SettingRow(
+                title: 'Routing',
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                showChevron: true,
+                onTap: () {},
+              ),
+            ],
+          ),
+          direction: direction,
+        );
+
+        final cardMaterial = find.descendant(
+          of: find.byType(ShadCard),
+          matching: find.byType(Material),
+        );
+        expect(cardMaterial, findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(SettingRow),
+            matching: find.byType(Material),
+          ),
+          findsNothing,
+        );
+
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        addTearDown(gesture.removePointer);
+        await gesture.addPointer(location: Offset.zero);
+        await tester.pump();
+
+        for (final label in ['Diagnostics', 'Routing']) {
+          final rowFinder = find.ancestor(
+            of: find.text(label),
+            matching: find.byType(SettingRow),
+          );
+          final rowRect = tester.getRect(rowFinder);
+          final cardInner = _cardInnerRect(tester);
+          await gesture.moveTo(rowRect.center);
+          await tester.pumpAndSettle();
+
+          final expected = RRect.fromRectAndRadius(
+            Rect.fromLTRB(
+              rowRect.left - cardInner.left - AppSpacing.rowHighlightOutset,
+              rowRect.top - cardInner.top,
+              rowRect.right - cardInner.left + AppSpacing.rowHighlightOutset,
+              rowRect.bottom - cardInner.top,
+            ),
+            const Radius.circular(AppRadii.control),
+          );
+          expect(cardMaterial, paints..rrect(rrect: expected));
+          expect(expected.left, closeTo(6, .01));
+          expect(cardInner.width - expected.right, closeTo(6, .01));
+        }
+
+        final headingIcon = tester.getRect(find.byIcon(LucideIcons.settings));
+        final rowIcon = tester.getRect(find.byKey(leadingKey));
+        if (direction == TextDirection.ltr) {
+          expect(rowIcon.left, closeTo(headingIcon.left, .01));
+        } else {
+          expect(rowIcon.right, closeTo(headingIcon.right, .01));
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'standalone rows and rows with explicit horizontal padding keep own bounds',
+    (tester) async {
+      await _pumpSection(
+        tester,
+        Column(
+          children: [
+            SettingRow(
+              key: const ValueKey('standalone-row'),
+              title: 'Standalone',
+              onTap: () {},
+            ),
+            SettingSection(
+              title: 'Explicit horizontal padding',
+              padding: EdgeInsets.zero,
+              children: [
+                SettingRow(
+                  key: const ValueKey('padded-section-row'),
+                  title: 'Padded',
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 12,
+                  ),
+                  onTap: () {},
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(gesture.removePointer);
+      await gesture.addPointer(location: Offset.zero);
+      await tester.pump();
+
+      for (final key in const [
+        ValueKey('standalone-row'),
+        ValueKey('padded-section-row'),
+      ]) {
+        final rowFinder = find.byKey(key);
+        final rowMaterial = find.descendant(
+          of: rowFinder,
+          matching: find.byType(Material),
+        );
+        expect(rowMaterial, findsOneWidget);
+        final rowRect = tester.getRect(rowFinder);
+        await gesture.moveTo(rowRect.center);
+        await tester.pumpAndSettle();
+
+        expect(
+          rowMaterial,
+          paints..rrect(
+            rrect: RRect.fromRectAndRadius(
+              Offset.zero & rowRect.size,
+              const Radius.circular(AppRadii.control),
+            ),
+          ),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _pumpSection(

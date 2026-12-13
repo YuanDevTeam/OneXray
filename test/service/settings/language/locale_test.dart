@@ -6,6 +6,7 @@ import 'package:onexray/service/shared/event_bus/enum.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/settings/language/locale.dart';
 import 'package:onexray/service/settings/language/service.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 // ignore: depend_on_referenced_packages
@@ -147,13 +148,37 @@ void main() {
       addTearDown(bus.close);
       const probe = ValueKey('locale-probe');
 
-      for (final (language, expected) in const [
-        (LanguageCode.system, AppLocalePolicy.traditionalChinese),
-        (LanguageCode.zh, AppLocalePolicy.simplifiedChinese),
-        (LanguageCode.zhHant, AppLocalePolicy.traditionalChinese),
-        (LanguageCode.en, AppLocalePolicy.english),
-        (LanguageCode.ru, Locale("ru")),
-        (LanguageCode.fa, Locale("fa")),
+      for (final (language, expected, expectedShadInput) in const [
+        (
+          LanguageCode.system,
+          AppLocalePolicy.traditionalChinese,
+          ('剪下', '複製', '貼上', '全選'),
+        ),
+        (
+          LanguageCode.zh,
+          AppLocalePolicy.simplifiedChinese,
+          ('剪切', '复制', '粘贴', '全选'),
+        ),
+        (
+          LanguageCode.zhHant,
+          AppLocalePolicy.traditionalChinese,
+          ('剪下', '複製', '貼上', '全選'),
+        ),
+        (
+          LanguageCode.en,
+          AppLocalePolicy.english,
+          ('Cut', 'Copy', 'Paste', 'Select All'),
+        ),
+        (
+          LanguageCode.ru,
+          Locale("ru"),
+          ('Вырезать', 'Копировать', 'Вставить', 'Выбрать всё'),
+        ),
+        (
+          LanguageCode.fa,
+          Locale("fa"),
+          ('برش', 'کپی', 'چسباندن', 'انتخاب همه'),
+        ),
       ]) {
         await bus.updateLanguageCode(language);
         await tester.pumpWidget(
@@ -171,6 +196,13 @@ void main() {
         final context = tester.element(find.byKey(probe));
         expect(Localizations.localeOf(context), expected);
         expect(language.locale, expected);
+        final shadInput = ShadLocalizations.of(context).input;
+        expect((
+          shadInput.cut,
+          shadInput.copy,
+          shadInput.paste,
+          shadInput.selectAll,
+        ), expectedShadInput);
         expect(
           AppLocalizations.of(context)!.localeName,
           appLocalizationsNoContext().localeName,

@@ -4,6 +4,7 @@ import 'package:onexray/pages/shared/widgets/app_activity.dart';
 import 'package:onexray/core/model/geo_dat.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/advanced/xray/geodata/controller.dart';
+import 'package:onexray/pages/shared/widgets/input_context_menu.dart';
 import 'package:onexray/pages/shared/widgets/page_app_bar.dart';
 import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/font.dart';
@@ -177,6 +178,8 @@ class _GeoDataFilePageState extends State<GeoDataFilePage> {
                                             child: ShadInput(
                                               onChanged:
                                                   controller.searchChanged,
+                                              contextMenuBuilder:
+                                                  appInputContextMenuBuilder,
                                               gap: 10,
                                               style: AppTypography.geodataBody,
                                               placeholderStyle: AppTypography

@@ -15,6 +15,7 @@ import 'package:onexray/pages/theme/font.dart';
 import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/pages/shared/widgets/app_activity.dart';
 import 'package:onexray/pages/shared/widgets/button_progress.dart';
+import 'package:onexray/pages/shared/widgets/input_context_menu.dart';
 import 'package:onexray/pages/shared/widgets/outbound_json_editor.dart';
 import 'package:onexray/pages/shared/widgets/json_editor_workspace.dart';
 import 'package:onexray/service/servers/import.dart';
@@ -288,6 +289,7 @@ class ServerImportFormPage extends StatelessWidget {
                   textDirection: TextDirection.ltr,
                   child: ShadInput(
                     controller: controller.text,
+                    contextMenuBuilder: appInputContextMenuBuilder,
                     placeholder: const Text(
                       'vless://, vmess://, trojan://, ss://, https://, onexray://',
                     ),
