@@ -164,6 +164,20 @@ void main() {
           expect(find.text('http://127.0.0.1:10808'), findsOneWidget);
           expect(find.text('socks5://127.0.0.1:10808'), findsOneWidget);
           expect(find.byTooltip(l.desktopCopyProxyAddress), findsNWidgets(2));
+          final proxy = tester.getRect(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('connection-proxy-endpoints')),
+                  matching: find.byType(ShadCard),
+                )
+                .first,
+          );
+          final session = tester.getRect(
+            find.byKey(const ValueKey('connection-session')),
+          );
+          expect(proxy.left, closeTo(session.left, .01));
+          expect(proxy.width, closeTo(session.width, .01));
+          expect(session.top - proxy.bottom, closeTo(16, .01));
         }
         expect(tester.takeException(), isNull);
       }
