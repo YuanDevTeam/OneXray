@@ -333,6 +333,7 @@ class ConnectView extends StatelessWidget {
     return SettingSection(
       key: const ValueKey('connection-proxy-endpoints'),
       title: l.desktopLocalProxy,
+      padding: EdgeInsets.zero,
       children: [
         endpoint(l.desktopProxyHttp, 'http://127.0.0.1:$port'),
         endpoint(l.desktopProxySocks, 'socks5://127.0.0.1:$port'),
