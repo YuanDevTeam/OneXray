@@ -37,6 +37,8 @@
 		EBD100022FE7000000000002 /* LaunchAtLogin.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD100012FE7000000000001 /* LaunchAtLogin.swift */; };
 		EBD200022FE8000000000002 /* DockIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBD200012FE8000000000001 /* DockIcon.swift */; };
 		EBE36B3B2F9683C900686880 /* PacketTunnelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE36B392F9683C900686880 /* PacketTunnelProvider.swift */; };
+		EBF100023010000000000002 /* PathChangePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBF100013010000000000001 /* PathChangePolicy.swift */; };
+		EBF100043010000000000004 /* PathChangeMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBF100033010000000000003 /* PathChangeMonitor.swift */; };
 		EBE36B442F9683E000686880 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE36B3F2F9683E000686880 /* Logger.swift */; };
 		EBE36B452F9683E000686880 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE36B3D2F9683E000686880 /* Constants.swift */; };
 		EBE36B462F9683E000686880 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE36B402F9683E000686880 /* Model.swift */; };
@@ -158,6 +160,8 @@
 		EBD100012FE7000000000001 /* LaunchAtLogin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchAtLogin.swift; sourceTree = "<group>"; };
 		EBD200012FE8000000000001 /* DockIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DockIcon.swift; sourceTree = "<group>"; };
 		EBE36B392F9683C900686880 /* PacketTunnelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PacketTunnelProvider.swift; sourceTree = "<group>"; };
+		EBF100013010000000000001 /* PathChangePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathChangePolicy.swift; sourceTree = "<group>"; };
+		EBF100033010000000000003 /* PathChangeMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathChangeMonitor.swift; sourceTree = "<group>"; };
 		EBE36B3C2F9683E000686880 /* BridgeHeader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BridgeHeader.h; sourceTree = "<group>"; };
 		EBE36B3D2F9683E000686880 /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = "<group>"; };
 		EBE36B3E2F9683E000686880 /* LibXray.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = LibXray.xcframework; sourceTree = "<group>"; };
@@ -336,6 +340,8 @@
 			isa = PBXGroup;
 			children = (
 				EBE36B392F9683C900686880 /* PacketTunnelProvider.swift */,
+				EBF100033010000000000003 /* PathChangeMonitor.swift */,
+				EBF100013010000000000001 /* PathChangePolicy.swift */,
 			);
 			name = Tunnel;
 			path = ../swift/Tunnel;
@@ -608,6 +614,8 @@
 				EBD700023006000000000002 /* RuntimeEnv.swift in Sources */,
 				EBE36B472F9683E000686880 /* Tools.swift in Sources */,
 				EBE36B3B2F9683C900686880 /* PacketTunnelProvider.swift in Sources */,
+				EBF100043010000000000004 /* PathChangeMonitor.swift in Sources */,
+				EBF100023010000000000002 /* PathChangePolicy.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
