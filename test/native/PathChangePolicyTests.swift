@@ -7,6 +7,8 @@ private struct PathHarness {
     var policy = PathChangePolicy()
     var path: PathSnapshot?
     var previous: [[PathSnapshot]] = []
+    /// Times of the resets made at a wake, which close every connection.
+    var wakeResets: [Double] = []
 
     /// A path callback.
     mutating func callback(_ snapshot: PathSnapshot?, at now: Double) {
@@ -14,10 +16,13 @@ private struct PathHarness {
         policy.update(snapshot, now: now)
     }
 
-    /// A wake report, or the first path callback after the sleep.
+    /// A wake report, or the first path callback or check after the sleep, with the
+    /// path as it reads at that moment.
     @discardableResult
-    mutating func woke(after slept: Double, at now: Double) -> Bool {
-        policy.woke(after: slept, now: now)
+    mutating func woke(after slept: Double, at now: Double, armed: Bool = true) -> PathChangePolicy.Wake {
+        let wake = policy.woke(after: slept, now: now, current: path, armed: armed)
+        if wake == .resetNow { wakeResets.append(now) }
+        return wake
     }
 
     /// Runs every due timer up to `until` and returns the reset times.
@@ -230,75 +235,172 @@ final class PathChangePolicyTests: XCTestCase {
         XCTAssertEqual(h.policy.baseline, otherWifi)
     }
 
-    func testWakeAfterALongSleepResetsOnTheSameNetwork() {
+    func testWakeAfterALongSleepResetsAtOnce() {
         var h = harness(starting: wifi)
-        XCTAssertTrue(h.woke(after: 200, at: 300))
-        XCTAssertEqual(h.run(until: 400), [301.5])
-        // The path is its own earlier path, so no local address can be kept.
-        XCTAssertEqual(h.previous, [[wifi]])
-        XCTAssertNil(PathChangePolicy.keepLocalAddrs(previous: [wifi], current: wifi, addresses: ["192.168.1.20"]))
+        XCTAssertEqual(h.woke(after: 200, at: 300), .resetNow)
+        // The link stayed up, as on AC power, so nothing is left for a timer.
+        XCTAssertNil(h.policy.nextDue)
+        XCTAssertEqual(h.run(until: 400), [])
         XCTAssertEqual(h.policy.baseline, wifi)
         // One reset per sleep: the same network after an offline period is left alone again.
         h.callback(nil, at: 500)
         h.callback(wifi, at: 530)
         XCTAssertEqual(h.run(until: 600), [])
+        // A later change is a path change like any other.
+        h.callback(cellular, at: 700)
+        XCTAssertEqual(h.run(until: 800), [701.5])
+        XCTAssertEqual(h.previous, [[wifi]])
+        XCTAssertEqual(h.wakeResets, [300])
     }
 
     func testShortSleepIsIgnored() {
         var h = harness(starting: wifi)
-        XCTAssertFalse(h.woke(after: 9.9, at: 300))
+        XCTAssertEqual(h.woke(after: 9.9, at: 300), .ignored)
         XCTAssertNil(h.policy.nextDue)
         // The link drops and returns around the wake.
         h.callback(nil, at: 300.1)
         h.callback(wifi, at: 300.5)
         XCTAssertEqual(h.run(until: 400), [])
+        XCTAssertEqual(h.wakeResets, [])
     }
 
-    func testWakeWaitsForThePathToReturn() {
+    func testWakeWithTheLinkDownResetsWithoutAPath() {
         var h = harness(starting: wifi)
-        // The link is already down when the wake is reported.
+        // The link is already down when the wake is noticed.
         h.callback(nil, at: 300)
-        XCTAssertTrue(h.woke(after: 200, at: 300.1))
-        XCTAssertNil(h.policy.nextDue)
+        XCTAssertEqual(h.woke(after: 200, at: 300.1), .resetNow)
+        XCTAssertNil(h.policy.baseline)
+        // Nothing was open when the path returned, so it is adopted without a reset.
         h.callback(wifi, at: 300.5)
-        XCTAssertEqual(h.run(until: 400), [302])
+        XCTAssertEqual(h.run(until: 400), [])
+        XCTAssertEqual(h.policy.baseline, wifi)
 
-        // The wake is reported first, then the link drops and returns.
-        h.woke(after: 200, at: 700)
+        // The wake is noticed first, while the path still reads as usable; then the link drops and returns.
+        XCTAssertEqual(h.woke(after: 200, at: 700), .resetNow)
+        XCTAssertEqual(h.policy.baseline, wifi)
         h.callback(nil, at: 700.1)
-        XCTAssertNil(h.policy.nextDue)
+        XCTAssertNil(h.policy.baseline)
         h.callback(wifi, at: 700.5)
-        XCTAssertEqual(h.run(until: 800), [702])
-        XCTAssertEqual(h.previous, [[wifi], [wifi]])
+        XCTAssertEqual(h.run(until: 800), [])
+        XCTAssertEqual(h.policy.baseline, wifi)
+        XCTAssertEqual(h.wakeResets, [300.1, 700])
     }
 
-    func testWakeIsDecidedOnARepeatedCallbackWhenThePathWasUnreadable() {
+    func testWakeWithAnUnreadablePathAdoptsThePathThatFollows() {
+        // The path cannot be read at the wake and returns without any callback.
         var h = harness(starting: wifi)
-        h.woke(after: 200, at: 300)
-        // No usable path when the settle timer fires, and no callback for the drop.
         h.path = nil
-        XCTAssertEqual(h.run(until: 302), [])
+        XCTAssertEqual(h.woke(after: 200, at: 300), .resetNow)
+        XCTAssertNil(h.policy.baseline)
+        h.path = wifi
+        XCTAssertEqual(h.run(until: 400), [])
+        XCTAssertEqual(h.policy.baseline, wifi)
         XCTAssertNil(h.policy.nextDue)
-        h.callback(wifi, at: 303)
-        XCTAssertEqual(h.run(until: 400), [304.5])
+        // Connections opened on it since are reset by a later change.
+        h.callback(cellular, at: 500)
+        XCTAssertEqual(h.run(until: 600), [501.5])
+        XCTAssertEqual(h.previous, [[wifi]])
+
+        // Still unreadable after the settle delay: a repeated callback adopts the path.
+        var late = harness(starting: wifi)
+        late.path = nil
+        late.woke(after: 200, at: 300)
+        XCTAssertEqual(late.run(until: 302), [])
+        XCTAssertNil(late.policy.baseline)
+        XCTAssertNil(late.policy.nextDue)
+        late.callback(wifi, at: 303)
+        XCTAssertEqual(late.run(until: 400), [])
+        XCTAssertEqual(late.policy.baseline, wifi)
     }
 
-    func testWakeOntoAnotherNetworkResetsOnce() {
+    func testWakeOntoAnotherNetworkDoesNotResetTwice() {
+        var h = harness(starting: wifi)
+        XCTAssertEqual(h.woke(after: 200, at: 300), .resetNow)
+        h.callback(nil, at: 300.02)
+        // Another network on the same interface: a path reset here would close every
+        // connection, and Core opened all of them after the wake.
+        h.callback(otherWifi, at: 300.4)
+        XCTAssertEqual(h.run(until: 400), [])
+        XCTAssertEqual(h.policy.baseline, otherWifi)
+
+        // The same when the path is replaced without an offline callback in between.
+        var direct = harness(starting: wifi)
+        direct.woke(after: 200, at: 300)
+        direct.callback(cellular, at: 300.5)
+        XCTAssertEqual(direct.run(until: 400), [])
+        XCTAssertEqual(direct.policy.baseline, cellular)
+        XCTAssertEqual(h.wakeResets + direct.wakeResets, [300, 300])
+    }
+
+    func testPathThatLastsAfterAWakeIsTheBaseline() {
         var h = harness(starting: wifi)
         h.woke(after: 200, at: 300)
-        h.callback(cellular, at: 300.2)
-        XCTAssertEqual(h.run(until: 400), [301.7])
-        // Connections on the new interface were opened after the wake.
+        // Core dialed on this network for 10 s before it changed.
+        h.callback(otherWifi, at: 310)
+        XCTAssertEqual(h.run(until: 400), [311.5])
         XCTAssertEqual(h.previous, [[wifi]])
-        XCTAssertEqual(h.policy.baseline, cellular)
+
+        // A callback that confirms the path read at the wake keeps it.
+        var confirmed = harness(starting: wifi)
+        confirmed.callback(nil, at: 100)
+        confirmed.path = wifi
+        XCTAssertEqual(confirmed.woke(after: 200, at: 300), .resetNow)
+        confirmed.callback(wifi, at: 300.3)
+        XCTAssertEqual(confirmed.run(until: 400), [])
+        XCTAssertEqual(confirmed.policy.baseline, wifi)
+        confirmed.callback(cellular, at: 500)
+        XCTAssertEqual(confirmed.run(until: 600), [501.5])
+        XCTAssertEqual(confirmed.previous, [[wifi]])
     }
 
-    func testWakeDuringPendingSettleCoalescesIntoOneFullReset() {
+    func testWakeDuringAPendingChangeResetsAtOnce() {
         var h = harness(starting: wifi)
         // A path change starts settling right before a long sleep.
         h.callback(cellular, at: 10)
-        // On wake, drain() accounts for sleep before tick() runs.
-        XCTAssertTrue(h.woke(after: 200, at: 211.5))
+        XCTAssertEqual(h.woke(after: 200, at: 211.5), .resetNow)
+        // The reset closed the connections of both paths, so the change is decided.
+        XCTAssertNil(h.policy.nextDue)
+        XCTAssertEqual(h.run(until: 260), [])
+        XCTAssertEqual(h.policy.baseline, cellular)
+        XCTAssertEqual(h.wakeResets, [211.5])
+    }
+
+    func testWakeResetWaitsForTheResetInterval() {
+        var h = harness(starting: wifi)
+        h.callback(cellular, at: 10)
+        XCTAssertEqual(h.run(until: 12), [11.5])
+        XCTAssertEqual(h.woke(after: 200, at: 12), .pending)
+        XCTAssertEqual(h.run(until: 16.4), [])
+        XCTAssertEqual(h.run(until: 60), [16.5])
+        XCTAssertEqual(h.previous.last, [cellular])
+        XCTAssertNil(h.policy.nextDue)
+        XCTAssertEqual(h.wakeResets, [])
+    }
+
+    func testWakeBeforeCoreRunsIsDecidedAfterSettling() {
+        var h = harness(starting: wifi)
+        XCTAssertEqual(h.woke(after: 200, at: 300, armed: false), .pending)
+        XCTAssertEqual(h.run(until: 400), [301.5])
+        // The path is its own earlier path, so no local address can be kept.
+        XCTAssertEqual(h.previous, [[wifi]])
+        XCTAssertNil(PathChangePolicy.keepLocalAddrs(previous: [wifi], current: wifi, addresses: ["192.168.1.20"]))
+
+        // No usable path when the settle timer fires, and no callback for the drop:
+        // a repeated callback decides.
+        var unreadable = harness(starting: wifi)
+        unreadable.woke(after: 200, at: 300, armed: false)
+        unreadable.path = nil
+        XCTAssertEqual(unreadable.run(until: 302), [])
+        XCTAssertNil(unreadable.policy.nextDue)
+        unreadable.callback(wifi, at: 303)
+        XCTAssertEqual(unreadable.run(until: 400), [304.5])
+    }
+
+    func testPendingWakeDuringAPendingChangeCoalescesIntoOneFullReset() {
+        var h = harness(starting: wifi)
+        // A path change starts settling right before a long sleep.
+        h.callback(cellular, at: 10)
+        XCTAssertEqual(h.woke(after: 200, at: 211.5, armed: false), .pending)
         // The wake starts a fresh post-wake settle delay rather than expiring against the pre-sleep burstStart.
         XCTAssertEqual(h.run(until: 212.9), [])
         XCTAssertEqual(h.run(until: 260), [213.0])
@@ -310,27 +412,17 @@ final class PathChangePolicyTests: XCTestCase {
         XCTAssertNil(h.policy.nextDue)
     }
 
-    func testWakeResetIsDeferredByTheResetInterval() {
-        var h = harness(starting: wifi)
-        h.callback(cellular, at: 10)
-        XCTAssertEqual(h.run(until: 12), [11.5])
-        h.woke(after: 200, at: 12)
-        XCTAssertEqual(h.run(until: 16.4), [])
-        XCTAssertEqual(h.run(until: 60), [16.5])
-        XCTAssertEqual(h.previous.last, [cellular])
-        XCTAssertNil(h.policy.nextDue)
-    }
-
-    func testWakeBeforeAnyConnectionDoesNotReset() {
+    func testWakeBeforeAnyConnection() {
         // Before the first path callback Core has not started.
         var early = PathHarness()
-        XCTAssertFalse(early.woke(after: 200, at: 1))
+        XCTAssertEqual(early.woke(after: 200, at: 1), .ignored)
         early.callback(wifi, at: 2)
         XCTAssertEqual(early.run(until: 60), [])
 
-        // Core started offline: the first usable path is adopted, with or without a sleep.
+        // Core started offline: the reset finds nothing to close, and the first
+        // usable path is adopted as it is without a sleep.
         var offline = harness(starting: nil)
-        XCTAssertTrue(offline.woke(after: 200, at: 300))
+        XCTAssertEqual(offline.woke(after: 200, at: 300), .resetNow)
         offline.callback(wifi, at: 301)
         XCTAssertEqual(offline.run(until: 400), [])
         XCTAssertEqual(offline.policy.baseline, wifi)
