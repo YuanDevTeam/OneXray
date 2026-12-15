@@ -104,13 +104,13 @@ struct PathChangePolicy: Sendable {
         // and nothing scheduled, a repeated callback still starts the settle delay.
         let undecided = staleAfterSleep || (baseline == nil && snapshot != nil)
         guard snapshot != latest || (undecided && settleDue == nil) else { return }
-        if let reset = wakeReset {
+        if let reset = wakeReset, snapshot != baseline || now - reset >= tunables.settleDelay {
             wakeReset = nil
             // The path read at the wake was replaced before it settled, as when the
             // link drops right after the wake. Like any path that was current for less
             // than the settle delay it carries no connection, so the path that settles
             // next is adopted without another reset.
-            if now - reset < tunables.settleDelay, snapshot != baseline { baseline = nil }
+            if now - reset < tunables.settleDelay { baseline = nil }
         }
         latest = snapshot
         guard snapshot != nil else {
@@ -167,7 +167,11 @@ struct PathChangePolicy: Sendable {
         settleDue = nil
         deferredUntil = nil
         wakeReset = current == nil ? nil : now
-        if current == nil, latest != nil {
+        if let current {
+            // Later callbacks are changes from the path read now, not from the one
+            // before the sleep, so a return to that one is noticed.
+            latest = current
+        } else if latest != nil {
             // The path could not be read although no callback has reported it gone.
             // Look again after the settle delay in case none follows.
             burstStart = now
