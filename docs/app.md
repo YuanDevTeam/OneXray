@@ -340,8 +340,15 @@ Apple、Android、Windows 提供备份详情页，Linux 不显示，协议与恢
 周期仍在同一分区编辑，Apple 位置选择保留 iCloud 主动作，敏感数据提醒及恢复、覆盖确认保持原规则。
 关于展示 App/Xray-core 版本；有新版本时入口显示圆点，桌面侧栏保留更新提醒。
 更新说明有独立入口打开项目发行记录，原有版本检查与更新弹窗继续保留。
-版本发现与更新说明继续使用 GitHub Release；更新按钮按发行渠道跳转：iOS/iPadOS 与普通 macOS 为 App Store，
-Android 为 Google Play，Windows EXE/MSIX 均为 Microsoft Store，macOS SE 与 Linux 为对应 GitHub Release。
+版本发现与更新说明继续使用 GitHub Release；更新行为按发行渠道区分：
+iOS/iPadOS 与普通 macOS 跳转 App Store，Android 跳转 Google Play，Windows MSIX 跳转 Microsoft Store，
+Windows 便携 ZIP 与 Linux 跳转对应 GitHub Release；
+macOS SE（Sparkle 2，仅集成于 `macos_se` 工程，启用 App Sandbox Installer XPC）与通过 Inno Setup 安装的 Windows EXE
+在检测到未跳过的新版本后于后台静默下载，使用统一的 Ed25519 公钥校验 `appcast.xml` 中的 `sparkle:edSignature`
+（Windows 同时校验文件长度与 GitHub Release SHA-256 并在启动安装程序前复核签名）。
+后台下载期间桌面侧栏保持静默；校验完成后发送一次系统通知，侧栏入口切换为“重启以更新”，设置 → 关于显示待重启状态，
+点击后在更新弹窗确认重启更新（Windows 安装前先停止运行中的连接并确认内核退出，再通过 Inno Setup 静默安装并带 `/ONEXRAY_RELAUNCH=1` 重启）。
+若未配置公钥或自动下载失败，仍可重试或回退至 GitHub Release 页面手动下载。
 清理连接资源与清理全部数据是不同操作；成功留在业务页面，不重新进入 Setup，
 保留范围、失败阶段与数据保护见 [清理数据](data-management.md#清理数据)。
 

@@ -86,6 +86,50 @@ abstract class BridgeDesktopProxyApi {
   NativeVpnCommandResult readProxyStatus();
 }
 
+enum NativeAppUpdateStage {
+  idle,
+  checking,
+  downloading,
+  extracting,
+  readyToRestart,
+  installing,
+  upToDate,
+  failed,
+}
+
+class NativeAppUpdateState {
+  NativeAppUpdateState({
+    required this.stage,
+    this.version,
+    this.progress,
+    this.message,
+  });
+
+  final NativeAppUpdateStage stage;
+  final String? version;
+  final double? progress;
+  final String? message;
+}
+
+/// macOS SE native Sparkle updater; unavailable on Mac App Store builds.
+@HostApi()
+abstract class MacOSAppUpdateHostApi {
+  @asyncCallback
+  bool isSupported();
+
+  @asyncCallback
+  NativeAppUpdateState readState();
+
+  @asyncCallback
+  void startUpdate();
+
+  @asyncCallback
+  void installAndRelaunch();
+
+  @asyncCallback
+  void cancelPendingUpdate();
+}
+
 @HostApi()
 abstract class AppleWidgetHostApi {
   @asyncCallback
@@ -263,4 +307,7 @@ abstract class BridgeFlutterApi {
 
   @asyncCallback
   void openSettings();
+
+  @asyncCallback
+  void macosAppUpdateStateChanged(NativeAppUpdateState state);
 }

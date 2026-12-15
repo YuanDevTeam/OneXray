@@ -354,6 +354,14 @@
   "appUpdateOpen": "Go to update",
   "appUpdateLater": "Later",
   "appUpdateSkipVersion": "Skip this version",
+  "appUpdateDownloading": "Downloading update…",
+  "appUpdateDownloadingProgress": "Downloading update ({percent}%)",
+  "appUpdateVerifying": "Preparing update…",
+  "appUpdateRestartToUpdate": "Restart to update",
+  "appUpdateReadyVersion": "v{version} ready to install",
+  "appUpdateReadyNotification": "OneXray {version} is ready. Restart to update.",
+  "appUpdateDownloadFailed": "Automatic update download failed. You can retry or download from GitHub.",
+  "appUpdateInstallFailed": "Failed to install the update. Please try again.",
   "tunSettingsPageExcludeCellularServicesTip": "Keep supported cellular service traffic outside the VPN. iOS 16.4+ / macOS 13.3+.",
   "tunSettingsPageExcludeAPNsTip": "Keep Apple Push Notification service traffic outside the VPN. iOS 16.4+ / macOS 13.3+.",
   "tunSettingsPageExcludeDeviceCommunicationTip": "Keep communication with connected Apple devices outside the VPN. iOS 17.4+ / macOS 14.4+.",
@@ -2678,6 +2686,45 @@
   },
   "@appUpdateSkipVersion": {
     "description": "Approved prototype copy: Skip this version"
+  },
+  "@appUpdateDownloading": {
+    "description": "Status label while downloading an in-app update in the background"
+  },
+  "@appUpdateDownloadingProgress": {
+    "description": "Status label with download percentage for an in-app update",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@appUpdateVerifying": {
+    "description": "Status label while verifying signature and extracting an in-app update"
+  },
+  "@appUpdateRestartToUpdate": {
+    "description": "Action label prompting the user to restart the app to finish updating"
+  },
+  "@appUpdateReadyVersion": {
+    "description": "Subtitle showing the downloaded version ready to install",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@appUpdateReadyNotification": {
+    "description": "System notification sent once a background update finishes verifying",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@appUpdateDownloadFailed": {
+    "description": "Inline error shown when automatic in-app update download or signature verification fails"
+  },
+  "@appUpdateInstallFailed": {
+    "description": "Error shown when launching the downloaded update fails"
   },
   "@themePageSystem": {
     "description": "Approved prototype copy: System"

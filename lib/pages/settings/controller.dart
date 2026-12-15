@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:onexray/service/shared/failure.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:in_app_review/in_app_review.dart';
@@ -173,6 +175,13 @@ class SettingsController extends PageCubit<SettingsPageState> {
 
   Future<void> checkUpdate(BuildContext context) async {
     if (state.checkingUpdate) return;
+    final existing = AppEventBus.instance.state.appUpdateSession;
+    if (existing != null &&
+        existing.supportsInAppUpdate &&
+        (existing.isReadyToRestart || existing.isBusy)) {
+      await context.pushAppUpdateDialog(existing.info);
+      return;
+    }
     emit(state.copyWith(checkingUpdate: true));
     try {
       final result = await AppUpdateService().checkForUpdate();
@@ -180,10 +189,14 @@ class SettingsController extends PageCubit<SettingsPageState> {
       switch (result.status) {
         case AppUpdateCheckStatus.available:
           final update = result.updateInfo!;
-          AppEventBus.instance.updateAppUpdateInfo(update);
+          if (update.supportsInAppUpdate) {
+            unawaited(AppUpdateService().prepareUpdateInBackground(update));
+          } else {
+            AppEventBus.instance.updateAppUpdateInfo(update);
+          }
           await context.pushAppUpdateDialog(update);
         case AppUpdateCheckStatus.upToDate:
-          AppEventBus.instance.updateAppUpdateInfo(null);
+          AppEventBus.instance.updateAppUpdateSession(null);
           ContextAlert.showToast(
             context,
             AppLocalizations.of(context)!.appUpdateAlreadyLatest,

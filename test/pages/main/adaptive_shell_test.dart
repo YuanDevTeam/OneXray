@@ -1079,6 +1079,65 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  testWidgets(
+    'desktop sidebar stays quiet during silent download and shows restart-to-update when ready',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final eventBus = AppEventBus();
+      addTearDown(eventBus.close);
+      final router = _navigationFixture();
+      addTearDown(router.dispose);
+      final info = AppUpdateInfo(
+        currentVersion: '26.12.3',
+        latestVersion: '26.12.4',
+        releaseNotes: 'Release notes',
+        releaseUri: Uri.parse(
+          'https://github.com/YuanDevTeam/OneXray/releases/tag/v26.12.4',
+        ),
+        updateUri: Uri.parse(
+          'https://github.com/YuanDevTeam/OneXray/releases/tag/v26.12.4',
+        ),
+        destination: AppUpdateDestination.inAppUpdate,
+      );
+
+      await tester.pumpWidget(
+        BlocProvider.value(
+          value: eventBus,
+          child: MaterialApp.router(
+            localizationsDelegates: AppLocalePolicy.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      eventBus.updateAppUpdateSession(
+        AppUpdateSessionState(
+          info: info,
+          stage: AppUpdateStage.downloading,
+          progress: 0.5,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Update available'), findsNothing);
+      expect(find.text('Restart to update'), findsNothing);
+
+      eventBus.updateAppUpdateSession(
+        AppUpdateSessionState(
+          info: info,
+          stage: AppUpdateStage.readyToRestart,
+          progress: 1.0,
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Restart to update'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 GoRouter _navigationFixture() => GoRouter(

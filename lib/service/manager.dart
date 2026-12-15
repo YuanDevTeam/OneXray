@@ -110,11 +110,15 @@ abstract final class ServiceManager {
       await service.recordAutomaticCheck();
       final result = await service.checkForUpdate();
       if (result.status == AppUpdateCheckStatus.upToDate) {
-        AppEventBus.instance.updateAppUpdateInfo(null);
+        AppEventBus.instance.updateAppUpdateSession(null);
       } else if (result.updateInfo case final update?) {
-        AppEventBus.instance.updateAppUpdateInfo(
-          await service.shouldShowAutomaticReminder(update) ? update : null,
-        );
+        if (!await service.shouldShowAutomaticReminder(update)) {
+          AppEventBus.instance.updateAppUpdateSession(null);
+        } else if (update.supportsInAppUpdate) {
+          unawaited(service.prepareUpdateInBackground(update));
+        } else {
+          AppEventBus.instance.updateAppUpdateInfo(update);
+        }
       }
     } catch (_) {
       /* Update checks never block connection readiness. */
@@ -143,5 +147,6 @@ abstract final class ServiceManager {
     ShortCutService().detach();
     WindowService().dispose();
     BackgroundTaskService().dispose();
+    AppUpdateService().dispose();
   }
 }

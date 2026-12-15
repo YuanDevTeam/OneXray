@@ -66,5 +66,11 @@
 	<string>This app needs photos access to get QR code from photo library</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/YuanDevTeam/OneXray/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>XVm6F7BMbbOcFsF4weVlFe+3Tfwrgpc8jDg6gjEHd2c=</string>
 </dict>
 </plist>

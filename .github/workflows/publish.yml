@@ -68,13 +68,34 @@ jobs:
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
+      - name: Generate signed appcast
+        id: appcast
+        env:
+          APP_UPDATE_EDDSA_PRIVATE_KEY: ${{ secrets.APP_UPDATE_EDDSA_PRIVATE_KEY }}
+          RELEASE_TAG: ${{ inputs.tag_name }}
+          RELEASE_FILES: ${{ steps.verify.outputs.files }}
+        run: |
+          appcast_path="$(python3 build_scripts/appcast.py generate \
+            artifacts \
+            --tag "$RELEASE_TAG" \
+            --repository "$GITHUB_REPOSITORY" \
+            --output artifacts/appcast.xml)"
+          {
+            echo 'files<<EOF'
+            printf '%s\n' "$RELEASE_FILES"
+            if [ -n "$appcast_path" ]; then
+              printf '%s\n' "$appcast_path"
+            fi
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub pre-release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag_name }}
           prerelease: true
           make_latest: false
-          files: ${{ steps.verify.outputs.files }}
+          files: ${{ steps.appcast.outputs.files }}
           overwrite_files: true
           fail_on_unmatched_files: true
           generate_release_notes: true

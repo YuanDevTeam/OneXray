@@ -1,14 +1,15 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:onexray/core/tools/logger.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/shared/alert.dart';
 import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/service/settings/app_update/service.dart';
-import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/shared/failure.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-enum AppUpdateDialogAction { skip }
+enum AppUpdateDialogAction { skip, install }
 
 class AppUpdateDialogController extends PageCubit<AppUpdateDialogAction?> {
   final AppUpdateInfo updateInfo;
@@ -24,7 +25,6 @@ class AppUpdateDialogController extends PageCubit<AppUpdateDialogAction?> {
     emit(AppUpdateDialogAction.skip);
     try {
       await AppUpdateService().skipVersion(updateInfo);
-      AppEventBus.instance.updateAppUpdateInfo(null);
       if (context.mounted) {
         Navigator.pop(context);
       }
@@ -56,6 +56,34 @@ class AppUpdateDialogController extends PageCubit<AppUpdateDialogAction?> {
       if (feedbackContext.mounted) {
         ContextAlert.showToast(feedbackContext, appFailureMessage(l, error));
       }
+    }
+  }
+
+  void retryDownload() {
+    if (state != null) return;
+    unawaited(AppUpdateService().prepareUpdateInBackground(updateInfo));
+  }
+
+  Future<void> installAndRelaunch(BuildContext context) async {
+    if (state != null) return;
+    final l10n = AppLocalizations.of(context)!;
+    emit(AppUpdateDialogAction.install);
+    try {
+      await AppUpdateService().installAndRelaunch();
+    } catch (error) {
+      ygLogger("installAndRelaunch error: $error");
+      if (context.mounted) {
+        ContextAlert.showToast(
+          context,
+          appFailureMessage(
+            l10n,
+            error,
+            operation: l10n.appUpdateInstallFailed,
+          ),
+        );
+      }
+    } finally {
+      emit(null);
     }
   }
 

@@ -210,6 +210,25 @@ enum class VpnStatus(val raw: Int) {
   }
 }
 
+enum class NativeAppUpdateStage(val raw: Int) {
+  IDLE(0),
+  CHECKING(1),
+  DOWNLOADING(2),
+  EXTRACTING(3),
+  READY_TO_RESTART(4),
+  INSTALLING(5),
+  UP_TO_DATE(6),
+  FAILED(7);
+
+  companion object {
+    private val pigeonValues = values()
+
+    fun ofRaw(raw: Int): NativeAppUpdateStage? {
+      return pigeonValues.getOrNull(raw)
+    }
+  }
+}
+
 enum class PlatformPermissionKind(val raw: Int) {
   NONE(0),
   ANDROID_VPN(1),
@@ -283,6 +302,55 @@ enum class NativeLaunchAtLoginState(val raw: Int) {
     fun ofRaw(raw: Int): NativeLaunchAtLoginState? {
       return pigeonValues.getOrNull(raw)
     }
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class NativeAppUpdateState (
+  val stage: NativeAppUpdateStage,
+  val version: String? = null,
+  val progress: Double? = null,
+  val message: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): NativeAppUpdateState {
+      val stage = pigeonVar_list[0] as NativeAppUpdateStage
+      val version = pigeonVar_list[1] as String?
+      val progress = pigeonVar_list[2] as Double?
+      val message = pigeonVar_list[3] as String?
+      return NativeAppUpdateState(stage, version, progress, message)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      stage,
+      version,
+      progress,
+      message,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as NativeAppUpdateState
+    return MessagesPigeonUtils.deepEquals(this.stage, other.stage) && MessagesPigeonUtils.deepEquals(this.version, other.version) && MessagesPigeonUtils.deepEquals(this.progress, other.progress) && MessagesPigeonUtils.deepEquals(this.message, other.message)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.stage)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.version)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.progress)
+    result = 31 * result + MessagesPigeonUtils.deepHash(this.message)
+    return result
+  }
+  override fun toString(): String {
+    return "NativeAppUpdateState(stage=$stage, version=$version, progress=$progress, message=$message)"
   }
 }
 
@@ -602,60 +670,70 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          PlatformPermissionKind.ofRaw(it.toInt())
+          NativeAppUpdateStage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          PlatformPermissionState.ofRaw(it.toInt())
+          PlatformPermissionKind.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          NativeVpnCommandState.ofRaw(it.toInt())
+          PlatformPermissionState.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          AppleVpnRemovalResult.ofRaw(it.toInt())
+          NativeVpnCommandState.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          NativeLaunchAtLoginState.ofRaw(it.toInt())
+          AppleVpnRemovalResult.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          AndroidAutomationSettings.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          NativeLaunchAtLoginState.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupLocation.fromList(it)
+          NativeAppUpdateState.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          AppleVpnCapabilities.fromList(it)
+          AndroidAutomationSettings.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          NativeLaunchAtLoginResult.fromList(it)
+          BackupLocation.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlatformPermissionResult.fromList(it)
+          AppleVpnCapabilities.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          NativeVpnCommandResult.fromList(it)
+          NativeLaunchAtLoginResult.fromList(it)
         }
       }
       141.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PlatformPermissionResult.fromList(it)
+        }
+      }
+      142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          NativeVpnCommandResult.fromList(it)
+        }
+      }
+      143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           AndroidAppInfo.fromList(it)
         }
@@ -669,52 +747,60 @@ private open class MessagesPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformPermissionKind -> {
+      is NativeAppUpdateStage -> {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is PlatformPermissionState -> {
+      is PlatformPermissionKind -> {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is NativeVpnCommandState -> {
+      is PlatformPermissionState -> {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is AppleVpnRemovalResult -> {
+      is NativeVpnCommandState -> {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is NativeLaunchAtLoginState -> {
+      is AppleVpnRemovalResult -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is AndroidAutomationSettings -> {
+      is NativeLaunchAtLoginState -> {
         stream.write(135)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is BackupLocation -> {
+      is NativeAppUpdateState -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is AppleVpnCapabilities -> {
+      is AndroidAutomationSettings -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is NativeLaunchAtLoginResult -> {
+      is BackupLocation -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is PlatformPermissionResult -> {
+      is AppleVpnCapabilities -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is NativeVpnCommandResult -> {
+      is NativeLaunchAtLoginResult -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is AndroidAppInfo -> {
+      is PlatformPermissionResult -> {
         stream.write(141)
+        writeValue(stream, value.toList())
+      }
+      is NativeVpnCommandResult -> {
+        stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is AndroidAppInfo -> {
+        stream.write(143)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1137,6 +1223,117 @@ interface BridgeDesktopProxyApi {
               } else {
                 val data = result.getOrNull()
                 reply.reply(MessagesPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/**
+ * macOS SE native Sparkle updater; unavailable on Mac App Store builds.
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface MacOSAppUpdateHostApi {
+  fun isSupported(callback: (Result<Boolean>) -> Unit)
+  fun readState(callback: (Result<NativeAppUpdateState>) -> Unit)
+  fun startUpdate(callback: (Result<Unit>) -> Unit)
+  fun installAndRelaunch(callback: (Result<Unit>) -> Unit)
+  fun cancelPendingUpdate(callback: (Result<Unit>) -> Unit)
+
+  companion object {
+    /** The codec used by MacOSAppUpdateHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      MessagesPigeonCodec()
+    }
+    /** Sets up an instance of `MacOSAppUpdateHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: MacOSAppUpdateHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.isSupported$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.isSupported{ result: Result<Boolean> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(MessagesPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(MessagesPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.readState$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.readState{ result: Result<NativeAppUpdateState> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(MessagesPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(MessagesPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.startUpdate$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.startUpdate{ result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(MessagesPigeonUtils.wrapError(error))
+              } else {
+                reply.reply(MessagesPigeonUtils.wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.installAndRelaunch$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.installAndRelaunch{ result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(MessagesPigeonUtils.wrapError(error))
+              } else {
+                reply.reply(MessagesPigeonUtils.wrapResult(null))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.cancelPendingUpdate$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.cancelPendingUpdate{ result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(MessagesPigeonUtils.wrapError(error))
+              } else {
+                reply.reply(MessagesPigeonUtils.wrapResult(null))
               }
             }
           }
@@ -1633,6 +1830,23 @@ class BridgeFlutterApi(private val binaryMessenger: BinaryMessenger, private val
     val channelName = "dev.flutter.pigeon.onexray.BridgeFlutterApi.openSettings$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
     channel.send(null) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(MessagesPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  fun macosAppUpdateStateChanged(stateArg: NativeAppUpdateState, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.onexray.BridgeFlutterApi.macosAppUpdateStateChanged$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(stateArg)) {
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))

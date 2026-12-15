@@ -33,6 +33,8 @@ class AppFlutterApi extends BridgeFlutterApi {
   final vpnStatusController = StreamController<VpnStatus>.broadcast();
   final openSettingsController = StreamController<void>.broadcast(sync: true);
   final appleWidgetActions = StreamController<void>.broadcast(sync: true);
+  final macosAppUpdateStateController =
+      StreamController<NativeAppUpdateState>.broadcast();
   VpnStatus? _lastLoggedVpnStatus;
 
   @override
@@ -52,5 +54,10 @@ class AppFlutterApi extends BridgeFlutterApi {
   @override
   Future<void> openSettings() async {
     openSettingsController.add(null);
+  }
+
+  @override
+  Future<void> macosAppUpdateStateChanged(NativeAppUpdateState state) async {
+    macosAppUpdateStateController.add(state);
   }
 }

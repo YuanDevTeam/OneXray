@@ -251,21 +251,26 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
         return ConnectionProbeNotice(
           failures: ConnectionCoordinator.instance.startupProbeFailure,
           consume: ConnectionCoordinator.instance.consumeStartupProbeFailure,
-          child: BlocSelector<AppEventBus, AppEventBusState, AppUpdateInfo?>(
-            selector: (state) => state.appUpdateInfo,
-            builder: (context, appUpdateInfo) => LayoutBuilder(
-              builder: (context, constraints) {
-                if (constraints.maxWidth > AppLayout.mobileBreakpoint) {
-                  return _railScaffold(
-                    context,
-                    constraints.maxWidth,
-                    appUpdateInfo,
-                  );
-                }
-                return _bottomNavigationScaffold(context);
-              },
-            ),
-          ),
+          child:
+              BlocSelector<
+                AppEventBus,
+                AppEventBusState,
+                AppUpdateSessionState?
+              >(
+                selector: (state) => state.appUpdateSession,
+                builder: (context, appUpdateSession) => LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth > AppLayout.mobileBreakpoint) {
+                      return _railScaffold(
+                        context,
+                        constraints.maxWidth,
+                        appUpdateSession,
+                      );
+                    }
+                    return _bottomNavigationScaffold(context);
+                  },
+                ),
+              ),
         );
       },
     );
@@ -382,7 +387,7 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
   Widget _railScaffold(
     BuildContext context,
     double width,
-    AppUpdateInfo? appUpdateInfo,
+    AppUpdateSessionState? appUpdateSession,
   ) {
     final compact = width <= AppLayout.compactDesktopBreakpoint;
     final sidebarWidth = !compact
@@ -410,7 +415,10 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
                     AppSpacing.sidebarHorizontal,
                     AppSpacing.sidebarBottom,
                   ),
-                  child: _sidebarContent(context, appUpdateInfo: appUpdateInfo),
+                  child: _sidebarContent(
+                    context,
+                    appUpdateSession: appUpdateSession,
+                  ),
                 ),
               ),
             ),
@@ -439,7 +447,7 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
 
   Widget _sidebarContent(
     BuildContext context, {
-    required AppUpdateInfo? appUpdateInfo,
+    required AppUpdateSessionState? appUpdateSession,
   }) {
     final palette = ColorManager.palette(context);
     final localizations = AppLocalizations.of(context)!;
@@ -510,13 +518,18 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
               Column(
                 children: [
                   _desktopDestination(context, AppPrimaryDestination.settings),
-                  if (appUpdateInfo != null)
+                  if (_shouldShowSidebarUpdate(appUpdateSession))
                     Padding(
                       padding: const EdgeInsets.only(
                         top: AppSpacing.sidebarRowGap,
                       ),
                       child: _DesktopUpdateReminder(
-                        onTap: () => _showDesktopUpdate(context, appUpdateInfo),
+                        readyToRestart:
+                            appUpdateSession!.stage ==
+                                AppUpdateStage.readyToRestart ||
+                            appUpdateSession.stage == AppUpdateStage.installing,
+                        onTap: () =>
+                            _showDesktopUpdate(context, appUpdateSession.info),
                       ),
                     ),
                 ],
@@ -598,6 +611,14 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
     );
   }
 
+  bool _shouldShowSidebarUpdate(AppUpdateSessionState? session) {
+    if (session == null) return false;
+    if (!session.supportsInAppUpdate) return true;
+    // Stay silent while downloading/extracting in the background.
+    return session.stage != AppUpdateStage.downloading &&
+        session.stage != AppUpdateStage.extracting;
+  }
+
   void _showDesktopUpdate(BuildContext context, AppUpdateInfo updateInfo) {
     context.pushAppUpdateDialog(updateInfo);
   }
@@ -627,13 +648,20 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
 }
 
 class _DesktopUpdateReminder extends StatelessWidget {
-  const _DesktopUpdateReminder({required this.onTap});
+  const _DesktopUpdateReminder({
+    required this.onTap,
+    this.readyToRestart = false,
+  });
 
   final VoidCallback onTap;
+  final bool readyToRestart;
 
   @override
   Widget build(BuildContext context) {
-    final label = AppLocalizations.of(context)!.appUpdateAvailable;
+    final l10n = AppLocalizations.of(context)!;
+    final label = readyToRestart
+        ? l10n.appUpdateRestartToUpdate
+        : l10n.appUpdateAvailable;
     final palette = ColorManager.palette(context);
     return Tooltip(
       message: label,
@@ -658,8 +686,13 @@ class _DesktopUpdateReminder extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const _UpdateBadge(
-                      child: Icon(LucideIcons.download, size: 19),
+                    _UpdateBadge(
+                      child: Icon(
+                        readyToRestart
+                            ? LucideIcons.refreshCw
+                            : LucideIcons.download,
+                        size: 19,
+                      ),
                     ),
                     const SizedBox(width: AppSpacing.actionGap),
                     Expanded(

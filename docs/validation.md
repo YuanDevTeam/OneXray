@@ -242,9 +242,11 @@ XDrive 配置通过原生构造不代表 S3/Google Drive 传输已经验收；�
 
 ## 自动验证
 
-App 更新按[设置](app.md#设置)的发行渠道映射验证实际打开的 URL，覆盖 macOS 两种发行方式、Windows 两种安装格式及 GitHub URL 缺省回退；
-保留已有版本比较、日志与跳过版本行为。
-使用网络和 URL launcher 替身验证目标，不把单元测试当作目标系统商店唤起或安装验收。
+App 更新按[设置](app.md#设置)的发行渠道映射验证目标（iOS/macOS 普通版 → App Store，Android → Google Play，
+Windows MSIX → Microsoft Store，Windows 便携 ZIP 与 Linux → GitHub Release，macOS SE 与 Windows Inno EXE → 应用内后台静默下载），
+并覆盖 RFC 8032 Ed25519 流式校验、篡改与未配置公钥的 fail-closed 拒绝、Windows 启动前复核签名与先停内核再启动静默安装，
+以及 macOS SE Sparkle 桥接状态流、通知与版本跳过；同时保留版本比较、日志与重试/手动回退行为。
+使用网络、安装器与 URL launcher 替身验证自动流程，不把单元测试当作真实商店唤起、Sparkle 沙盒 XPC 替换或 Windows Inno 升级验收。
 
 按改动选择生成、格式化、分析和测试，命令从 App 根目录执行：
 

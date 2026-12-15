@@ -163,4 +163,113 @@ class NetClient {
       rethrow;
     }
   }
+
+  /// Streams a binary download directly to [savePath], enforcing HTTPS across
+  /// every redirect hop and reporting byte progress.
+  Future<void> downloadFile(
+    String url,
+    String savePath, {
+    void Function(int received, int total)? onProgress,
+    CancelToken? cancelToken,
+    bool httpsOnly = true,
+  }) async {
+    IOSink? sink;
+    final output = File(savePath);
+    try {
+      var uri = Uri.parse(url);
+      if (httpsOnly && !isHttpsDownloadUri(uri)) {
+        throw const AppFailure(
+          FailureCategory.input,
+          'downloadUrl',
+          cause: 'A valid HTTPS download URL is required',
+        );
+      }
+      await asyncInit();
+      Response<ResponseBody>? response;
+      for (
+        var redirectCount = 0;
+        redirectCount <= _maxDownloadRedirects;
+        redirectCount++
+      ) {
+        final res = await _downloadClient.getUri<ResponseBody>(
+          uri,
+          cancelToken: cancelToken,
+          options: Options(
+            responseType: ResponseType.stream,
+            receiveTimeout: const Duration(minutes: 5),
+            followRedirects: false,
+            validateStatus: (status) =>
+                status != null && status >= 200 && status < 400,
+          ),
+        );
+        final status = res.statusCode ?? 0;
+        if (status < 300) {
+          response = res;
+          break;
+        }
+        await res.data?.stream.drain<void>();
+        final location = res.headers.value(HttpHeaders.locationHeader);
+        if (location == null ||
+            location.isEmpty ||
+            redirectCount == _maxDownloadRedirects) {
+          throw const AppFailure(
+            FailureCategory.network,
+            'redirect',
+            cause: 'Missing redirect location or too many redirects',
+          );
+        }
+        uri = uri.resolve(location);
+        if (httpsOnly && !isHttpsDownloadUri(uri)) {
+          throw const AppFailure(
+            FailureCategory.network,
+            'redirect',
+            cause: 'Download redirected to a non-HTTPS URL',
+          );
+        }
+      }
+      final body = response?.data;
+      if (response == null || body == null) {
+        throw const AppFailure(
+          FailureCategory.network,
+          'download',
+          cause: 'Download returned an empty response',
+        );
+      }
+      final total =
+          int.tryParse(
+            response.headers.value(HttpHeaders.contentLengthHeader) ?? '',
+          ) ??
+          -1;
+      await output.parent.create(recursive: true);
+      sink = output.openWrite();
+      var received = 0;
+      await for (final chunk in body.stream) {
+        if (cancelToken?.isCancelled ?? false) {
+          throw DioException.requestCancelled(
+            requestOptions: response.requestOptions,
+            reason: cancelToken?.cancelError,
+          );
+        }
+        sink.add(chunk);
+        received += chunk.length;
+        onProgress?.call(received, total);
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+    } catch (e) {
+      if (sink != null) {
+        try {
+          await sink.close();
+        } catch (_) {}
+      }
+      try {
+        if (output.existsSync()) {
+          output.deleteSync();
+        }
+      } catch (_) {}
+      ygLogger('file download failed: ${failureDetails(e)}');
+      rethrow;
+    }
+  }
 }
