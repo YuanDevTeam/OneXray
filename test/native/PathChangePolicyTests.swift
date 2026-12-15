@@ -332,6 +332,37 @@ final class PathChangePolicyTests: XCTestCase {
         XCTAssertEqual(h.wakeResets + direct.wakeResets, [300, 300])
     }
 
+    func testPathReadAtTheWakeIsReplacedBeforeItSettles() {
+        // The device wakes on another network, a callback confirms it, and it is replaced.
+        var h = harness(starting: wifi)
+        h.path = otherWifi
+        XCTAssertEqual(h.woke(after: 200, at: 300), .resetNow)
+        h.callback(otherWifi, at: 300.3)
+        h.callback(cellular, at: 301)
+        XCTAssertEqual(h.run(until: 400), [])
+        XCTAssertEqual(h.policy.baseline, cellular)
+    }
+
+    func testReturnToThePathBeforeTheSleepIsNoticed() {
+        // Within the settle delay the path is adopted without a reset.
+        var early = harness(starting: wifi)
+        early.path = otherWifi
+        XCTAssertEqual(early.woke(after: 200, at: 300), .resetNow)
+        early.callback(wifi, at: 300.5)
+        XCTAssertEqual(early.run(until: 400), [])
+        XCTAssertEqual(early.policy.baseline, wifi)
+
+        // After it, Core has connections on the path read at the wake.
+        var late = harness(starting: wifi)
+        late.path = otherWifi
+        XCTAssertEqual(late.woke(after: 200, at: 300), .resetNow)
+        XCTAssertEqual(late.run(until: 309), [])
+        late.callback(wifi, at: 310)
+        XCTAssertEqual(late.run(until: 400), [311.5])
+        XCTAssertEqual(late.previous, [[otherWifi]])
+        XCTAssertEqual(late.policy.baseline, wifi)
+    }
+
     func testPathThatLastsAfterAWakeIsTheBaseline() {
         var h = harness(starting: wifi)
         h.woke(after: 200, at: 300)
@@ -366,12 +397,14 @@ final class PathChangePolicyTests: XCTestCase {
     }
 
     func testWakeResetWaitsForTheResetInterval() {
-        var h = harness(starting: wifi)
+        // The clock counts the sleep, so only an interval longer than it defers the reset.
+        var h = PathHarness(policy: PathChangePolicy(.init(minInterval: 300)))
+        h.callback(wifi, at: 0)
         h.callback(cellular, at: 10)
         XCTAssertEqual(h.run(until: 12), [11.5])
-        XCTAssertEqual(h.woke(after: 200, at: 12), .pending)
-        XCTAssertEqual(h.run(until: 16.4), [])
-        XCTAssertEqual(h.run(until: 60), [16.5])
+        XCTAssertEqual(h.woke(after: 200, at: 215), .pending)
+        XCTAssertEqual(h.run(until: 311.4), [])
+        XCTAssertEqual(h.run(until: 400), [311.5])
         XCTAssertEqual(h.previous.last, [cellular])
         XCTAssertNil(h.policy.nextDue)
         XCTAssertEqual(h.wakeResets, [])
