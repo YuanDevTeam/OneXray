@@ -288,7 +288,7 @@ Pigeon schema 或生成器版本更新时，用 `tool/generate_pigeon.dart` 同�
   任一较早路径与当前路径同接口或共有 IPv4 地址时全部关闭。
   唤醒用例覆盖睡眠达到 10 秒后立即重置且此后不再重置、更短的睡眠不重置、链路已断开时无路径也重置并在路径恢复后直接采用、
   唤醒时读不到路径且没有断开回调时仍会采用随后的路径、
-  唤醒后换到其他网络不重置第二次、重置时的路径持续超过稳定等待后再变化按换网处理、睡眠前尚未稳定的变化随唤醒重置一并了结、
+  唤醒后换到其他网络不重置第二次、唤醒时已在新网络上而随后又被替换或回到睡眠前的网络、重置时的路径持续超过稳定等待后再变化按换网处理、睡眠前尚未稳定的变化随唤醒重置一并了结、
   距上次重置不足 5 秒或 Core 未运行时改为稳定后重置（含稳定时读不到路径由下一次回调决定、与睡眠前未稳定的变化合并为一次全部关闭），
   以及首个路径之前的唤醒不处理、离线启动后的唤醒不留下待重置状态。
   不启动 VPN，不验证 NE 内 NWPathMonitor 的回调时延、系统的唤醒通知、睡眠时长的测量、libXray 的连接关闭和真实连接恢复。
@@ -370,8 +370,8 @@ iOS 同样沿用正常 bundle ID、App Group 和已有真机，使用签名包�
   `path changed, resetting connections`、`path reset` 返回的关闭/保留/取消数、新接口首个服务器 SYN 和首个代理响应的时间，
   以及 NE 内存峰值和 jetsam 事件。静止时，以及在变化稳定前（最后一次变化后 1.5 秒内）或离线后直接回到原网络时，不应重置。
 - macOS 唤醒在电池供电、VPN 持续承载请求时合盖至少 3 分钟后开盖，至少 5 次，NE 与 System Extension 构建各做一轮；另覆盖接通电源合盖、
-  Wi-Fi 与有线网络互换，以及在另一个 Wi-Fi 下开盖。用 Debug 构建日志记录开盖时刻、`woke after`、`path changed, resetting connections`、`path reset` 返回的关闭数，
-  以及开盖后首个经代理的 DNS 应答时间。唤醒重置应紧随 `woke after`，同一次唤醒不应出现第二次重置；睡眠不足 10 秒的后台唤醒不应重置。
+  Wi-Fi 与有线网络互换，以及在另一个 Wi-Fi 下开盖。用 Debug 构建日志记录开盖时刻、`woke after <N> s of sleep, resetting connections`、`path reset` 返回的关闭数，
+  以及开盖后首个经代理的 DNS 应答时间；互换网络时记录 `path changed, resetting connections`。唤醒重置应紧随开盖，同一次唤醒不应出现第二次重置；睡眠不足 10 秒的后台唤醒不应重置。
 - Windows Wintun 与 Linux 切换默认路由，检查新建 TCP/UDP 和进程 DNS 的出口。MSIX 在前台和托盘分别验证拔线转 Wi-Fi、插回更优先的有线网卡，以及双卡在线时修改 metric。记录首个系统通知、重连开始和新出口首包的时间。覆盖重复通知、无可用出口后恢复、手动停止和从 Windows 设置冷启动。自动化时序与回退用例见 `test/core/ffi/windows_uplink_test.dart`。
 - MSIX 在托盘运行时，从 Windows 设置连接和断开目标 profile，并覆盖拨号失败及 Provider 自行停止。对照 RasClient 事件与 Vole 的状态和 token，确认空闲时无周期性查询、一次通知可校准稍晚更新的状态、订阅恢复后重新读取快照。状态观察用例见 `test/core/ffi/windows_msix_test.dart`。
 - Windows/Linux 在对应环境验收；Windows 区分 EXE/ZIP 与 MSIX 的启动、退出、权限和数据根。
