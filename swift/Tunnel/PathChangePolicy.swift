@@ -70,9 +70,13 @@ struct PathChangePolicy: Sendable {
     /// delay inside a burst is not recorded.
     private var strayed: [PathSnapshot] = []
     private var latest: PathSnapshot?
-    /// The device slept since the last reset, so the connections on every earlier
-    /// path, the current one included, may be stalled.
+    /// The device slept since the last reset and the connections could not be closed
+    /// at the wake, so those on every earlier path, the current one included, may be
+    /// stalled.
     private var staleAfterSleep = false
+    /// The time of a reset at a wake, while the path read at that moment has not yet
+    /// lasted for the settle delay.
+    private var wakeReset: Double?
     private var seeded = false
     private var burstStart: Double?
     private var settleDue: Double?
@@ -96,9 +100,18 @@ struct PathChangePolicy: Sendable {
             baseline = snapshot
             return
         }
-        // With a reset after a sleep pending and nothing scheduled, a repeated
-        // callback still starts the settle delay.
-        guard snapshot != latest || (staleAfterSleep && settleDue == nil) else { return }
+        // With a reset after a sleep pending, or no baseline after a reset at a wake,
+        // and nothing scheduled, a repeated callback still starts the settle delay.
+        let undecided = staleAfterSleep || (baseline == nil && snapshot != nil)
+        guard snapshot != latest || (undecided && settleDue == nil) else { return }
+        if let reset = wakeReset, snapshot != baseline || now - reset >= tunables.settleDelay {
+            wakeReset = nil
+            // The path read at the wake was replaced before it settled, as when the
+            // link drops right after the wake. Like any path that was current for less
+            // than the settle delay it carries no connection, so the path that settles
+            // next is adopted without another reset.
+            if now - reset < tunables.settleDelay { baseline = nil }
+        }
         latest = snapshot
         guard snapshot != nil else {
             // Nothing to reconnect onto; the burst restarts once a path returns.
@@ -111,24 +124,60 @@ struct PathChangePolicy: Sendable {
         settleDue = min(now + tunables.settleDelay, start + tunables.maxBurst)
     }
 
-    /// Feeds a wake after `slept` seconds of sleep and returns whether it counts.
-    /// The connections that were open across a sleep of `minSleep` or longer are
-    /// reset on whatever path is usable, after the same settle delay as a change.
-    /// Before the first path callback Core has no connection yet.
-    @discardableResult
-    mutating func woke(after slept: Double, now: Double) -> Bool {
-        guard seeded, slept >= tunables.minSleep else { return false }
-        staleAfterSleep = true
-        // Offline: the settle delay starts with the path that returns.
-        guard let latest else { return true }
-        // If a path change started before the sleep, connections opened on it
-        // before sleep are stale too and must not be kept after waking.
-        if latest != baseline, !strayed.contains(latest) {
-            strayed.append(latest)
+    enum Wake: Equatable, Sendable {
+        /// Too short a sleep, or no path callback yet, so Core has no connection.
+        case ignored
+        /// Close every connection now.
+        case resetNow
+        /// `tick` decides once a path is usable and has settled.
+        case pending
+    }
+
+    /// Feeds a wake after `slept` seconds of sleep. `current` is the path read at this
+    /// moment and `armed` tells whether Core runs, so that a reset can be made.
+    ///
+    /// Every connection that is open at the wake was open across the sleep, so after
+    /// `minSleep` or longer all of them are closed at once, on any path and without
+    /// one: a connection Core opens after this is not caught by a later reset. The
+    /// path logic then starts from the path read now.
+    ///
+    /// When the reset cannot be made now, the connections stay marked as stale and
+    /// `tick` resets them after the settle delay of a change.
+    mutating func woke(after slept: Double, now: Double, current: PathSnapshot?, armed: Bool = true) -> Wake {
+        guard seeded, slept >= tunables.minSleep else { return .ignored }
+        let tooSoon = lastReset.map { now - $0 < tunables.minInterval } ?? false
+        guard armed, !tooSoon else {
+            staleAfterSleep = true
+            // Offline: the settle delay starts with the path that returns.
+            guard let latest else { return .pending }
+            // If a path change started before the sleep, connections opened on it
+            // before sleep are stale too and must not be kept after waking.
+            if latest != baseline, !strayed.contains(latest) {
+                strayed.append(latest)
+            }
+            burstStart = now
+            settleDue = now + tunables.settleDelay
+            return .pending
         }
-        burstStart = now
-        settleDue = now + tunables.settleDelay
-        return true
+        lastReset = now
+        baseline = current
+        strayed = []
+        staleAfterSleep = false
+        burstStart = nil
+        settleDue = nil
+        deferredUntil = nil
+        wakeReset = current == nil ? nil : now
+        if let current {
+            // Later callbacks are changes from the path read now, not from the one
+            // before the sleep, so a return to that one is noticed.
+            latest = current
+        } else if latest != nil {
+            // The path could not be read although no callback has reported it gone.
+            // Look again after the settle delay in case none follows.
+            burstStart = now
+            settleDue = now + tunables.settleDelay
+        }
+        return .resetNow
     }
 
     /// Returns the earlier paths that connections may still be open on when they
@@ -147,7 +196,8 @@ struct PathChangePolicy: Sendable {
         // A burst still settling decides when it ends, under the same limit.
         guard settleDue == nil, let current else { return nil }
         guard let baseline else {
-            // The Core started offline, so no connection can be left on an old path.
+            // The Core started offline, or every connection was closed at a wake
+            // without a lasting path, so no connection can be left on an old path.
             self.baseline = current
             staleAfterSleep = false
             return nil
@@ -167,6 +217,7 @@ struct PathChangePolicy: Sendable {
         self.baseline = current
         strayed = []
         staleAfterSleep = false
+        wakeReset = nil
         return previous
     }
 

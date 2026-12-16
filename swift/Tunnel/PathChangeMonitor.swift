@@ -5,9 +5,9 @@ import Network
 /// Watches the extension's own default path, which bypasses the tunnel. Start it
 /// before Core so its first path is the one Core dials on; once armed, it calls
 /// `onReset` on its private queue after the physical network has settled on a
-/// different interface, address or gateway, or on macOS after the device woke from
-/// a sleep that stalls the connections on any path. The argument lists the local
-/// addresses whose connections to keep, or is nil to close all of them.
+/// different interface, address or gateway, or on macOS at once when the device
+/// wakes from a sleep that stalls the connections on any path. The argument lists
+/// the local addresses whose connections to keep, or is nil to close all of them.
 final class PathChangeMonitor: @unchecked Sendable {
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "net.yuandev.onexray.tunnel.path")
@@ -103,18 +103,30 @@ final class PathChangeMonitor: @unchecked Sendable {
     #endif
 
     /// Passes the sleep since the last call to the policy and returns whether it
-    /// counts. Each call starts a new measurement, so sleeps too short to matter do
-    /// not add up between calls. The stall was measured on a Mac, which receives
-    /// nothing while it sleeps, with or without its Wi-Fi link. It was not looked
-    /// for on iOS, where a reset on every wake would cut long-lived flows.
+    /// counts. After a sleep long enough to stall the connections it closes all of
+    /// them at once when Core runs, before Core can open new ones that a later
+    /// reset would catch; otherwise the policy decides at the next tick. Each call
+    /// starts a new measurement, so sleeps too short to matter do not add up between
+    /// calls. The stall was measured on a Mac, which receives nothing while it
+    /// sleeps, with or without its Wi-Fi link. It was not looked for on iOS, where a
+    /// reset on every wake would cut long-lived flows.
     @discardableResult
     private func accountForSleep() -> Bool {
         #if os(macOS)
         let reading = Self.readClocks()
         let slept = (reading.continuous - clocks.continuous) - (reading.awake - clocks.awake)
         clocks = reading
-        guard policy.woke(after: slept, now: Self.now()) else { return false }
-        YGLog("woke after \(Int(slept)) s of sleep")
+        guard slept >= policy.tunables.minSleep else { return false }
+        let current = path == nil ? nil : Self.read(monitor.currentPath)?.snapshot
+        switch policy.woke(after: slept, now: Self.now(), current: current, armed: onReset != nil) {
+        case .ignored:
+            return false
+        case .pending:
+            YGLog("woke after \(Int(slept)) s of sleep")
+        case .resetNow:
+            YGLog("woke after \(Int(slept)) s of sleep, resetting connections")
+            onReset?(nil)
+        }
         return true
         #else
         return false
