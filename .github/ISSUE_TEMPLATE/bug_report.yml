@@ -6,6 +6,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        **OneXray is a free client only** — we do not provide VPN servers, sell subscriptions, or charge fees. Do not open an issue for VPN billing, cancellation, refunds, or third-party server problems; contact your VPN provider directly.
+
         Please write your report in English and describe one problem per issue.
         Check the [latest release](https://github.com/YuanDevTeam/OneXray/releases/latest) and mention if you cannot test it.
         Issues and attachments are public. Remove passwords, UUIDs, subscription URLs or tokens, age private keys, and other private data before sharing logs, configurations, or screenshots.

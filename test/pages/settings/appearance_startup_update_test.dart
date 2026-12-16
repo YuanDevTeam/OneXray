@@ -509,6 +509,7 @@ void main() {
         final l = AppLocalizations.of(
           tester.element(find.byType(AboutOneXrayPage)),
         )!;
+        expect(find.text(l.aboutSupportDisclaimer), findsOneWidget);
         final row = find.widgetWithText(SettingRow, l.prototypeReleaseNotes);
         expect(row, findsOneWidget);
         await tester.ensureVisible(row);

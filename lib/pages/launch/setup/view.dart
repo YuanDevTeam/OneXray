@@ -101,10 +101,15 @@ class SetupView extends StatelessWidget {
                           icon: LucideIcons.lockKeyhole,
                           text: l.prototypeNoDataCollection,
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 20),
                         SetupPoint(
                           icon: LucideIcons.server,
                           text: l.prototypeBringOwnServers,
+                        ),
+                        const SizedBox(height: 20),
+                        SetupPoint(
+                          icon: LucideIcons.info,
+                          text: l.setupProviderSupportNotice,
                         ),
                       ],
                     ),

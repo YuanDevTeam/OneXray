@@ -81,6 +81,7 @@ class AboutOneXrayPage extends StatelessWidget {
                     const SizedBox(height: 20),
                     SettingSection(
                       title: l10n.prototypeHelpCommunity,
+                      description: l10n.aboutSupportDisclaimer,
                       headerInset: 0,
                       padding: EdgeInsets.zero,
                       dividerIndent: 0,
