@@ -603,6 +603,32 @@ void main() {
       AppUpdateStage.installing,
     );
 
+    // If termination is canceled (e.g. active proxy stop failed), native emits
+    // readyToRestart with a message so the UI re-enables retrying without re-notifying.
+    controller.add(
+      NativeAppUpdateState(
+        stage: NativeAppUpdateStage.readyToRestart,
+        version: '26.11.6',
+        progress: 1.0,
+        message: 'Unable to quit OneXray to install the update.',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      AppEventBus.instance.state.appUpdateSession!.stage,
+      AppUpdateStage.readyToRestart,
+    );
+    expect(AppEventBus.instance.state.appUpdateSession!.error, isNotNull);
+    expect(notified, ['26.11.6']);
+
+    await service.installAndRelaunch();
+    expect(installed, 2);
+    expect(
+      AppEventBus.instance.state.appUpdateSession!.stage,
+      AppUpdateStage.installing,
+    );
+    expect(AppEventBus.instance.state.appUpdateSession!.error, isNull);
+
     await service.skipVersion(info);
     expect(cancelled, 1);
     expect(AppEventBus.instance.state.appUpdateSession, isNull);

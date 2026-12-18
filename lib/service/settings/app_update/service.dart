@@ -505,13 +505,17 @@ class AppUpdateService {
           ),
         );
       case NativeAppUpdateStage.readyToRestart:
+        final hasMessage = nativeState.message?.isNotEmpty == true;
         final readyState = current.copyWith(
           stage: AppUpdateStage.readyToRestart,
           progress: 1.0,
-          clearError: true,
+          clearError: !hasMessage,
+          error: hasMessage ? StateError(nativeState.message!) : null,
         );
         AppEventBus.instance.updateAppUpdateSession(readyState);
-        _triggerReadyNotification(readyState.info.latestVersion);
+        if (!hasMessage) {
+          _triggerReadyNotification(readyState.info.latestVersion);
+        }
       case NativeAppUpdateStage.installing:
         AppEventBus.instance.updateAppUpdateSession(
           current.copyWith(

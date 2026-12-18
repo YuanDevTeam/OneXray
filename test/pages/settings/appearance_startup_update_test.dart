@@ -649,6 +649,35 @@ void main() {
       await tester.pump();
       expect(restarted, 1);
 
+      // When termination is canceled, readyToRestart with an error displays the
+      // install failure notice while keeping Restart to update clickable.
+      await tester.pumpWidget(
+        app(
+          AppUpdateDialogView(
+            updateInfo: info,
+            session: AppUpdateSessionState(
+              info: info,
+              stage: AppUpdateStage.readyToRestart,
+              progress: 1.0,
+              error: StateError('Termination canceled'),
+            ),
+            onLater: () {},
+            onSkip: () {},
+            onUpdate: () {},
+            onRestartToUpdate: () => restarted++,
+            onOpenLink: (_) {},
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.text('Failed to install the update. Please try again.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Restart to update'));
+      await tester.pump();
+      expect(restarted, 2);
+
       var retried = 0;
       var openedFallback = 0;
       await tester.pumpWidget(

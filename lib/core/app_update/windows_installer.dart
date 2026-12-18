@@ -11,7 +11,8 @@ import 'package:path/path.dart' as p;
 final class WindowsInstallerEnvironment {
   static const innoAppId = '835d7bbd-85bb-4c73-97f8-ce0740f151a7';
   static const innoUninstallSubkey =
-      r'Software\Microsoft\Windows\CurrentVersion\Uninstall\{835d7bbd-85bb-4c73-97f8-ce0740f151a7}_is1';
+      r'Software\Microsoft\Windows\CurrentVersion\Uninstall\'
+      '${innoAppId}_is1';
   static const relaunchFlag = '/ONEXRAY_RELAUNCH=1';
 
   final WindowsMode _windowsMode;

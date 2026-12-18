@@ -263,6 +263,29 @@ void main() {
   });
 
   group('WindowsInstallerEnvironment', () {
+    test('uninstall subkey matches the rendered Inno Setup AppId without extra braces', () {
+      final makeConfig = File('windows/packaging/exe/make_config.yaml')
+          .readAsStringSync();
+      final issTemplate = File('windows/packaging/exe/inno_setup.iss')
+          .readAsStringSync();
+      final appIdMatch = RegExp(
+        r'^app_id:\s*(\S+)\s*$',
+        multiLine: true,
+      ).firstMatch(makeConfig);
+      expect(appIdMatch, isNotNull);
+      final appId = appIdMatch!.group(1)!;
+      expect(issTemplate, contains('AppId={{APP_ID}}'));
+      expect(WindowsInstallerEnvironment.innoAppId, appId);
+      expect(
+        WindowsInstallerEnvironment.innoUninstallSubkey,
+        'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${appId}_is1',
+      );
+      expect(
+        WindowsInstallerEnvironment.innoUninstallSubkey,
+        isNot(contains('{')),
+      );
+    });
+
     test('detects Inno Setup install vs MSIX vs portable ZIP', () {
       const installDir = r'C:\Users\Alice\AppData\Local\Programs\OneXray';
       const exePath = '$installDir\\OneXray.exe';

@@ -222,6 +222,22 @@ class _InAppUpdateStatus extends StatelessWidget {
       );
     }
 
+    if (session.stage == AppUpdateStage.readyToRestart &&
+        session.error != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Semantics(
+          liveRegion: true,
+          child: SelectableText(
+            l10n.appUpdateInstallFailed,
+            style: AppTypography.supporting.copyWith(
+              color: palette.destructive,
+            ),
+          ),
+        ),
+      );
+    }
+
     if (session.stage == AppUpdateStage.failed) {
       return Padding(
         padding: const EdgeInsets.only(top: 12),

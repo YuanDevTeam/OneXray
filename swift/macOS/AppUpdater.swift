@@ -11,6 +11,11 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     static let shared = MacOSAppUpdater()
 
     var onStateChanged: ((NativeAppUpdateState) -> Void)?
+    var isTerminationDeferred: () -> Bool = { false }
+    var terminationCheckDelay: TimeInterval = 2.0
+
+    private static let terminationCanceledMessage =
+        "Unable to quit OneXray to install the update. Disconnect the active proxy and try again."
 
     private var updater: SPUUpdater?
     private(set) var state = NativeAppUpdateState(stage: .idle)
@@ -18,6 +23,10 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     private var activeCancellation: (() -> Void)?
     private var pendingInstallReply: ((SPUUserUpdateChoice) -> Void)?
     private var retryTerminationHandler: (() -> Void)?
+    private var terminationWatchdogTask: Task<Void, Never>?
+    private var willTerminateObserver: NSObjectProtocol?
+    private var pendingCancellation = false
+    private var terminationCanceled = false
     private var currentVersion: String?
     private var expectedDownloadBytes: UInt64 = 0
     private var receivedDownloadBytes: UInt64 = 0
@@ -26,6 +35,15 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
 
     private override init() {
         super.init()
+        willTerminateObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.cancelTerminationWatchdog()
+            }
+        }
         configureIfReady()
     }
 
@@ -89,12 +107,17 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
         guard let updater else {
             throw MacOSAppUpdaterError.unavailable
         }
-        if state.stage == .readyToRestart && pendingInstallReply != nil {
+        pendingCancellation = false
+        if state.stage == .readyToRestart && (pendingInstallReply != nil || retryTerminationHandler != nil) {
             publish(state)
             return
         }
         if updater.sessionInProgress {
-            publish(state)
+            if state.stage == .idle {
+                publish(NativeAppUpdateState(stage: .extracting, version: currentVersion))
+            } else {
+                publish(state)
+            }
             return
         }
         publish(NativeAppUpdateState(stage: .checking))
@@ -104,18 +127,32 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     func installAndRelaunch() throws {
         if let reply = pendingInstallReply {
             pendingInstallReply = nil
+            terminationCanceled = false
             publish(NativeAppUpdateState(stage: .installing, version: currentVersion, progress: 1.0))
             reply(.install)
             return
         }
         if let retry = retryTerminationHandler {
+            terminationCanceled = false
+            publish(NativeAppUpdateState(stage: .installing, version: currentVersion, progress: 1.0))
+            scheduleTerminationWatchdog()
             retry()
             return
         }
         throw MacOSAppUpdaterError.notReady
     }
 
+    func handleApplicationTerminationCanceled() {
+        if retryTerminationHandler != nil {
+            publishTerminationCanceled()
+        } else if state.stage == .installing {
+            terminationCanceled = true
+        }
+    }
+
     func cancelPendingUpdate() {
+        cancelTerminationWatchdog()
+        let hadInstallOrRetry = pendingInstallReply != nil || retryTerminationHandler != nil
         if let cancel = activeCancellation {
             activeCancellation = nil
             cancel()
@@ -124,7 +161,16 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
             pendingInstallReply = nil
             reply(.skip)
         }
+        // Sparkle exposes no cancellation block during extraction or between callbacks;
+        // remember cancellation so the next driver callback skips/cancels immediately.
+        let inActiveSession =
+            (updater?.sessionInProgress ?? false) ||
+            state.stage == .checking ||
+            state.stage == .downloading ||
+            state.stage == .extracting
+        pendingCancellation = !hadInstallOrRetry && inActiveSession
         retryTerminationHandler = nil
+        terminationCanceled = false
         currentVersion = nil
         expectedDownloadBytes = 0
         receivedDownloadBytes = 0
@@ -135,6 +181,40 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     private func publish(_ next: NativeAppUpdateState) {
         state = next
         onStateChanged?(next)
+    }
+
+    private func publishTerminationCanceled() {
+        cancelTerminationWatchdog()
+        terminationCanceled = false
+        publish(
+            NativeAppUpdateState(
+                stage: .readyToRestart,
+                version: currentVersion,
+                progress: 1.0,
+                message: Self.terminationCanceledMessage
+            )
+        )
+    }
+
+    private func cancelTerminationWatchdog() {
+        terminationWatchdogTask?.cancel()
+        terminationWatchdogTask = nil
+    }
+
+    private func scheduleTerminationWatchdog() {
+        cancelTerminationWatchdog()
+        let delay = max(0.01, terminationCheckDelay)
+        terminationWatchdogTask = Task { @MainActor [weak self] in
+            let nanos = UInt64(delay * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanos)
+            guard !Task.isCancelled, let self else { return }
+            guard self.state.stage == .installing, self.retryTerminationHandler != nil else { return }
+            if self.isTerminationDeferred() {
+                self.scheduleTerminationWatchdog()
+                return
+            }
+            self.publishTerminationCanceled()
+        }
     }
 
     private func shouldEmitProgress(_ progress: Double?) -> Bool {
@@ -164,6 +244,11 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     }
 
     func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
+        if pendingCancellation {
+            pendingCancellation = false
+            cancellation()
+            return
+        }
         activeCancellation = cancellation
         publish(NativeAppUpdateState(stage: .checking))
     }
@@ -174,6 +259,11 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
         reply: @escaping (SPUUserUpdateChoice) -> Void
     ) {
         activeCancellation = nil
+        if pendingCancellation {
+            pendingCancellation = false
+            reply(.skip)
+            return
+        }
         currentVersion = appcastItem.displayVersionString
 
         switch updateState.stage {
@@ -200,24 +290,39 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     }
 
     func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
+        cancelTerminationWatchdog()
+        let wasCanceled = pendingCancellation
+        pendingCancellation = false
         activeCancellation = nil
         pendingInstallReply = nil
         retryTerminationHandler = nil
+        terminationCanceled = false
         acknowledgement()
+        guard !wasCanceled else { return }
         publish(NativeAppUpdateState(stage: .upToDate))
     }
 
     func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
+        cancelTerminationWatchdog()
+        let wasCanceled = pendingCancellation
+        pendingCancellation = false
         activeCancellation = nil
         pendingInstallReply = nil
         retryTerminationHandler = nil
+        terminationCanceled = false
         let message = error.localizedDescription
         YGLog("Sparkle updater error: \(message)")
         acknowledgement()
+        guard !wasCanceled else { return }
         publish(NativeAppUpdateState(stage: .failed, version: currentVersion, message: message))
     }
 
     func showDownloadInitiated(cancellation: @escaping () -> Void) {
+        if pendingCancellation {
+            pendingCancellation = false
+            cancellation()
+            return
+        }
         activeCancellation = cancellation
         expectedDownloadBytes = 0
         receivedDownloadBytes = 0
@@ -231,6 +336,7 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
 
     func showDownloadDidReceiveData(ofLength length: UInt64) {
         receivedDownloadBytes &+= length
+        guard !pendingCancellation else { return }
         let progress: Double?
         if expectedDownloadBytes > 0 {
             progress = min(1.0, Double(receivedDownloadBytes) / Double(expectedDownloadBytes))
@@ -245,10 +351,12 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
     func showDownloadDidStartExtractingUpdate() {
         activeCancellation = nil
         lastReportedProgress = -1
+        guard !pendingCancellation else { return }
         publish(NativeAppUpdateState(stage: .extracting, version: currentVersion, progress: 0.0))
     }
 
     func showExtractionReceivedProgress(_ progress: Double) {
+        guard !pendingCancellation else { return }
         let clamped = max(0.0, min(1.0, progress))
         if shouldEmitProgress(clamped) {
             publish(NativeAppUpdateState(stage: .extracting, version: currentVersion, progress: clamped))
@@ -257,6 +365,11 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
 
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
         activeCancellation = nil
+        if pendingCancellation {
+            pendingCancellation = false
+            reply(.skip)
+            return
+        }
         pendingInstallReply = reply
         publish(NativeAppUpdateState(stage: .readyToRestart, version: currentVersion, progress: 1.0))
     }
@@ -265,18 +378,38 @@ final class MacOSAppUpdater: NSObject, SPUUserDriver, SPUUpdaterDelegate {
         withApplicationTerminated applicationTerminated: Bool,
         retryTerminatingApplication: @escaping () -> Void
     ) {
+        cancelTerminationWatchdog()
         retryTerminationHandler = applicationTerminated ? nil : retryTerminatingApplication
+        if applicationTerminated {
+            terminationCanceled = false
+            publish(NativeAppUpdateState(stage: .installing, version: currentVersion, progress: 1.0))
+            return
+        }
+        if terminationCanceled {
+            publishTerminationCanceled()
+            return
+        }
         publish(NativeAppUpdateState(stage: .installing, version: currentVersion, progress: 1.0))
+        scheduleTerminationWatchdog()
     }
 
     func showUpdateInstalledAndRelaunched(_ relaunched: Bool, acknowledgement: @escaping () -> Void) {
         acknowledgement()
     }
 
+    func showUpdateInFocus() {
+        if retryTerminationHandler != nil && state.stage == .installing && !isTerminationDeferred() {
+            publishTerminationCanceled()
+        }
+    }
+
     func dismissUpdateInstallation() {
+        cancelTerminationWatchdog()
+        pendingCancellation = false
         activeCancellation = nil
         pendingInstallReply = nil
         retryTerminationHandler = nil
+        terminationCanceled = false
         switch state.stage {
         case .checking, .downloading, .extracting, .readyToRestart, .installing:
             publish(NativeAppUpdateState(stage: .idle))
