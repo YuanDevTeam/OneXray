@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:onexray/core/app_update/ed25519.dart';
 import 'package:onexray/core/app_update/windows_installer.dart';
 import 'package:onexray/core/ffi/windows/mode.dart';
 import 'package:onexray/core/network/client.dart';
@@ -538,6 +539,79 @@ void main() {
       AppEventBus.instance.state.appUpdateSession!.stage,
       AppUpdateStage.readyToRestart,
     );
+  });
+
+  test('Windows Inno EXE restores readyToRestart when pre-install verification throws', () async {
+    final updatesDir = await Directory.systemTemp.createTemp(
+      'onexray_win_verify_io_',
+    );
+    addTearDown(() => updatesDir.delete(recursive: true));
+    var verifyCalls = 0;
+    var launchedCount = 0;
+    var exitCount = 0;
+
+    final service = AppUpdateService.forTesting(
+      client: client,
+      operatingSystem: 'windows',
+      windowsInstaller: makeWindowsEnv(
+        mode: WindowsMode.exe,
+        innoInstalled: true,
+      ),
+      ed25519PublicKey: testPublicKeyB64,
+      verifyWindowsInstaller:
+          (
+            filePath, {
+            required signatureBase64,
+            required publicKeyBase64,
+            expectedLength,
+            expectedSha256Hex,
+          }) {
+            verifyCalls++;
+            if (verifyCalls == 2) {
+              throw FileSystemException(
+                'The process cannot access the file because it is being used by another process.',
+                filePath,
+              );
+            }
+            return Ed25519Verifier.verifyFile(
+              filePath,
+              signatureBase64: signatureBase64,
+              publicKeyBase64: publicKeyBase64,
+              expectedLength: expectedLength,
+              expectedSha256Hex: expectedSha256Hex,
+            );
+          },
+      updatesDirectoryProvider: () async => updatesDir,
+      disconnectBeforeInstall: () async {},
+      isDisconnectedBeforeInstall: () async => true,
+      launchWindowsInstaller: (_) async => launchedCount++,
+      exitForUpdate: () async => exitCount++,
+      notifyReady: (_) async {},
+    );
+    addTearDown(service.dispose);
+
+    final check = await service.checkForUpdate();
+    await service.prepareUpdateInBackground(check.updateInfo!);
+    final installerPath =
+        AppEventBus.instance.state.appUpdateSession!.downloadedInstallerPath!;
+
+    await expectLater(
+      service.installAndRelaunch(),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(launchedCount, 0);
+    expect(exitCount, 0);
+    expect(File(installerPath).existsSync(), isTrue);
+    final recoveredSession = AppEventBus.instance.state.appUpdateSession!;
+    expect(recoveredSession.stage, AppUpdateStage.readyToRestart);
+    expect(recoveredSession.error, isA<FileSystemException>());
+    expect(recoveredSession.downloadedInstallerPath, installerPath);
+
+    // Once the transient lock clears, retrying Restart to update succeeds.
+    await service.installAndRelaunch();
+    expect(verifyCalls, 3);
+    expect(launchedCount, 1);
+    expect(exitCount, 1);
   });
 
   test('macOS SE Sparkle bridge tracks native state transitions, notifies once, installs and skips', () async {

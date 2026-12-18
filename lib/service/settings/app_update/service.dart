@@ -132,6 +132,14 @@ class AppUpdateCheckResult {
     : this._(AppUpdateCheckStatus.failed, null, error);
 }
 
+typedef WindowsInstallerVerifier = Future<bool> Function(
+  String filePath, {
+  required String signatureBase64,
+  required String publicKeyBase64,
+  int? expectedLength,
+  String? expectedSha256Hex,
+});
+
 class AppUpdateService {
   static final AppUpdateService _singleton = AppUpdateService._internal();
 
@@ -144,6 +152,7 @@ class AppUpdateService {
       _macosUpdater = MacOSAppUpdaterApi(),
       _windowsInstaller = WindowsInstallerEnvironment(),
       _ed25519PublicKey = appUpdateEd25519PublicKey,
+      _verifyWindowsInstaller = Ed25519Verifier.verifyFile,
       _updatesDirectoryProvider = _defaultUpdatesDirectory,
       _disconnectBeforeInstall = _defaultDisconnectBeforeInstall,
       _isDisconnectedBeforeInstall = _defaultIsDisconnectedBeforeInstall,
@@ -166,6 +175,7 @@ class AppUpdateService {
     Stream<NativeAppUpdateState>? macosStateStream,
     WindowsInstallerEnvironment? windowsInstaller,
     String? ed25519PublicKey,
+    WindowsInstallerVerifier? verifyWindowsInstaller,
     Future<Directory> Function()? updatesDirectoryProvider,
     Future<void> Function()? disconnectBeforeInstall,
     Future<bool> Function()? isDisconnectedBeforeInstall,
@@ -183,6 +193,8 @@ class AppUpdateService {
        _macosStateStreamOverride = macosStateStream,
        _windowsInstaller = windowsInstaller ?? WindowsInstallerEnvironment(),
        _ed25519PublicKey = ed25519PublicKey ?? appUpdateEd25519PublicKey,
+       _verifyWindowsInstaller =
+           verifyWindowsInstaller ?? Ed25519Verifier.verifyFile,
        _updatesDirectoryProvider =
            updatesDirectoryProvider ?? _defaultUpdatesDirectory,
        _disconnectBeforeInstall =
@@ -206,6 +218,7 @@ class AppUpdateService {
   Stream<NativeAppUpdateState>? _macosStateStreamOverride;
   final WindowsInstallerEnvironment _windowsInstaller;
   final String _ed25519PublicKey;
+  final WindowsInstallerVerifier _verifyWindowsInstaller;
   final Future<Directory> Function() _updatesDirectoryProvider;
   final Future<void> Function() _disconnectBeforeInstall;
   final Future<bool> Function() _isDisconnectedBeforeInstall;
@@ -686,7 +699,7 @@ class AppUpdateService {
 
       // Reuse already-downloaded installer only if Ed25519 + length + SHA-256 pass.
       if (File(finalPath).existsSync()) {
-        final alreadyValid = await Ed25519Verifier.verifyFile(
+        final alreadyValid = await _verifyWindowsInstaller(
           finalPath,
           signatureBase64: enclosure.edSignature,
           publicKeyBase64: _ed25519PublicKey,
@@ -726,7 +739,7 @@ class AppUpdateService {
         ),
       );
 
-      final valid = await Ed25519Verifier.verifyFile(
+      final valid = await _verifyWindowsInstaller(
         partPath,
         signatureBase64: enclosure.edSignature,
         publicKeyBase64: _ed25519PublicKey,
@@ -831,13 +844,21 @@ class AppUpdateService {
     );
 
     // Re-verify Ed25519 signature right before executing to prevent TOCTOU tampering.
-    final stillValid = await Ed25519Verifier.verifyFile(
-      installerPath,
-      signatureBase64: enclosure.edSignature,
-      publicKeyBase64: _ed25519PublicKey,
-      expectedLength: enclosure.length,
-      expectedSha256Hex: _verifiedWindowsSha256,
-    );
+    final bool stillValid;
+    try {
+      stillValid = await _verifyWindowsInstaller(
+        installerPath,
+        signatureBase64: enclosure.edSignature,
+        publicKeyBase64: _ed25519PublicKey,
+        expectedLength: enclosure.length,
+        expectedSha256Hex: _verifiedWindowsSha256,
+      );
+    } catch (error) {
+      AppEventBus.instance.updateAppUpdateSession(
+        session.copyWith(stage: AppUpdateStage.readyToRestart, error: error),
+      );
+      rethrow;
+    }
     if (!stillValid) {
       try {
         final file = File(installerPath);
