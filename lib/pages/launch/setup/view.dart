@@ -101,10 +101,15 @@ class SetupView extends StatelessWidget {
                           icon: LucideIcons.lockKeyhole,
                           text: l.prototypeNoDataCollection,
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 20),
                         SetupPoint(
                           icon: LucideIcons.server,
                           text: l.prototypeBringOwnServers,
+                        ),
+                        const SizedBox(height: 20),
+                        SetupPoint(
+                          icon: LucideIcons.info,
+                          text: l.setupProviderSupportNotice,
                         ),
                       ],
                     ),
@@ -165,8 +170,7 @@ class SetupView extends StatelessWidget {
         title: l.prototypeDirectRegions,
         value: switch (state.regions) {
           null => l.prototypeChooseCountryRegion,
-          [] => l.prototypeNoDirectRegions,
-          [final code, ...] => setupRegionLabel(l, code),
+          final codes => directRegionsSummary(l, codes),
         },
         note: state.regions == null ? l.prototypeRegionSkipNotice : null,
         busy: state.activeAction == SetupAction.chooseRegion,

@@ -8,6 +8,7 @@ import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/pages/shared/widgets/setting_row.dart';
 import 'package:onexray/pages/shared/widgets/button_progress.dart';
 import 'package:onexray/pages/shared/widgets/settings_page.dart';
+import 'package:onexray/service/settings/app_update/service.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/shared/event_bus/state.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -49,26 +50,27 @@ class AboutOneXrayPage extends StatelessWidget {
                           compact: true,
                         ),
                         BlocBuilder<AppEventBus, AppEventBusState>(
-                          builder: (context, preferences) => SettingRow(
-                            title: l10n.prototypeCheckAppUpdates,
-                            leading: const Icon(LucideIcons.refreshCw),
-                            subtitle: preferences.appUpdateInfo == null
-                                ? null
-                                : l10n.prototypeVersionAvailable(
-                                    preferences.appUpdateInfo!.latestVersion,
-                                  ),
-                            titleTrailing: preferences.appUpdateInfo == null
-                                ? null
-                                : const SettingsUpdateDot(),
-                            showChevron: true,
-                            trailing:
-                                preferences.downloading || state.checkingUpdate
-                                ? const ButtonProgressIndicator(size: 20)
-                                : null,
-                            onTap: state.checkingUpdate
-                                ? null
-                                : () => controller.checkUpdate(context),
-                          ),
+                          builder: (context, preferences) {
+                            final session = preferences.appUpdateSession;
+                            return SettingRow(
+                              title: l10n.prototypeCheckAppUpdates,
+                              leading: const Icon(LucideIcons.refreshCw),
+                              subtitle: _updateSubtitle(l10n, session),
+                              titleTrailing: session == null
+                                  ? null
+                                  : const SettingsUpdateDot(),
+                              showChevron: true,
+                              trailing:
+                                  preferences.downloading ||
+                                      state.checkingUpdate ||
+                                      (session?.isBusy ?? false)
+                                  ? const ButtonProgressIndicator(size: 20)
+                                  : null,
+                              onTap: state.checkingUpdate
+                                  ? null
+                                  : () => controller.checkUpdate(context),
+                            );
+                          },
                         ),
                         _LinkRow(
                           label: l10n.prototypeReleaseNotes,
@@ -79,6 +81,7 @@ class AboutOneXrayPage extends StatelessWidget {
                     const SizedBox(height: 20),
                     SettingSection(
                       title: l10n.prototypeHelpCommunity,
+                      description: l10n.aboutSupportDisclaimer,
                       headerInset: 0,
                       padding: EdgeInsets.zero,
                       dividerIndent: 0,
@@ -129,6 +132,28 @@ class AboutOneXrayPage extends StatelessWidget {
       },
     ),
   );
+  String? _updateSubtitle(
+    AppLocalizations l10n,
+    AppUpdateSessionState? session,
+  ) {
+    if (session == null) return null;
+    if (!session.supportsInAppUpdate) {
+      return l10n.prototypeVersionAvailable(session.info.latestVersion);
+    }
+    return switch (session.stage) {
+      AppUpdateStage.downloading =>
+        session.progress != null
+            ? l10n.appUpdateDownloadingProgress(
+                (session.progress! * 100).round(),
+              )
+            : l10n.appUpdateDownloading,
+      AppUpdateStage.extracting => l10n.appUpdateVerifying,
+      AppUpdateStage.readyToRestart || AppUpdateStage.installing =>
+        l10n.appUpdateReadyVersion(session.info.latestVersion),
+      AppUpdateStage.available || AppUpdateStage.failed =>
+        l10n.prototypeVersionAvailable(session.info.latestVersion),
+    };
+  }
 }
 
 class _LinkRow extends StatelessWidget {

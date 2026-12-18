@@ -45,5 +45,11 @@ class AppFlutterApi {
         // navigation command is intentionally not queued or retried.
         flutterApi.openSettings { _ in }
     }
+
+    #if SYSTEM_EXTENSION
+    func macosAppUpdateStateChanged(_ state: NativeAppUpdateState) {
+        flutterApi.macosAppUpdateStateChanged(state: state) { _ in }
+    }
+    #endif
     #endif
 }

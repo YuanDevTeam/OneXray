@@ -509,6 +509,7 @@ void main() {
         final l = AppLocalizations.of(
           tester.element(find.byType(AboutOneXrayPage)),
         )!;
+        expect(find.text(l.aboutSupportDisclaimer), findsOneWidget);
         final row = find.widgetWithText(SettingRow, l.prototypeReleaseNotes);
         expect(row, findsOneWidget);
         await tester.ensureVisible(row);
@@ -587,4 +588,128 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'AppUpdateDialogView renders in-app download progress, restart-to-update, and retry fallback',
+    (tester) async {
+      final info = AppUpdateInfo(
+        currentVersion: '26.12.3',
+        latestVersion: '26.12.4',
+        releaseNotes: '- Unified EdDSA auto-update',
+        releaseUri: Uri.parse(
+          'https://github.com/YuanDevTeam/OneXray/releases/tag/v26.12.4',
+        ),
+        updateUri: Uri.parse(
+          'https://github.com/YuanDevTeam/OneXray/releases/tag/v26.12.4',
+        ),
+        destination: AppUpdateDestination.inAppUpdate,
+      );
+
+      await tester.pumpWidget(
+        app(
+          AppUpdateDialogView(
+            updateInfo: info,
+            session: AppUpdateSessionState(
+              info: info,
+              stage: AppUpdateStage.downloading,
+              progress: 0.42,
+            ),
+            onLater: () {},
+            onSkip: () {},
+            onUpdate: () {},
+            onOpenLink: (_) {},
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Downloading update (42%)'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      var restarted = 0;
+      await tester.pumpWidget(
+        app(
+          AppUpdateDialogView(
+            updateInfo: info,
+            session: AppUpdateSessionState(
+              info: info,
+              stage: AppUpdateStage.readyToRestart,
+              progress: 1.0,
+            ),
+            onLater: () {},
+            onSkip: () {},
+            onUpdate: () {},
+            onRestartToUpdate: () => restarted++,
+            onOpenLink: (_) {},
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Restart to update'), findsOneWidget);
+      await tester.tap(find.text('Restart to update'));
+      await tester.pump();
+      expect(restarted, 1);
+
+      // When termination is canceled, readyToRestart with an error displays the
+      // install failure notice while keeping Restart to update clickable.
+      await tester.pumpWidget(
+        app(
+          AppUpdateDialogView(
+            updateInfo: info,
+            session: AppUpdateSessionState(
+              info: info,
+              stage: AppUpdateStage.readyToRestart,
+              progress: 1.0,
+              error: StateError('Termination canceled'),
+            ),
+            onLater: () {},
+            onSkip: () {},
+            onUpdate: () {},
+            onRestartToUpdate: () => restarted++,
+            onOpenLink: (_) {},
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.text('Failed to install the update. Please try again.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Restart to update'));
+      await tester.pump();
+      expect(restarted, 2);
+
+      var retried = 0;
+      var openedFallback = 0;
+      await tester.pumpWidget(
+        app(
+          AppUpdateDialogView(
+            updateInfo: info,
+            session: AppUpdateSessionState(
+              info: info,
+              stage: AppUpdateStage.failed,
+              error: StateError('network'),
+            ),
+            onLater: () {},
+            onSkip: () {},
+            onUpdate: () => openedFallback++,
+            onRetryDownload: () => retried++,
+            onOpenLink: (_) {},
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.text(
+          'Automatic update download failed. You can retry or download from GitHub.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Retry'));
+      await tester.tap(find.text('Go to update'));
+      await tester.pump();
+      expect(retried, 1);
+      expect(openedFallback, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

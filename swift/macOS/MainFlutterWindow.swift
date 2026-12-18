@@ -23,6 +23,10 @@ class MainFlutterWindow: NSWindow {
             let backupApi = AppleBackupApi()
             BackupHostApiSetup.setUp(binaryMessenger: binaryMessenger, api: backupApi)
             AppleBackupHostApiSetup.setUp(binaryMessenger: binaryMessenger, api: backupApi)
+            #if SYSTEM_EXTENSION && canImport(Sparkle)
+            let updaterApi = MacOSAppUpdaterHostApi(flutterApi: flutterApi)
+            MacOSAppUpdateHostApiSetup.setUp(binaryMessenger: binaryMessenger, api: updaterApi)
+            #endif
 
             RegisterGeneratedPlugins(registry: flutterViewController)
 

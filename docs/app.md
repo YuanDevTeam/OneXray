@@ -174,9 +174,8 @@ FakeDNS 开启时不能关闭嗅探，先关闭 FakeDNS 才能停用。
 所有设置只改草稿，经保存沿用现有校验和已连接确认重连流程；取消不持久化。
 
 智能路由依次展示直连与拦截、代理连接、DNS、流量嗅探和预览，整页始终单列滚动。
-直连地区最多选择一个，也可显式清空，候选来自已安装索引；重复选择同项不取消选择。
-底层 `directRegions` 仍为 List 以读取历史配置，选择页仅投影首项；打开/取消不裁剪原列表。
-地区页“完成”只返回单项或空列表至父级草稿，整个 Smart 保存后才持久化；取消地区页或 Smart 编辑不提交更改。
+直连地区支持多选，也可显式清空，候选来自已安装索引；点击已选项取消选择，保留原有顺序。
+底层 `directRegions` 为去重后的有序 List；地区页“完成”返回所选地区列表（或空列表）至父级草稿，整个 Smart 保存后才持久化；取消地区页或 Smart 编辑不提交更改。
 Android 的直连与拦截包含「Google Play 走 VPN」，默认关闭。未选中国大陆时停用并保留偏好，规则和 DNS 行为见 [配置合同](xray-configuration.md#普通配置编译)。
 智能路由提供恢复默认值入口，统一恢复规则开关、直连地区、接入数量、最终出口、DNS、嗅探和选路策略，
 同时清除当前草稿的错误与旧出口名称。恢复仅修改编辑草稿，保存才沿用现有校验和按需确认重连；取消不写入。
@@ -340,8 +339,15 @@ Apple、Android、Windows 提供备份详情页，Linux 不显示，协议与恢
 周期仍在同一分区编辑，Apple 位置选择保留 iCloud 主动作，敏感数据提醒及恢复、覆盖确认保持原规则。
 关于展示 App/Xray-core 版本；有新版本时入口显示圆点，桌面侧栏保留更新提醒。
 更新说明有独立入口打开项目发行记录，原有版本检查与更新弹窗继续保留。
-版本发现与更新说明继续使用 GitHub Release；更新按钮按发行渠道跳转：iOS/iPadOS 与普通 macOS 为 App Store，
-Android 为 Google Play，Windows EXE/MSIX 均为 Microsoft Store，macOS SE 与 Linux 为对应 GitHub Release。
+版本发现与更新说明继续使用 GitHub Release；更新行为按发行渠道区分：
+iOS/iPadOS 与普通 macOS 跳转 App Store，Android 跳转 Google Play，Windows MSIX 跳转 Microsoft Store，
+Windows 便携 ZIP 与 Linux 跳转对应 GitHub Release；
+macOS SE（Sparkle 2，仅集成于 `macos_se` 工程，启用 App Sandbox Installer XPC）与通过 Inno Setup 安装的 Windows EXE
+在检测到未跳过的新版本后于后台静默下载，使用统一的 Ed25519 公钥校验 `appcast.xml` 中的 `sparkle:edSignature`
+（Windows 同时校验文件长度与 GitHub Release SHA-256 并在启动安装程序前复核签名）。
+后台下载期间桌面侧栏保持静默；校验完成后发送一次系统通知，侧栏入口切换为“重启以更新”，设置 → 关于显示待重启状态，
+点击后在更新弹窗确认重启更新（Windows 安装前先停止运行中的连接并确认内核退出，再通过 Inno Setup 静默安装并带 `/ONEXRAY_RELAUNCH=1` 重启）。
+若未配置公钥或自动下载失败，仍可重试或回退至 GitHub Release 页面手动下载。
 清理连接资源与清理全部数据是不同操作；成功留在业务页面，不重新进入 Setup，
 保留范围、失败阶段与数据保护见 [清理数据](data-management.md#清理数据)。
 
@@ -356,8 +362,7 @@ Android 为 Google Play，Windows EXE/MSIX 均为 Microsoft Store，macOS SE 与
 4. 辅助通知、托盘、本地 API 等各自捕获失败，不统一阻断首页；关键准备失败显示重试并打开主窗口。
    待下载 Geodata、云端错误或后台测速不阻断初始化，恢复边界见 [数据管理](data-management.md)。
 
-Setup 地区复用智能路由单选页：识别仅预选候选，单选替换或显式清空经“完成”返回父稿，取消不改草稿。
-历史列表只在选择界面投影首项，不在打开/取消时改写已有配置。
+Setup 地区复用智能路由多选页：识别仅预选建议地区，支持增删多个地区或显式清空并经“完成”返回父稿，取消不改草稿。
 “进入首页”保存地区及适用的桌面捕获方式。保存成功后写入完成标记，失败时保留草稿。
 已完成标记只决定入口，不跳过已进入 Setup 的必要检查。
 

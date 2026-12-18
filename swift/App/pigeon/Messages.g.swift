@@ -195,6 +195,17 @@ enum VpnStatus: Int, CaseIterable {
   case connected = 3
 }
 
+enum NativeAppUpdateStage: Int, CaseIterable {
+  case idle = 0
+  case checking = 1
+  case downloading = 2
+  case extracting = 3
+  case readyToRestart = 4
+  case installing = 5
+  case upToDate = 6
+  case failed = 7
+}
+
 enum PlatformPermissionKind: Int, CaseIterable {
   case none = 0
   case androidVpn = 1
@@ -229,6 +240,56 @@ enum NativeLaunchAtLoginState: Int, CaseIterable {
   case requiresApproval = 2
   case unavailable = 3
   case error = 4
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct NativeAppUpdateState: Hashable, CustomStringConvertible {
+  var stage: NativeAppUpdateStage
+  var version: String? = nil
+  var progress: Double? = nil
+  var message: String? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> NativeAppUpdateState? {
+    let stage = pigeonVar_list[0] as! NativeAppUpdateStage
+    let version: String? = nilOrValue(pigeonVar_list[1])
+    let progress: Double? = nilOrValue(pigeonVar_list[2])
+    let message: String? = nilOrValue(pigeonVar_list[3])
+
+    return NativeAppUpdateState(
+      stage: stage,
+      version: version,
+      progress: progress,
+      message: message
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      stage,
+      version,
+      progress,
+      message,
+    ]
+  }
+  static func == (lhs: NativeAppUpdateState, rhs: NativeAppUpdateState) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MessagesPigeonInternal.deepEquals(lhs.stage, rhs.stage) && MessagesPigeonInternal.deepEquals(lhs.version, rhs.version) && MessagesPigeonInternal.deepEquals(lhs.progress, rhs.progress) && MessagesPigeonInternal.deepEquals(lhs.message, rhs.message)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("NativeAppUpdateState")
+    MessagesPigeonInternal.deepHash(value: stage, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: version, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: progress, hasher: &hasher)
+    MessagesPigeonInternal.deepHash(value: message, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "NativeAppUpdateState(stage: \(String(describing: stage)), version: \(String(describing: version)), progress: \(String(describing: progress)), message: \(String(describing: message)))"
+  }
 }
 
 /// Generated class from Pigeon that represents data sent in messages.
@@ -548,46 +609,54 @@ private class MessagesPigeonCodecReader: FlutterStandardReader {
     case 130:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformPermissionKind(rawValue: enumResultAsInt)
+        return NativeAppUpdateStage(rawValue: enumResultAsInt)
       }
       return nil
     case 131:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return PlatformPermissionState(rawValue: enumResultAsInt)
+        return PlatformPermissionKind(rawValue: enumResultAsInt)
       }
       return nil
     case 132:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return NativeVpnCommandState(rawValue: enumResultAsInt)
+        return PlatformPermissionState(rawValue: enumResultAsInt)
       }
       return nil
     case 133:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return AppleVpnRemovalResult(rawValue: enumResultAsInt)
+        return NativeVpnCommandState(rawValue: enumResultAsInt)
       }
       return nil
     case 134:
       let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
       if let enumResultAsInt = enumResultAsInt {
-        return NativeLaunchAtLoginState(rawValue: enumResultAsInt)
+        return AppleVpnRemovalResult(rawValue: enumResultAsInt)
       }
       return nil
     case 135:
-      return AndroidAutomationSettings.fromList(self.readValue() as! [Any?])
+      let enumResultAsInt: Int? = nilOrValue(self.readValue() as! Int?)
+      if let enumResultAsInt = enumResultAsInt {
+        return NativeLaunchAtLoginState(rawValue: enumResultAsInt)
+      }
+      return nil
     case 136:
-      return BackupLocation.fromList(self.readValue() as! [Any?])
+      return NativeAppUpdateState.fromList(self.readValue() as! [Any?])
     case 137:
-      return AppleVpnCapabilities.fromList(self.readValue() as! [Any?])
+      return AndroidAutomationSettings.fromList(self.readValue() as! [Any?])
     case 138:
-      return NativeLaunchAtLoginResult.fromList(self.readValue() as! [Any?])
+      return BackupLocation.fromList(self.readValue() as! [Any?])
     case 139:
-      return PlatformPermissionResult.fromList(self.readValue() as! [Any?])
+      return AppleVpnCapabilities.fromList(self.readValue() as! [Any?])
     case 140:
-      return NativeVpnCommandResult.fromList(self.readValue() as! [Any?])
+      return NativeLaunchAtLoginResult.fromList(self.readValue() as! [Any?])
     case 141:
+      return PlatformPermissionResult.fromList(self.readValue() as! [Any?])
+    case 142:
+      return NativeVpnCommandResult.fromList(self.readValue() as! [Any?])
+    case 143:
       return AndroidAppInfo.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -600,41 +669,47 @@ private class MessagesPigeonCodecWriter: FlutterStandardWriter {
     if let value = value as? VpnStatus {
       super.writeByte(129)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformPermissionKind {
+    } else if let value = value as? NativeAppUpdateStage {
       super.writeByte(130)
       super.writeValue(value.rawValue)
-    } else if let value = value as? PlatformPermissionState {
+    } else if let value = value as? PlatformPermissionKind {
       super.writeByte(131)
       super.writeValue(value.rawValue)
-    } else if let value = value as? NativeVpnCommandState {
+    } else if let value = value as? PlatformPermissionState {
       super.writeByte(132)
       super.writeValue(value.rawValue)
-    } else if let value = value as? AppleVpnRemovalResult {
+    } else if let value = value as? NativeVpnCommandState {
       super.writeByte(133)
       super.writeValue(value.rawValue)
-    } else if let value = value as? NativeLaunchAtLoginState {
+    } else if let value = value as? AppleVpnRemovalResult {
       super.writeByte(134)
       super.writeValue(value.rawValue)
-    } else if let value = value as? AndroidAutomationSettings {
+    } else if let value = value as? NativeLaunchAtLoginState {
       super.writeByte(135)
-      super.writeValue(value.toList())
-    } else if let value = value as? BackupLocation {
+      super.writeValue(value.rawValue)
+    } else if let value = value as? NativeAppUpdateState {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? AppleVpnCapabilities {
+    } else if let value = value as? AndroidAutomationSettings {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? NativeLaunchAtLoginResult {
+    } else if let value = value as? BackupLocation {
       super.writeByte(138)
       super.writeValue(value.toList())
-    } else if let value = value as? PlatformPermissionResult {
+    } else if let value = value as? AppleVpnCapabilities {
       super.writeByte(139)
       super.writeValue(value.toList())
-    } else if let value = value as? NativeVpnCommandResult {
+    } else if let value = value as? NativeLaunchAtLoginResult {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? AndroidAppInfo {
+    } else if let value = value as? PlatformPermissionResult {
       super.writeByte(141)
+      super.writeValue(value.toList())
+    } else if let value = value as? NativeVpnCommandResult {
+      super.writeByte(142)
+      super.writeValue(value.toList())
+    } else if let value = value as? AndroidAppInfo {
+      super.writeByte(143)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1010,6 +1085,100 @@ class BridgeDesktopProxyApiSetup {
       }
     } else {
       readProxyStatusChannel.setMessageHandler(nil)
+    }
+  }
+}
+/// macOS SE native Sparkle updater; unavailable on Mac App Store builds.
+///
+/// Generated protocol from Pigeon that represents a handler of messages from Flutter.
+protocol MacOSAppUpdateHostApi {
+  func isSupported(completion: @escaping (Result<Bool, Error>) -> Void)
+  func readState(completion: @escaping (Result<NativeAppUpdateState, Error>) -> Void)
+  func startUpdate(completion: @escaping (Result<Void, Error>) -> Void)
+  func installAndRelaunch(completion: @escaping (Result<Void, Error>) -> Void)
+  func cancelPendingUpdate(completion: @escaping (Result<Void, Error>) -> Void)
+}
+
+/// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
+class MacOSAppUpdateHostApiSetup {
+  static var codec: FlutterStandardMessageCodec { MessagesPigeonCodec.shared }
+  /// Sets up an instance of `MacOSAppUpdateHostApi` to handle messages through the `binaryMessenger`.
+  static func setUp(binaryMessenger: FlutterBinaryMessenger, api: MacOSAppUpdateHostApi?, messageChannelSuffix: String = "") {
+    let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
+    let isSupportedChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.isSupported\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      isSupportedChannel.setMessageHandler { _, reply in
+        api.isSupported { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      isSupportedChannel.setMessageHandler(nil)
+    }
+    let readStateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.readState\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      readStateChannel.setMessageHandler { _, reply in
+        api.readState { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      readStateChannel.setMessageHandler(nil)
+    }
+    let startUpdateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.startUpdate\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      startUpdateChannel.setMessageHandler { _, reply in
+        api.startUpdate { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      startUpdateChannel.setMessageHandler(nil)
+    }
+    let installAndRelaunchChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.installAndRelaunch\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      installAndRelaunchChannel.setMessageHandler { _, reply in
+        api.installAndRelaunch { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      installAndRelaunchChannel.setMessageHandler(nil)
+    }
+    let cancelPendingUpdateChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.onexray.MacOSAppUpdateHostApi.cancelPendingUpdate\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cancelPendingUpdateChannel.setMessageHandler { _, reply in
+        api.cancelPendingUpdate { result in
+          switch result {
+          case .success:
+            reply(wrapResult(nil))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      cancelPendingUpdateChannel.setMessageHandler(nil)
     }
   }
 }
@@ -1396,6 +1565,7 @@ protocol BridgeFlutterApiProtocol {
   func appleWidgetActionAvailable(completion: @escaping (Result<Void, PigeonError>) -> Void)
   func vpnStatusChanged(status statusArg: VpnStatus, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func openSettings(completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func macosAppUpdateStateChanged(state stateArg: NativeAppUpdateState, completion: @escaping (Result<Void, PigeonError>) -> Void)
 }
 class BridgeFlutterApi: BridgeFlutterApiProtocol {
   private let binaryMessenger: FlutterBinaryMessenger
@@ -1447,6 +1617,24 @@ class BridgeFlutterApi: BridgeFlutterApiProtocol {
     let channelName: String = "dev.flutter.pigeon.onexray.BridgeFlutterApi.openSettings\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage(nil) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func macosAppUpdateStateChanged(state stateArg: NativeAppUpdateState, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.onexray.BridgeFlutterApi.macosAppUpdateStateChanged\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([stateArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

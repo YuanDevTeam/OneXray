@@ -104,6 +104,7 @@ void main() {
         l.prototypeWelcomeSubtitle,
         l.prototypeNoDataCollection,
         l.prototypeBringOwnServers,
+        l.setupProviderSupportNotice,
       ]) {
         expect(
           find.descendant(

@@ -9,7 +9,7 @@ class AppEventBusState {
 
   /// True while any subscription, Geodata or App update download is running.
   final bool downloading;
-  final AppUpdateInfo? appUpdateInfo;
+  final AppUpdateSessionState? appUpdateSession;
   final ThemeCode themeCode;
   final LanguageCode languageCode;
   final ServerSortOrder serverSort;
@@ -17,10 +17,12 @@ class AppEventBusState {
   /// Latest failed probe per node, in memory only; a successful retry clears it.
   final Map<int, PingBatchResult> pingFailures;
 
+  AppUpdateInfo? get appUpdateInfo => appUpdateSession?.info;
+
   const AppEventBusState({
     required this.pinging,
     required this.downloading,
-    required this.appUpdateInfo,
+    required this.appUpdateSession,
     required this.themeCode,
     required this.languageCode,
     this.serverSort = ServerSortOrder.defaultOrder,
@@ -30,7 +32,7 @@ class AppEventBusState {
   factory AppEventBusState.initial() => const AppEventBusState(
     pinging: false,
     downloading: false,
-    appUpdateInfo: null,
+    appUpdateSession: null,
     themeCode: ThemeCode.system,
     languageCode: LanguageCode.system,
   );
@@ -38,8 +40,8 @@ class AppEventBusState {
   AppEventBusState copyWith({
     bool? pinging,
     bool? downloading,
-    AppUpdateInfo? appUpdateInfo,
-    bool clearAppUpdateInfo = false,
+    AppUpdateSessionState? appUpdateSession,
+    bool clearAppUpdateSession = false,
     ThemeCode? themeCode,
     LanguageCode? languageCode,
     ServerSortOrder? serverSort,
@@ -48,9 +50,9 @@ class AppEventBusState {
     return AppEventBusState(
       pinging: pinging ?? this.pinging,
       downloading: downloading ?? this.downloading,
-      appUpdateInfo: clearAppUpdateInfo
+      appUpdateSession: clearAppUpdateSession
           ? null
-          : appUpdateInfo ?? this.appUpdateInfo,
+          : appUpdateSession ?? this.appUpdateSession,
       themeCode: themeCode ?? this.themeCode,
       languageCode: languageCode ?? this.languageCode,
       serverSort: serverSort ?? this.serverSort,

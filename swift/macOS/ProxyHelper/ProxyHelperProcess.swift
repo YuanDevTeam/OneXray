@@ -129,6 +129,7 @@ final class DesktopProxyProcess: @unchecked Sendable {
 @MainActor
 final class DesktopProxyTermination {
     private var pending = false
+    var isPending: Bool { pending }
 
     /// Returns whether AppKit must wait for `reply`. Confirmation concerns the
     /// actual process state, including a successful reap after a command error.

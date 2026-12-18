@@ -15,7 +15,7 @@ v1–v2 迁移按实际表结构移除仍存在的订阅 `count`、`expanded` �
 未分组为虚拟分组，空自定义组保留。旧节点升级后归入未分组，同序时按 ID 保持原有次序，不改写配置原文。
 未知连接选择 kind 在普通读取和运行 metadata 中统一回退 automatic，不为旧地区选择增加专门迁移或改写原文。
 服务器地区筛选/选择范围随节点出口地区列退役，不恢复该字段；它与目标 GeoIP/Geosite、Smart 直连地区、Setup 地区及语言国家代码不同。
-后者仍为有效功能；Smart/Setup UI 保持单选/清空，底层历史 `directRegions` List 不迁移或因打开/取消页面而裁剪。
+后者仍为有效功能；Smart/Setup UI 均支持多选与显式清空，底层 `directRegions` List 直接保存全部已选地区且不因打开/取消页面而改写。
 迁移不联网、不生成标识、不更新订阅，不在运行时复制全表验证或制作数据库快照。
 
 `StoragePreparation` 在首次业务访问前打开数据库并完成迁移，不依赖 VPN 或 Setup。

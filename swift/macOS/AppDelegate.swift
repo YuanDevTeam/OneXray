@@ -7,6 +7,11 @@ class AppDelegate: FlutterAppDelegate {
     private let proxyTermination = DesktopProxyTermination()
 
     override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if SYSTEM_EXTENSION && canImport(Sparkle)
+        MacOSAppUpdater.shared.isTerminationDeferred = { [weak self] in
+            self?.proxyTermination.isPending ?? false
+        }
+        #endif
         let deferred = proxyTermination.deferIfNeeded(
             isProxyActive: DesktopProxyHost.shared.isActive,
             stopAndConfirmStopped: {
@@ -14,7 +19,14 @@ class AppDelegate: FlutterAppDelegate {
                 let actual = await DesktopProxyHost.shared.readStatus()
                 return actual.status == .disconnected
             },
-            reply: { NSApp.reply(toApplicationShouldTerminate: $0) }
+            reply: { shouldTerminate in
+                #if SYSTEM_EXTENSION && canImport(Sparkle)
+                if !shouldTerminate {
+                    MacOSAppUpdater.shared.handleApplicationTerminationCanceled()
+                }
+                #endif
+                NSApp.reply(toApplicationShouldTerminate: shouldTerminate)
+            }
         )
         return deferred ? .terminateLater : .terminateNow
     }

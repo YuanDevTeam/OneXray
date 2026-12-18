@@ -354,6 +354,14 @@
   "appUpdateOpen": "Go to update",
   "appUpdateLater": "Later",
   "appUpdateSkipVersion": "Skip this version",
+  "appUpdateDownloading": "Downloading update…",
+  "appUpdateDownloadingProgress": "Downloading update ({percent}%)",
+  "appUpdateVerifying": "Preparing update…",
+  "appUpdateRestartToUpdate": "Restart to update",
+  "appUpdateReadyVersion": "v{version} ready to install",
+  "appUpdateReadyNotification": "OneXray {version} is ready. Restart to update.",
+  "appUpdateDownloadFailed": "Automatic update download failed. You can retry or download from GitHub.",
+  "appUpdateInstallFailed": "Failed to install the update. Please try again.",
   "tunSettingsPageExcludeCellularServicesTip": "Keep supported cellular service traffic outside the VPN. iOS 16.4+ / macOS 13.3+.",
   "tunSettingsPageExcludeAPNsTip": "Keep Apple Push Notification service traffic outside the VPN. iOS 16.4+ / macOS 13.3+.",
   "tunSettingsPageExcludeDeviceCommunicationTip": "Keep communication with connected Apple devices outside the VPN. iOS 17.4+ / macOS 14.4+.",
@@ -504,9 +512,13 @@
   "@prototypeNoDataCollection": {
     "description": "Approved prototype copy: OneXray does not collect usage or browsing data."
   },
-  "prototypeBringOwnServers": "You need to provide your own servers or subscriptions.",
+  "prototypeBringOwnServers": "OneXray is a free client only and does not provide servers or sell VPN subscriptions. Bring your own servers or subscription.",
   "@prototypeBringOwnServers": {
-    "description": "Approved prototype copy: You need to provide your own servers or subscriptions."
+    "description": "Notice on the welcome screen that OneXray is a client only and does not sell VPN subscriptions or provide servers"
+  },
+  "setupProviderSupportNotice": "OneXray never charges you. Contact your VPN provider for billing, cancellation, refunds, or server problems.",
+  "@setupProviderSupportNotice": {
+    "description": "Notice on the welcome screen directing billing, cancellation, refund, and server issues to the user's VPN provider"
   },
   "prototypePrivacyPolicy": "Privacy policy",
   "@prototypePrivacyPolicy": {
@@ -516,9 +528,9 @@
   "@prototypeNoDataUpload": {
     "description": "Approved prototype copy: OneXray does not collect or upload usage, browsing, or analytics data."
   },
-  "prototypeConfiguredSourcesNotice": "You provide your own servers and subscriptions. Connections and data updates contact the sources you configure.",
+  "prototypeConfiguredSourcesNotice": "OneXray is an independent client and does not provide VPN services or process payments. You provide your own servers and subscriptions, and connections or data updates contact the sources you configure.",
   "@prototypeConfiguredSourcesNotice": {
-    "description": "Approved prototype copy: You provide your own servers and subscriptions. Connections and data updates contact the sources you configure."
+    "description": "Notice on the setup privacy summary that OneXray is an independent client that does not sell VPN services or process payments"
   },
   "prototypeRegionPrivacyNotice": "Region detection only suggests a direct region. No location permission is needed; you can choose manually or skip.",
   "@prototypeRegionPrivacyNotice": {
@@ -1696,6 +1708,10 @@
   "@prototypeHelpCommunity": {
     "description": "Approved prototype copy: Help and community"
   },
+  "aboutSupportDisclaimer": "OneXray is a free client only and does not sell VPN subscriptions or charge fees. For billing, cancellation, refunds, or server issues, contact your VPN provider.",
+  "@aboutSupportDisclaimer": {
+    "description": "Disclaimer in About OneXray under Help and community clarifying that OneXray is a free client only and third-party VPN providers handle billing, cancellations, refunds, and server issues"
+  },
   "prototypeDocumentation": "Documentation",
   "@prototypeDocumentation": {
     "description": "Approved prototype copy: Documentation"
@@ -2678,6 +2694,45 @@
   },
   "@appUpdateSkipVersion": {
     "description": "Approved prototype copy: Skip this version"
+  },
+  "@appUpdateDownloading": {
+    "description": "Status label while downloading an in-app update in the background"
+  },
+  "@appUpdateDownloadingProgress": {
+    "description": "Status label with download percentage for an in-app update",
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "@appUpdateVerifying": {
+    "description": "Status label while verifying signature and extracting an in-app update"
+  },
+  "@appUpdateRestartToUpdate": {
+    "description": "Action label prompting the user to restart the app to finish updating"
+  },
+  "@appUpdateReadyVersion": {
+    "description": "Subtitle showing the downloaded version ready to install",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@appUpdateReadyNotification": {
+    "description": "System notification sent once a background update finishes verifying",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "@appUpdateDownloadFailed": {
+    "description": "Inline error shown when automatic in-app update download or signature verification fails"
+  },
+  "@appUpdateInstallFailed": {
+    "description": "Error shown when launching the downloaded update fails"
   },
   "@themePageSystem": {
     "description": "Approved prototype copy: System"

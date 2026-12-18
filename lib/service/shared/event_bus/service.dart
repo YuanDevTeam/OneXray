@@ -74,10 +74,24 @@ class AppEventBus extends Cubit<AppEventBusState> {
   }
 
   void updateAppUpdateInfo(AppUpdateInfo? value) {
+    if (value == null) {
+      updateAppUpdateSession(null);
+      return;
+    }
+    final existing = state.appUpdateSession;
+    if (existing != null &&
+        existing.info.latestVersion == value.latestVersion) {
+      updateAppUpdateSession(existing.copyWith(info: value));
+      return;
+    }
+    updateAppUpdateSession(AppUpdateSessionState(info: value));
+  }
+
+  void updateAppUpdateSession(AppUpdateSessionState? value) {
     emit(
       value == null
-          ? state.copyWith(clearAppUpdateInfo: true)
-          : state.copyWith(appUpdateInfo: value),
+          ? state.copyWith(clearAppUpdateSession: true)
+          : state.copyWith(appUpdateSession: value),
     );
   }
 

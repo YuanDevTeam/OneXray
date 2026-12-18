@@ -4,10 +4,13 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/settings/app_update/controller.dart';
 import 'package:onexray/pages/settings/app_update/params.dart';
+import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/font.dart';
 import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/pages/shared/widgets/button_progress.dart';
 import 'package:onexray/service/settings/app_update/service.dart';
+import 'package:onexray/service/shared/event_bus/service.dart';
+import 'package:onexray/service/shared/event_bus/state.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 class AppUpdateDialog extends StatelessWidget {
@@ -22,13 +25,27 @@ class AppUpdateDialog extends StatelessWidget {
       child: BlocBuilder<AppUpdateDialogController, AppUpdateDialogAction?>(
         builder: (context, action) {
           final controller = context.read<AppUpdateDialogController>();
-          return AppUpdateDialogView(
-            updateInfo: params.updateInfo,
-            action: action,
-            onLater: () => controller.later(context),
-            onSkip: () => controller.skip(context),
-            onUpdate: () => controller.update(context),
-            onOpenLink: (href) => controller.openLink(context, href),
+          return BlocBuilder<AppEventBus, AppEventBusState>(
+            builder: (context, busState) {
+              final busSession = busState.appUpdateSession;
+              final session =
+                  busSession != null &&
+                      busSession.info.latestVersion ==
+                          params.updateInfo.latestVersion
+                  ? busSession
+                  : AppUpdateSessionState(info: params.updateInfo);
+              return AppUpdateDialogView(
+                updateInfo: params.updateInfo,
+                session: session,
+                action: action,
+                onLater: () => controller.later(context),
+                onSkip: () => controller.skip(context),
+                onUpdate: () => controller.update(context),
+                onRestartToUpdate: () => controller.installAndRelaunch(context),
+                onRetryDownload: controller.retryDownload,
+                onOpenLink: (href) => controller.openLink(context, href),
+              );
+            },
           );
         },
       ),
@@ -38,25 +55,32 @@ class AppUpdateDialog extends StatelessWidget {
 
 class AppUpdateDialogView extends StatelessWidget {
   final AppUpdateInfo updateInfo;
+  final AppUpdateSessionState? session;
   final AppUpdateDialogAction? action;
   final VoidCallback onLater;
   final VoidCallback onSkip;
   final VoidCallback onUpdate;
+  final VoidCallback? onRestartToUpdate;
+  final VoidCallback? onRetryDownload;
   final ValueChanged<String?> onOpenLink;
 
   const AppUpdateDialogView({
     super.key,
     required this.updateInfo,
+    this.session,
     this.action,
     required this.onLater,
     required this.onSkip,
     required this.onUpdate,
+    this.onRestartToUpdate,
+    this.onRetryDownload,
     required this.onOpenLink,
   });
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final effectiveSession = session ?? AppUpdateSessionState(info: updateInfo);
     final notes = updateInfo.releaseNotes.trim();
     final screenSize = MediaQuery.sizeOf(context);
     final notesHeight = (screenSize.height * 0.42).clamp(160.0, 420.0);
@@ -86,6 +110,8 @@ class AppUpdateDialogView extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     _VersionGrid(updateInfo: updateInfo),
+                    if (effectiveSession.supportsInAppUpdate)
+                      _InAppUpdateStatus(session: effectiveSession),
                   ],
                 ),
               ),
@@ -128,19 +154,106 @@ class AppUpdateDialogView extends StatelessWidget {
                 ),
               ],
               _UpdateActions(
+                session: effectiveSession,
                 laterLabel: l10n.appUpdateLater,
                 skipLabel: l10n.appUpdateSkipVersion,
                 updateLabel: l10n.appUpdateOpen,
+                restartLabel: l10n.appUpdateRestartToUpdate,
+                downloadingLabel:
+                    effectiveSession.stage == AppUpdateStage.extracting
+                    ? l10n.appUpdateVerifying
+                    : l10n.appUpdateDownloading,
+                retryLabel: l10n.buttonRetry,
                 action: action,
                 onLater: onLater,
                 onSkip: onSkip,
                 onUpdate: onUpdate,
+                onRestartToUpdate: onRestartToUpdate ?? onUpdate,
+                onRetryDownload: onRetryDownload ?? onUpdate,
               ),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+class _InAppUpdateStatus extends StatelessWidget {
+  final AppUpdateSessionState session;
+
+  const _InAppUpdateStatus({required this.session});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final palette = ColorManager.palette(context);
+
+    if (session.stage == AppUpdateStage.downloading ||
+        session.stage == AppUpdateStage.extracting) {
+      final statusText = session.stage == AppUpdateStage.extracting
+          ? l10n.appUpdateVerifying
+          : session.progress != null
+          ? l10n.appUpdateDownloadingProgress((session.progress! * 100).round())
+          : l10n.appUpdateDownloading;
+      return Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              statusText,
+              style: AppTypography.supporting.copyWith(
+                color: palette.mutedForeground,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: session.stage == AppUpdateStage.extracting
+                    ? null
+                    : session.progress,
+                minHeight: 4,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (session.stage == AppUpdateStage.readyToRestart &&
+        session.error != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Semantics(
+          liveRegion: true,
+          child: SelectableText(
+            l10n.appUpdateInstallFailed,
+            style: AppTypography.supporting.copyWith(
+              color: palette.destructive,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (session.stage == AppUpdateStage.failed) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Semantics(
+          liveRegion: true,
+          child: SelectableText(
+            l10n.appUpdateDownloadFailed,
+            style: AppTypography.supporting.copyWith(
+              color: palette.destructive,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
   }
 }
 
@@ -172,52 +285,66 @@ class _VersionGrid extends StatelessWidget {
 }
 
 class _UpdateActions extends StatelessWidget {
+  final AppUpdateSessionState session;
   final String laterLabel;
   final String skipLabel;
   final String updateLabel;
+  final String restartLabel;
+  final String downloadingLabel;
+  final String retryLabel;
   final AppUpdateDialogAction? action;
   final VoidCallback onLater;
   final VoidCallback onSkip;
   final VoidCallback onUpdate;
+  final VoidCallback onRestartToUpdate;
+  final VoidCallback onRetryDownload;
 
   const _UpdateActions({
+    required this.session,
     required this.laterLabel,
     required this.skipLabel,
     required this.updateLabel,
+    required this.restartLabel,
+    required this.downloadingLabel,
+    required this.retryLabel,
     required this.action,
     required this.onLater,
     required this.onSkip,
     required this.onUpdate,
+    required this.onRestartToUpdate,
+    required this.onRetryDownload,
   });
 
   @override
   Widget build(BuildContext context) {
+    final installing =
+        action == AppUpdateDialogAction.install ||
+        session.stage == AppUpdateStage.installing;
+    final skipping = action == AppUpdateDialogAction.skip;
+    final actions = <Widget>[
+      ShadButton.outline(
+        height: 48,
+        enabled: !installing,
+        onPressed: installing ? null : onLater,
+        child: Text(laterLabel),
+      ),
+      ShadButton.outline(
+        height: 48,
+        enabled: !skipping && !installing,
+        onPressed: skipping || installing ? null : onSkip,
+        child: ButtonProgress(busy: skipping, child: Text(skipLabel)),
+      ),
+      if (session.supportsInAppUpdate)
+        ..._inAppPrimaryActions(installing)
+      else
+        ShadButton(height: 48, onPressed: onUpdate, child: Text(updateLabel)),
+    ];
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final actions = [
-            ShadButton.outline(
-              height: 48,
-              onPressed: onLater,
-              child: Text(laterLabel),
-            ),
-            ShadButton.outline(
-              height: 48,
-              enabled: action != AppUpdateDialogAction.skip,
-              onPressed: action == AppUpdateDialogAction.skip ? null : onSkip,
-              child: ButtonProgress(
-                busy: action == AppUpdateDialogAction.skip,
-                child: Text(skipLabel),
-              ),
-            ),
-            ShadButton(
-              height: 48,
-              onPressed: onUpdate,
-              child: Text(updateLabel),
-            ),
-          ];
           if (constraints.maxWidth < 460) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -229,17 +356,54 @@ class _UpdateActions extends StatelessWidget {
               ],
             );
           }
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              for (var index = 0; index < actions.length; index++) ...[
-                if (index > 0) const SizedBox(width: 8),
-                actions[index],
-              ],
-            ],
+          return Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: actions,
           );
         },
       ),
     );
+  }
+
+  List<Widget> _inAppPrimaryActions(bool installing) {
+    return switch (session.stage) {
+      AppUpdateStage.readyToRestart || AppUpdateStage.installing => [
+        ShadButton(
+          height: 48,
+          enabled: !installing,
+          onPressed: installing ? null : onRestartToUpdate,
+          child: ButtonProgress(busy: installing, child: Text(restartLabel)),
+        ),
+      ],
+      AppUpdateStage.downloading || AppUpdateStage.extracting => [
+        ShadButton(
+          height: 48,
+          enabled: false,
+          onPressed: null,
+          child: ButtonProgress(busy: true, child: Text(downloadingLabel)),
+        ),
+      ],
+      AppUpdateStage.failed => [
+        ShadButton.outline(
+          height: 48,
+          onPressed: onUpdate,
+          child: Text(updateLabel),
+        ),
+        ShadButton(
+          height: 48,
+          onPressed: onRetryDownload,
+          child: Text(retryLabel),
+        ),
+      ],
+      AppUpdateStage.available => [
+        ShadButton(
+          height: 48,
+          onPressed: onRetryDownload,
+          child: Text(updateLabel),
+        ),
+      ],
+    };
   }
 }

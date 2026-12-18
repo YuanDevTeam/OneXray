@@ -44,8 +44,14 @@ Root: HKCU; Subkey: "Software\Classes\onexray\shell\open\command"; ValueType: st
 
 [Run]
 Filename: "{app}\{{EXECUTABLE_NAME}}"; Description: "{cm:LaunchProgram,{{DISPLAY_NAME}}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{{EXECUTABLE_NAME}}"; Flags: nowait skipifnotsilent; Check: ShouldRelaunchAfterSilentUpdate
 
 [Code]
+function ShouldRelaunchAfterSilentUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:ONEXRAY_RELAUNCH|0}') = '1';
+end;
+
 function StartupShortcutTargetsCurrentInstall(const ShortcutPath,
   ExpectedTarget: String): Boolean;
 var

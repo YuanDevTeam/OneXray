@@ -1,3 +1,5 @@
+require 'open3'
+
 skip_docs
 
 default_platform :mac
@@ -57,6 +59,44 @@ platform :mac do
         }
       }
     )
+
+    # Verify embedded Sparkle 2 helpers are Developer ID + Hardened Runtime signed
+    # inside-out before Apple notarization (never use --deep on sandboxed bundles).
+    sparkle_framework = File.join(app_path, 'Contents/Frameworks/Sparkle.framework')
+    UI.user_error!("Missing embedded Sparkle.framework in #{app_path}") unless File.directory?(sparkle_framework)
+    app_codesign_output, app_codesign_status = Open3.capture2e('/usr/bin/codesign', '-dv', '--verbose=4', app_path)
+    UI.user_error!("Failed to inspect #{app_path} signature: #{app_codesign_output}") unless app_codesign_status.success?
+    sign_identity = app_codesign_output.lines
+                                       .find { |line| line.start_with?('Authority=Developer ID Application:') }
+                                       &.sub('Authority=', '')
+                                       &.strip
+    if sign_identity && !sign_identity.empty?
+      sparkle_components = [
+        [File.join(sparkle_framework, 'Versions/B/XPCServices/Installer.xpc'), false],
+        [File.join(sparkle_framework, 'Versions/B/XPCServices/Downloader.xpc'), true],
+        [File.join(sparkle_framework, 'Versions/B/Autoupdate'), false],
+        [File.join(sparkle_framework, 'Versions/B/Updater.app'), false],
+        [sparkle_framework, false]
+      ]
+      resigned = false
+      sparkle_components.each do |component, preserve_entitlements|
+        next unless File.exist?(component)
+
+        info, status = Open3.capture2e('/usr/bin/codesign', '-dv', '--verbose=4', component)
+        next if status.success? && info.include?("Authority=#{sign_identity}") && info.include?('flags=0x10000(runtime)')
+
+        args = ['/usr/bin/codesign', '--force', '--sign', sign_identity, '--options', 'runtime', '--timestamp']
+        args << '--preserve-metadata=entitlements' if preserve_entitlements
+        args << component
+        sh(*args)
+        resigned = true
+      end
+      if resigned
+        sh('/usr/bin/codesign', '--force', '--sign', sign_identity, '--options', 'runtime', '--timestamp', '--preserve-metadata=entitlements', app_path)
+      end
+    end
+    sh('/usr/bin/codesign', '--verify', '--strict', '--verbose=2', sparkle_framework)
+    sh('/usr/bin/codesign', '--verify', '--strict', '--verbose=2', app_path)
 
     # Notarize and staple the .app (fastlane zips internally for notarytool submission).
     notarize(

@@ -279,7 +279,29 @@ apply. If rerunning metadata to resolve dependencies again, rerun its dependent
 build jobs together.
 
 - [Publish](../.github/workflows/publish.yml) selects GitHub pre-release files,
-  excluding Store packages. Stable promotion is separate.
+  excluding Store packages. When the target includes macOS SE or Windows EXE
+  artifacts, [appcast.py](appcast.py) signs `OneXray-macos-universal.zip`
+  (`sparkle:os="macos"`, extracting `CFBundleVersion` and `CFBundleShortVersionString`
+  from the archived `Info.plist`), `OneXray-windows-amd64.exe` (`windows-x64`)
+  and `OneXray-windows-arm64.exe` (`windows-arm64`) with the Ed25519 private key
+  in `APP_UPDATE_EDDSA_PRIVATE_KEY`, cross-checks the derived public key against
+  both `macos_se/Runner/Info.plist` (`SUPublicEDKey`) and
+  `lib/core/app_update/ed25519.dart` (`appUpdateEd25519PublicKey`), and uploads
+  `appcast.xml` alongside the release assets. Stable promotion is separate.
+  Store the Base64 32-byte Ed25519 private seed in the `YuanDevTeam`
+  organization secret `APP_UPDATE_EDDSA_PRIVATE_KEY` (scoped to `OneXray`) and
+  keep the matching Base64 32-byte public key in both
+  `macos_se/Runner/Info.plist` and `lib/core/app_update/ed25519.dart`.
+
+  In `macos_se`, Sparkle 2 (`2.11.0`) is integrated via SwiftPM exclusively in
+  `macos_se/Runner.xcodeproj` (never in `pubspec.yaml` or `macos/`), using
+  `SUEnableInstallerLauncherService = true` and the `$(PRODUCT_BUNDLE_IDENTIFIER)-spks` /
+  `-spki` mach-lookup sandbox exceptions; [Fastfile](../macos_se/fastlane/Fastfile)
+  verifies (and if needed inside-out signs without `--deep`) Sparkle's nested
+  XPC/helper binaries with Developer ID + Hardened Runtime before notarization.
+  On Windows EXE, [inno_setup.iss](../windows/packaging/exe/inno_setup.iss)
+  preserves silent winget installs (`skipifsilent`) and relaunches `OneXray.exe`
+  after silent in-app updates only when passed `/ONEXRAY_RELAUNCH=1`.
 - [Microsoft Store](../.github/workflows/publish-microsoft-store.yml) selects x64
   and ARM64 MSIX files for MakeAppx bundling; Partner Center submission is manual.
 - [WinGet](../.github/workflows/update-winget.yml) uses stable published EXE assets.

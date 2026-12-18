@@ -16,6 +16,7 @@ final class DesktopProxyTerminationTests: XCTestCase {
     @MainActor
     func testRepeatedQuitWaitsForTheSameShutdown() async {
         let termination = DesktopProxyTermination()
+        XCTAssertFalse(termination.isPending)
         let stopping = expectation(description: "Stop started")
         let replied = expectation(description: "Only the original quit receives a reply")
         var finish: CheckedContinuation<Bool, Never>?
@@ -30,6 +31,7 @@ final class DesktopProxyTerminationTests: XCTestCase {
             },
             reply: { replies.append($0); replied.fulfill() }
         ))
+        XCTAssertTrue(termination.isPending)
         await fulfillment(of: [stopping], timeout: 2)
         // Even if the helper just exited, finish the pending AppKit request.
         XCTAssertTrue(termination.deferIfNeeded(
@@ -39,6 +41,7 @@ final class DesktopProxyTerminationTests: XCTestCase {
         ))
         finish?.resume(returning: true)
         await fulfillment(of: [replied], timeout: 2)
+        XCTAssertFalse(termination.isPending)
         XCTAssertEqual(stops, 1)
         XCTAssertEqual(replies, [true])
     }

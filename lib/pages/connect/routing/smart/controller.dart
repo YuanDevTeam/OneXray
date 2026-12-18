@@ -155,14 +155,8 @@ class SmartRoutingEditorController extends PageCubit<SmartRoutingEditorState> {
   String blockPreview(AppLocalizations l) =>
       rulesFor('block').isEmpty ? l.prototypeNone : l.prototypeCommonAdDomains;
 
-  String regionsSummary(AppLocalizations l) {
-    final names = state.draft.directRegions
-        .map((code) => setupRegionLabel(l, code))
-        .toList();
-    if (names.isEmpty) return l.prototypeNoDirectRegions;
-    if (names.length <= 2) return names.join(' · ');
-    return l.prototypeMoreRegions(names.first, names.length - 1);
-  }
+  String regionsSummary(AppLocalizations l) =>
+      directRegionsSummary(l, state.draft.directRegions);
 
   int get effectiveEntryCount =>
       state.original?.configuration.connection.selection.kind ==

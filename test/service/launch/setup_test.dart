@@ -93,6 +93,7 @@ void main() {
     null,
     [],
     ['RU'],
+    ['CN', 'RU'],
   ]) {
     test('region choice $regions preserves unrelated settings', () async {
       final previous = ConnectionConfiguration(
@@ -112,6 +113,24 @@ void main() {
       expect(saved.policy.toJson(), previous.policy.toJson());
     });
   }
+
+  test(
+    'multi-region finish normalizes duplicates and rejects unknown codes',
+    () async {
+      await setup.acceptPrivacy();
+      await expectLater(
+        setup.finish(regions: ['CN', 'ZZ']),
+        throwsA(
+          isA<SetupFailure>().having((e) => e.component, 'component', 'region'),
+        ),
+      );
+      await setup.finish(regions: ['cn', 'RU', 'CN']);
+      expect((await setup.configuration()).connection.smart.directRegions, [
+        'CN',
+        'RU',
+      ]);
+    },
+  );
 
   for (final platform in [
     ConnectionPlatform.macos,
