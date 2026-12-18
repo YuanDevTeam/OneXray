@@ -29,7 +29,10 @@
   <a href="https://github.com/YuanDevTeam/OneXray/releases/latest"><img src="https://img.shields.io/github/v/release/YuanDevTeam/OneXray?display_name=tag&sort=semver" alt="Latest release"></a>
 </p>
 
-**Bring your own servers or subscription.** OneXray does not provide VPN access or proxy servers.
+> [!IMPORTANT]
+> **OneXray is a free, open-source client only.** OneXray does not provide VPN servers, sell subscriptions, or charge any fees.
+>
+> If you paid a third-party VPN service, website, or Telegram bot that asked you to install OneXray, **OneXray did not receive your payment and cannot issue refunds.** Please contact your VPN provider (or your bank/payment platform) for billing, cancellation, refund, or server issues.
 
 [![OneXray running on Mac, iPad and iPhone](https://onexray.com/images/screenshots/devices-en.png?v=20261113)](https://onexray.com/images/screenshots/devices-en.png?v=20261113)
 
@@ -62,4 +65,4 @@ Contributions are welcome: [development setup](./readme/FIRST_RUN.md) · [build 
 
 [GPL-3.0](./LICENSE), with the [VPN Provider Exception](./LICENSE-EXCEPTION). The exception permits dedicated closed-source clients only for the provider's own VPN service, without general-purpose third-party configuration or subscription support, and requires visible in-app OneXray attribution and a project link. See the full exception for all conditions and third-party obligations.
 
-Business inquiries: [yuan@yuandev.net](mailto:yuan@yuandev.net).
+Business inquiries only (no VPN subscriptions, billing, or refund support): [yuan@yuandev.net](mailto:yuan@yuandev.net).

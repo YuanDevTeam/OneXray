@@ -29,7 +29,10 @@
   <a href="https://github.com/YuanDevTeam/OneXray/releases/latest"><img src="https://img.shields.io/github/v/release/YuanDevTeam/OneXray?display_name=tag&sort=semver" alt="最新版本"></a>
 </p>
 
-**请自备服务器或订阅。** OneXray 不提供 VPN 服务或代理服务器。
+> [!IMPORTANT]
+> **OneXray 仅是免费、开源的客户端。** OneXray 不提供 VPN 服务器，不出售任何订阅，也不收取任何费用。
+>
+> 如果你向第三方 VPN 服务商、网站或 Telegram 机器人付了款并按对方指引安装了 OneXray，**OneXray 并未收到你的款项，也无法办理退款。** 有关扣款、退订、退款或节点问题，请直接联系你购买服务的 VPN 服务商（或你的银行／支付平台）。
 
 [![Mac、iPad 与 iPhone 上的 OneXray](https://onexray.com/images/screenshots/devices-zh.png?v=20261113)](https://onexray.com/images/screenshots/devices-zh.png?v=20261113)
 
@@ -62,4 +65,4 @@
 
 [GPL-3.0](../LICENSE)，附 [VPN 服务商豁免](../LICENSE-EXCEPTION)。豁免仅允许服务商为自有 VPN 服务分发专用闭源客户端，不得保留通用第三方配置或订阅能力，并须在界面可见位置注明基于 OneXray 及提供项目链接。完整条件和第三方许可义务见豁免原文。
 
-商务合作：[yuan@yuandev.net](mailto:yuan@yuandev.net)。
+仅限商务合作（不处理第三方 VPN 订阅、扣款或退款咨询）：[yuan@yuandev.net](mailto:yuan@yuandev.net)。
