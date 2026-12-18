@@ -54,7 +54,7 @@ Windows 服务直连使用 Microsoft/Bing 分类，同时优先代理 GitHub；�
 `full:services.googleapis.cn` 与 `domain:xn--ngstr-lra8j.com`（含下载子域名）使用代理。
 同一规则派生代理 DNS 并先于宽泛 CN 直连匹配。移除 CN 后保留开关偏好，暂不生成例外。
 开关只影响 Smart 运行配置；从 App 连接或重连时重新编译，快捷入口沿用最近一次生成的启动快照。
-直连地区来自安装的官方分类与随包映射，Smart/Setup UI 保持单选/显式清空；底层历史 List 仍可读取和编译，不在本轮迁移中删字段或改写历史配置。
+直连地区来自安装的官方分类与随包映射，Smart/Setup UI 均支持多选与显式清空，底层 `directRegions` List 合并编译所有选中地区的域名与 IP 分类。
 这项直连规则配置与已退役的服务器地区筛选、节点出口地区缓存无关。广告、Google Play 走 VPN、FakeDNS 和 Fragment 默认关闭，其余智能开关默认开启；保留已保存值。
 
 ### DNS

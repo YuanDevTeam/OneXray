@@ -31,7 +31,7 @@ class DirectRegionsState {
     this.busy = true,
     this.failed = false,
   }) : codes = List.unmodifiable(codes),
-       selected = Set.unmodifiable(selected.take(1));
+       selected = Set.unmodifiable(selected.map((code) => code.toUpperCase()));
 
   DirectRegionsState copyWith({
     Iterable<String>? codes,
@@ -106,9 +106,14 @@ class DirectRegionsController extends PageCubit<DirectRegionsState> {
     emit(state.copyWith(query: value));
   }
 
-  void select(String code) {
-    if (!state.codes.contains(code)) return;
-    emit(state.copyWith(selected: [code]));
+  void toggle(String code) {
+    final normalized = code.toUpperCase();
+    if (!state.codes.contains(normalized)) return;
+    final next = state.selected.toSet();
+    if (!next.remove(normalized)) {
+      next.add(normalized);
+    }
+    emit(state.copyWith(selected: next));
   }
 
   void clear() => emit(state.copyWith(selected: const []));
@@ -341,13 +346,11 @@ class _DirectRegionsPageState extends State<DirectRegionsPage> {
     final mobile =
         MediaQuery.sizeOf(context).width <= AppLayout.mobileBreakpoint;
     final selected = state.selected.contains(code);
-    return Semantics(
-      checked: selected,
-      inMutuallyExclusiveGroup: true,
+    return MergeSemantics(
       child: Material(
         color: selected ? palette.selectedSurface : palette.card,
         child: InkWell(
-          onTap: () => controller.select(code),
+          onTap: () => controller.toggle(code),
           child: Container(
             constraints: const BoxConstraints(minHeight: 62),
             padding: EdgeInsets.symmetric(
@@ -398,10 +401,13 @@ class _DirectRegionsPageState extends State<DirectRegionsPage> {
                   ),
                 ),
                 const SizedBox(width: 11),
-                Icon(
-                  selected ? LucideIcons.check : LucideIcons.circle,
-                  size: selected ? 19 : 18,
-                  color: palette.primary,
+                SizedBox.square(
+                  dimension: 18,
+                  child: Checkbox(
+                    value: selected,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (_) => controller.toggle(code),
+                  ),
                 ),
               ],
             ),

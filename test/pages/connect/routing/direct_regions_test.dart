@@ -78,8 +78,8 @@ void main() {
     expect(controller.directPreview(l), l.prototypeNone);
   });
 
-  test('direct regions select one installed category and leave historical input unchanged', () async {
-    final selected = ['CN', 'RU'];
+  test('direct regions support multi-select of installed categories and leave caller input unchanged', () async {
+    final selected = ['cn', 'RU', 'CN'];
     var available = ['CN', 'RU', 'US', 'JP'];
     final controller = DirectRegionsController(
       selected,
@@ -97,21 +97,20 @@ void main() {
       ),
     );
     addTearDown(controller.close);
-    expect(controller.state.selected, {'CN'});
+    expect(controller.state.selected, {'CN', 'RU'});
     await controller.load();
     expect(controller.state.codes, ['CN', 'JP', 'RU', 'US']);
-    expect(controller.state.selected, {'CN'});
-    controller.select('US');
-    controller.select('JP');
-    expect(controller.state.selected, {'JP'});
-    controller.select('RU');
-    expect(controller.state.selected, {'RU'});
-    controller.select('JP');
-    expect(controller.state.selected, {'JP'});
-    controller.select('JP');
-    expect(controller.state.selected, {'JP'});
-    controller.select('IR');
-    expect(controller.state.selected, {'JP'});
+    expect(controller.state.selected, {'CN', 'RU'});
+    controller.toggle('US');
+    expect(controller.state.selected, {'CN', 'RU', 'US'});
+    controller.toggle('JP');
+    expect(controller.state.selected, {'CN', 'RU', 'US', 'JP'});
+    controller.toggle('RU');
+    expect(controller.state.selected, {'CN', 'US', 'JP'});
+    controller.toggle('JP');
+    expect(controller.state.selected, {'CN', 'US'});
+    controller.toggle('IR');
+    expect(controller.state.selected, {'CN', 'US'});
     controller.search('russia');
     expect(controller.visibleCodes(AppLocalizationsEn()), ['RU']);
     expect(controller.visibleCodes(AppLocalizationsZh()), ['RU']);
@@ -121,17 +120,35 @@ void main() {
     expect(controller.visibleCodes(AppLocalizationsEn()), ['RU', 'US']);
     controller.clear();
     expect(controller.state.selected, isEmpty);
-    expect(selected, ['CN', 'RU']);
-    available = ['US'];
-    controller.select('CN');
-    controller.select('US');
+    expect(selected, ['cn', 'RU', 'CN']);
+    available = ['US', 'RU'];
+    controller.toggle('CN');
+    controller.toggle('US');
+    controller.toggle('RU');
     await controller.load();
-    expect(controller.state.codes, ['US']);
-    expect(controller.state.selected, {'US'});
+    expect(controller.state.codes, ['RU', 'US']);
+    expect(controller.state.selected, {'US', 'RU'});
   });
 
+  test(
+    'directRegionsSummary formats empty, single, pair, and 3+ selections',
+    () {
+      final l = AppLocalizationsEn();
+      expect(directRegionsSummary(l, const []), l.prototypeNoDirectRegions);
+      expect(directRegionsSummary(l, const ['CN']), 'Mainland China');
+      expect(
+        directRegionsSummary(l, const ['CN', 'RU']),
+        'Mainland China · Russia',
+      );
+      expect(
+        directRegionsSummary(l, const ['CN', 'RU', 'JP']),
+        l.prototypeMoreRegions('Mainland China', 2),
+      );
+    },
+  );
+
   testWidgets(
-    'region cancel preserves historical input; Done returns one region or explicit empty',
+    'region cancel preserves caller input; Done returns all selected regions or explicit empty',
     (tester) async {
       final initial = ['CN', 'RU'];
       List<String>? saved;
@@ -174,22 +191,25 @@ void main() {
       );
       await tester.tap(find.text('Open regions'));
       await tester.pumpAndSettle();
-      Iterable<Semantics> regionChoices() => tester.widgetList<Semantics>(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Semantics &&
-              widget.properties.inMutuallyExclusiveGroup == true,
-        ),
+      Iterable<Checkbox> regionCheckboxes() =>
+          tester.widgetList<Checkbox>(find.byType(Checkbox));
+      expect(
+        regionCheckboxes().where((widget) => widget.value == true),
+        hasLength(2),
       );
       expect(
-        regionChoices().where((widget) => widget.properties.checked == true),
-        hasLength(1),
+        find.text(AppLocalizationsEn().prototypeSelectedCount(2)),
+        findsOneWidget,
       );
       await tester.tap(find.text('United States'));
       await tester.pumpAndSettle();
       expect(
-        regionChoices().where((widget) => widget.properties.checked == true),
-        hasLength(1),
+        regionCheckboxes().where((widget) => widget.value == true),
+        hasLength(3),
+      );
+      expect(
+        find.text(AppLocalizationsEn().prototypeSelectedCount(3)),
+        findsOneWidget,
       );
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
@@ -198,17 +218,17 @@ void main() {
 
       await tester.tap(find.text('Open regions'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Japan'));
+      await tester.tap(find.text('Russia'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Japan'));
       await tester.pumpAndSettle();
       expect(
-        regionChoices().where((widget) => widget.properties.checked == true),
-        hasLength(1),
+        regionCheckboxes().where((widget) => widget.value == true),
+        hasLength(2),
       );
       await tester.tap(find.text(AppLocalizationsEn().prototypeDone));
       await tester.pumpAndSettle();
-      expect(saved, ['JP']);
+      expect(saved, ['CN', 'JP']);
       expect(initial, ['CN', 'RU']);
 
       await tester.tap(find.text('Open regions'));

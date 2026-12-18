@@ -237,17 +237,19 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Russia'));
       await tester.tap(find.text('Mainland China'));
-      await tester.tap(find.text('Mainland China'));
+      await tester.tap(find.text('United States'));
+      await tester.tap(find.text('United States'));
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      expect(controller.state.regions, ['CN']);
+      expect(controller.state.regions, ['RU', 'CN']);
+      expect(find.text('Russia · Mainland China'), findsOneWidget);
       expect(controller.state.step, SetupStep.configuration);
       expect(service.savedRegions, isNull);
       expect(service.finishes, 0);
 
       await tester.tap(find.text('Go to Home'));
       await tester.pumpAndSettle();
-      expect(service.savedRegions, ['CN']);
+      expect(service.savedRegions, ['RU', 'CN']);
       expect(controller.state.step, SetupStep.complete);
       expect(tester.takeException(), isNull);
     });

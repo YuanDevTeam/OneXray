@@ -170,8 +170,7 @@ class SetupView extends StatelessWidget {
         title: l.prototypeDirectRegions,
         value: switch (state.regions) {
           null => l.prototypeChooseCountryRegion,
-          [] => l.prototypeNoDirectRegions,
-          [final code, ...] => setupRegionLabel(l, code),
+          final codes => directRegionsSummary(l, codes),
         },
         note: state.regions == null ? l.prototypeRegionSkipNotice : null,
         busy: state.activeAction == SetupAction.chooseRegion,

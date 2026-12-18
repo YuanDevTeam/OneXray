@@ -104,22 +104,26 @@ class SetupService {
     final mode = supportsProxy
         ? captureMode ?? previous.policy.captureMode
         : CaptureMode.tun;
+    List<String>? normalizedRegions;
     if (regions != null) {
-      final available = await regionCodes();
-      if (regions.length > 1 || !regions.every(available.contains)) {
+      final available = (await regionCodes()).toSet();
+      normalizedRegions = <String>{
+        for (final code in regions) code.toUpperCase(),
+      }.toList();
+      if (!normalizedRegions.every(available.contains)) {
         throw const SetupFailure(
           'region',
-          cause: 'Select one region from the installed routing data.',
+          cause: 'Select regions from the installed routing data.',
         );
       }
     }
     final policy = previous.policy.toJson();
     if (supportsProxy) policy['captureMode'] = mode.name;
     final connection = previous.connection.toJson();
-    if (regions != null) {
+    if (normalizedRegions != null) {
       connection['smart'] = {
         ...previous.connection.smart.toJson(),
-        'directRegions': regions,
+        'directRegions': normalizedRegions,
       };
     }
     await _save(
