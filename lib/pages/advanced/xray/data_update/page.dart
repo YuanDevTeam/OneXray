@@ -25,6 +25,8 @@ class AutoUpdatePage extends StatelessWidget {
         final controller = context.read<AutoUpdateController>();
         final l = AppLocalizations.of(context)!;
         final value = state.autoUpdateState;
+        final canEditSubscriptionIntervals =
+            value.subscriptionEnabled && !state.saving;
         final width = MediaQuery.sizeOf(context).width;
         final mobile = width <= AppLayout.mobileBreakpoint;
         final gutter = mobile
@@ -38,6 +40,7 @@ class AutoUpdatePage extends StatelessWidget {
               PageHelpButton(
                 title: l.prototypeDataUpdates,
                 messages: [
+                  l.xrayServerSubscriptionIntervalHelp,
                   l.prototypeSubscriptionUpdateGuard,
                   l.prototypeGeodataUpdatesTogether,
                   l.prototypeUpdateTimingNotice,
@@ -108,20 +111,31 @@ class AutoUpdatePage extends StatelessWidget {
                                     ? null
                                     : controller.updateSubscriptionEnabled,
                               ),
+                              XrayToggleField(
+                                switchKey: const ValueKey(
+                                  'use-server-subscription-interval',
+                                ),
+                                title: l.xrayUseServerSubscriptionInterval,
+                                value: value.useServerSubscriptionInterval,
+                                onChanged: canEditSubscriptionIntervals
+                                    ? controller.updateServerIntervalEnabled
+                                    : null,
+                              ),
                               const SizedBox(height: 16),
                               XrayLabeledField(
                                 key: const ValueKey(
                                   'subscription-update-interval-field',
                                 ),
-                                label: l.xraySubscriptionUpdateInterval,
+                                label: value.useServerSubscriptionInterval
+                                    ? l.xrayDefaultSubscriptionUpdateInterval
+                                    : l.xraySubscriptionUpdateInterval,
                                 child: SettingSelect<AutoUpdateInterval>(
                                   key: const ValueKey(
                                     'subscription-update-interval',
                                   ),
                                   value: value.subscriptionInterval,
                                   entries: _intervals(l),
-                                  onChanged:
-                                      value.subscriptionEnabled && !state.saving
+                                  onChanged: canEditSubscriptionIntervals
                                       ? controller.updateSubscriptionInterval
                                       : null,
                                 ),

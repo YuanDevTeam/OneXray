@@ -18,6 +18,7 @@ class Subscription extends Table {
   TextColumn get hwid => text().nullable()();
 
   DateTimeColumn get timestamp => dateTime()();
+  IntColumn get profileUpdateIntervalHours => integer().nullable()();
 
   IntColumn get uploadBytes => integer().nullable()();
   IntColumn get downloadBytes => integer().nullable()();

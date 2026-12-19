@@ -11,6 +11,8 @@ import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
+const _currentSchemaVersion = 12;
+
 void main() {
   test(
     'schema 5 adds nullable package cache and preserves all saved data',
@@ -36,7 +38,7 @@ void main() {
       await database.close();
 
       final upgraded = sqlite.sqlite3.open(file.path);
-      expect(upgraded.userVersion, 11);
+      expect(upgraded.userVersion, _currentSchemaVersion);
       expect(_snapshotV5(upgraded), before);
       upgraded.close();
 
@@ -72,6 +74,7 @@ void main() {
       addTearDown(events.cancel);
       expect(await events.moveNext(), isTrue);
       _expectNoUserInfo(events.current.single);
+      expect(events.current.single.profileUpdateIntervalHours, isNull);
 
       final checkedAt = DateTime(2026, 9, 22, 12);
       final updated = events.current.single.copyWith(
@@ -129,7 +132,7 @@ void main() {
       );
       await database.close();
       final upgraded = sqlite.sqlite3.open(file.path);
-      expect(upgraded.userVersion, 11);
+      expect(upgraded.userVersion, _currentSchemaVersion);
       expect(_snapshotV3(upgraded), before);
       upgraded.close();
       final reopened = AppDatabase.forTesting(NativeDatabase(file));
@@ -150,7 +153,7 @@ void main() {
     expect(
       (await database.customSelect('PRAGMA user_version').getSingle())
           .read<int>('user_version'),
-      11,
+      _currentSchemaVersion,
     );
   });
 
@@ -210,7 +213,7 @@ void main() {
             .read<String>('name'),
         'WAL-only name',
       );
-      expect(writer.userVersion, 11);
+      expect(writer.userVersion, _currentSchemaVersion);
       expect(_snapshot(writer, hasAgeKeys: true), _afterUpgrade(before));
       expect(
         file.parent.listSync().where(
@@ -221,7 +224,7 @@ void main() {
     },
   );
 
-  test('new installation creates schema 11 with empty assets and default connection configuration', () async {
+  test('new installation creates empty assets and default settings', () async {
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(database.close);
 
@@ -258,7 +261,7 @@ void main() {
     expect(
       (await database.customSelect('PRAGMA user_version').getSingle())
           .read<int>('user_version'),
-      11,
+      _currentSchemaVersion,
     );
   });
 
@@ -275,6 +278,7 @@ void main() {
           expect(subscriptions.single.id, 7);
           expect(subscriptions.single.hwidEnabled, isFalse);
           expect(subscriptions.single.hwid, isNull);
+          expect(subscriptions.single.profileUpdateIntervalHours, isNull);
           _expectNoUserInfo(subscriptions.single);
           final subscriptionColumns = await database
               .customSelect('PRAGMA table_info(subscription)')
@@ -324,7 +328,7 @@ void main() {
           expect(
             (await reopened.customSelect('PRAGMA user_version').getSingle())
                 .read<int>('user_version'),
-            11,
+            _currentSchemaVersion,
           );
           final subId = await reopened.subscriptionDao.insertRow(
             SubscriptionCompanion.insert(
@@ -422,7 +426,7 @@ void main() {
           expect(
             (await database.customSelect('PRAGMA user_version').getSingle())
                 .read<int>('user_version'),
-            11,
+            _currentSchemaVersion,
           );
         } finally {
           await database.close();
@@ -468,7 +472,7 @@ void main() {
     await database.close();
 
     final upgraded = sqlite.sqlite3.open(file.path);
-    expect(upgraded.userVersion, 11);
+    expect(upgraded.userVersion, _currentSchemaVersion);
     expect(_snapshotV3(upgraded), before);
     upgraded.close();
 
@@ -509,7 +513,7 @@ void main() {
     await database.close();
 
     final upgraded = sqlite.sqlite3.open(file.path);
-    expect(upgraded.userVersion, 11);
+    expect(upgraded.userVersion, _currentSchemaVersion);
     expect(_snapshotV6(upgraded), before);
     upgraded.close();
     final reopened = AppDatabase.forTesting(NativeDatabase(file));
@@ -534,7 +538,7 @@ void main() {
     );
     await database.close();
     final upgraded = sqlite.sqlite3.open(file.path);
-    expect(upgraded.userVersion, 11);
+    expect(upgraded.userVersion, _currentSchemaVersion);
     expect(_snapshotV6(upgraded), before);
     upgraded.close();
     final reopened = AppDatabase.forTesting(NativeDatabase(file));
@@ -564,7 +568,7 @@ void main() {
       expect(rows.every((row) => row.manualSortOrder == 0), isTrue);
       await database.close();
       final upgraded = sqlite.sqlite3.open(file.path);
-      expect(upgraded.userVersion, 11);
+      expect(upgraded.userVersion, _currentSchemaVersion);
       expect(_snapshotV6(upgraded), before);
       upgraded.close();
       final reopened = AppDatabase.forTesting(NativeDatabase(file));
@@ -596,7 +600,7 @@ void main() {
       await database.close();
       final upgraded = sqlite.sqlite3.open(file.path);
       try {
-        expect(upgraded.userVersion, 11);
+        expect(upgraded.userVersion, _currentSchemaVersion);
       } finally {
         upgraded.close();
       }
@@ -619,7 +623,7 @@ void main() {
     await database.close();
     final upgraded = sqlite.sqlite3.open(file.path);
     try {
-      expect(upgraded.userVersion, 11);
+      expect(upgraded.userVersion, _currentSchemaVersion);
     } finally {
       upgraded.close();
     }
@@ -631,11 +635,44 @@ void main() {
   });
 
   test(
+    'schema 11 preserves subscriptions and adds a nullable refresh interval',
+    () async {
+      final file = await _legacyDatabase(11);
+      final database = AppDatabase.forTesting(NativeDatabase(file));
+      final source = (await database.subscriptionDao.allRows).single;
+      expect(source.profileUpdateIntervalHours, isNull);
+      expect(source.id, 7);
+      expect(source.timestamp.millisecondsSinceEpoch, 123000);
+      expect(source.userAgent, 'Saved custom UA');
+      expect(source.hwid, 'keep-hwid');
+      expect(source.totalBytes, 100);
+      expect(source.mode, 'providerManaged');
+      expect((await database.coreConfigDao.searchRow(34))!.subId, source.id);
+      expect((await database.geoDataDao.allSources).single.etag, '"v11-etag"');
+
+      final updated = source.copyWith(
+        profileUpdateIntervalHours: const Value(1),
+      );
+      expect(await database.subscriptionDao.updateRow(updated), isTrue);
+      await database.close();
+
+      final reopened = AppDatabase.forTesting(NativeDatabase(file));
+      addTearDown(reopened.close);
+      expect((await reopened.subscriptionDao.allRows).single, updated);
+      expect(
+        (await reopened.customSelect('PRAGMA user_version').getSingle())
+            .read<int>('user_version'),
+        _currentSchemaVersion,
+      );
+    },
+  );
+
+  test(
     'a future schema is rejected without changing the original database',
     () async {
       final file = await _legacyDatabase(2);
       final legacy = sqlite.sqlite3.open(file.path);
-      legacy.userVersion = 12;
+      legacy.userVersion = _currentSchemaVersion + 1;
       legacy.close();
       final before = _snapshotFile(file, hasAgeKeys: true);
       final database = AppDatabase.forTesting(NativeDatabase(file));
@@ -644,7 +681,7 @@ void main() {
       expect(await file.exists(), isTrue);
       final check = sqlite.sqlite3.open(file.path);
       try {
-        expect(check.userVersion, 12);
+        expect(check.userVersion, _currentSchemaVersion + 1);
         expect(_snapshot(check, hasAgeKeys: true), before);
       } finally {
         check.close();
@@ -808,6 +845,13 @@ Future<File> _legacyDatabase(int version) async {
       database.execute(
         'ALTER TABLE core_config ADD COLUMN provider_geo_data TEXT',
       );
+    }
+    if (version >= 11) {
+      database.execute('''
+        ALTER TABLE geo_data ADD COLUMN etag TEXT;
+        ALTER TABLE geo_data ADD COLUMN last_modified TEXT;
+        UPDATE geo_data SET installed = 1, etag = '"v11-etag"';
+      ''');
     }
     database.execute('PRAGMA user_version = $version');
   } finally {

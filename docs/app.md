@@ -318,7 +318,8 @@ HTTP/SOCKS5、SOCKS5 UDP、个人 Raw/提供方配置的行为以及
 保存或取消后清理副本，保留原日志供内核继续写入。日志查看仍按有界分块读取。
 日志页在运行身份变化或进入新连接时重置内存缓冲和读取位置，丢弃旧会话在途读取；断开本身保留本轮诊断。
 
-数据更新页仅管理订阅与 Geodata 的自动更新开关和周期。User-Agent 在每个订阅表单单独管理，默认填入兼容 UA，
+数据更新页管理订阅与 Geodata 的[自动更新](data-management.md#自动更新)。优先使用服务商指定的周期时，仍可选择默认订阅周期。
+User-Agent 在每个订阅表单单独管理，默认填入兼容 UA，
 用户可自定义；清空后仍使用订阅默认值，规则见 [订阅合同](subscriptions-and-sharing.md)。
 
 App 没有 iOS Debug Proxy 开关；模拟器适配属于 Swift，见 [Raw 运行边界](xray-configuration.md#raw-json)。

@@ -42,6 +42,7 @@ enum AutoUpdateInterval {
 class AutoUpdateState {
   var subscriptionEnabled = true;
   var subscriptionInterval = AutoUpdateInterval.threeDays;
+  var useServerSubscriptionInterval = true;
   var geoDataEnable = true;
   var geoDataInterval = AutoUpdateInterval.threeDays;
 
@@ -59,6 +60,8 @@ class AutoUpdateState {
         autoUpdateJson.subscriptionInterval!,
       );
     }
+    useServerSubscriptionInterval =
+        autoUpdateJson.useServerSubscriptionInterval ?? true;
     if (autoUpdateJson.geoDataEnabled != null) {
       geoDataEnable = autoUpdateJson.geoDataEnabled!;
     }
@@ -73,6 +76,7 @@ class AutoUpdateState {
     final autoUpdateJson = AutoUpdateJson(
       subscriptionEnabled,
       subscriptionInterval.value,
+      useServerSubscriptionInterval,
       geoDataEnable,
       geoDataInterval.value,
     );

@@ -6,12 +6,14 @@ part 'auto_update_json.g.dart';
 class AutoUpdateJson {
   bool? subscriptionEnabled;
   int? subscriptionInterval;
+  bool? useServerSubscriptionInterval;
   bool? geoDataEnabled;
   int? geoDataInterval;
 
   AutoUpdateJson(
     this.subscriptionEnabled,
     this.subscriptionInterval,
+    this.useServerSubscriptionInterval,
     this.geoDataEnabled,
     this.geoDataInterval,
   );

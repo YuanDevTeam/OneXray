@@ -23,6 +23,7 @@ void main() {
   late SubscriptionService service;
   late List<Map<String, dynamic>> response;
   late String userInfo;
+  List<String>? intervalHeader;
   late List<String> validated;
   late List<int> pings;
   Object? nativeFailure;
@@ -36,6 +37,7 @@ void main() {
       _profile('Saved', ['Saved proxy']),
     ];
     userInfo = 'upload=10;download=20;total=100;expire=1790812800';
+    intervalHeader = [' 1 '];
     validated = [];
     pings = [];
     nativeFailure = null;
@@ -46,6 +48,8 @@ void main() {
           200,
           headers: {
             'subscription-userinfo': [userInfo],
+            if (intervalHeader != null)
+              'Profile-Update-Interval': intervalHeader!,
           },
         ),
       );
@@ -90,6 +94,7 @@ void main() {
           inserted.subId,
         ))!;
         expect(source.mode, mode.name);
+        expect(source.profileUpdateIntervalHours, 1);
         expect(source.uploadBytes, 10);
         expect(source.downloadBytes, 20);
         expect(source.totalBytes, 100);
@@ -110,6 +115,7 @@ void main() {
         final replacement = _profile('Replacement', ['New A', 'New B']);
         response = [_rejectedProfile(), replacement];
         userInfo = 'download=50;total=500';
+        intervalHeader = ['12'];
         validated.clear();
         final refreshStarted = DateTime.now().subtract(
           const Duration(seconds: 1),
@@ -124,6 +130,7 @@ void main() {
         expect(current.mode, source.mode);
         expect(current.url, source.url);
         expect(current.userAgent, source.userAgent);
+        expect(current.profileUpdateIntervalHours, 12);
         expect(current.uploadBytes, isNull);
         expect(current.downloadBytes, 50);
         expect(current.totalBytes, 500);
@@ -148,6 +155,33 @@ void main() {
     );
   }
 
+  for (final invalid in <List<String>?>[
+    null,
+    [''],
+    ['0'],
+    ['-2'],
+    ['1.5'],
+    ['0x10'],
+    ['2', '3'],
+    ['1, 2'],
+    ['9223372036854775808'],
+  ]) {
+    test('successful refresh clears the old interval for $invalid', () async {
+      final inserted = await service.insertSubscription(
+        _input(SubscriptionMode.appManaged),
+      );
+      final source = (await database.subscriptionDao.searchRow(
+        inserted.subId,
+      ))!;
+      expect(source.profileUpdateIntervalHours, 1);
+      intervalHeader = invalid;
+      expect((await service.refreshSubscriptionResult(source)).success, isTrue);
+      final current = (await database.subscriptionDao.searchRow(source.id))!;
+      expect(current.profileUpdateIntervalHours, isNull);
+      expect(current.totalBytes, 100);
+    });
+  }
+
   for (final unavailable in [false, true]) {
     test(
       '${unavailable ? "native failure after acceptance" : "all rejected configurations"} preserves the saved source and both caches',
@@ -162,6 +196,7 @@ void main() {
         final rows = await database.select(database.coreConfig).get();
         validated.clear();
         userInfo = 'upload=999;download=999;total=9999';
+        intervalHeader = ['6'];
         if (unavailable) {
           nativeFailure = PlatformException(
             code: 'unavailable',

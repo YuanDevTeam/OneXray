@@ -66,6 +66,18 @@ void main() {
     );
   }
 
+  Widget routedApp(GoRouter router) => MaterialApp.router(
+    theme: AppTheme.light,
+    locale: const Locale('en'),
+    localizationsDelegates: AppLocalePolicy.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    routerConfig: router,
+    builder: (_, child) => ShadTheme(
+      data: AppTheme.shad(Brightness.light),
+      child: ShadToaster(child: child!),
+    ),
+  );
+
   testWidgets('ping settings remain scrollable on phone', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -227,19 +239,7 @@ void main() {
           ],
         );
         addTearDown(router.dispose);
-        await tester.pumpWidget(
-          MaterialApp.router(
-            theme: AppTheme.light,
-            locale: const Locale('en'),
-            localizationsDelegates: AppLocalePolicy.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            routerConfig: router,
-            builder: (_, child) => ShadTheme(
-              data: AppTheme.shad(Brightness.light),
-              child: ShadToaster(child: child!),
-            ),
-          ),
-        );
+        await tester.pumpWidget(routedApp(router));
         await tester.pumpAndSettle();
         final l = AppLocalizations.of(
           tester.element(find.byType(XrayRuntimePage)),
@@ -337,8 +337,96 @@ void main() {
         expect(find.byType(PageActionBar), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
+      final l = AppLocalizations.of(
+        tester.element(find.byType(AutoUpdatePage)),
+      )!;
+      expect(find.text(l.xrayUseServerSubscriptionInterval), findsOneWidget);
+      expect(find.text(l.xrayServerSubscriptionIntervalHelp), findsNothing);
+      await tester.tap(
+        find.byTooltip('${l.pageHelp} · ${l.prototypeDataUpdates}'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l.xrayServerSubscriptionIntervalHelp), findsOneWidget);
+      await tester.tap(find.byTooltip(l.prototypeCloseDialog));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('server intervals and the fallback persist only on save', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const SizedBox.shrink(),
+          routes: [
+            GoRoute(path: 'updates', builder: (_, _) => const AutoUpdatePage()),
+          ],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(routedApp(router));
+    await tester.pumpAndSettle();
+    router.go('/updates');
+    await tester.pumpAndSettle();
+
+    final l = AppLocalizations.of(tester.element(find.byType(AutoUpdatePage)))!;
+    final automatic = find.text(l.xrayAutomaticSubscriptionUpdates);
+    final interval = find.byKey(const ValueKey('subscription-update-interval'));
+    final toggle = find.descendant(
+      of: find.byKey(const ValueKey('use-server-subscription-interval')),
+      matching: find.byType(ShadSwitch),
+    );
+    expect(tester.widget<ShadSwitch>(toggle).value, isTrue);
+    expect(
+      tester.getSemantics(toggle).label,
+      l.xrayUseServerSubscriptionInterval,
+    );
+    expect(find.text(l.xrayDefaultSubscriptionUpdateInterval), findsOneWidget);
+    await tester.tap(interval);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.prototypeEveryDay).last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(automatic);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ShadSwitch>(toggle).enabled, isFalse);
+    expect(tester.widget<ShadSwitch>(toggle).value, isTrue);
+    expect(
+      tester.widget<SettingSelect<AutoUpdateInterval>>(interval).onChanged,
+      isNull,
+    );
+    await tester.tap(automatic);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text(l.xraySubscriptionUpdateInterval), findsOneWidget);
+    expect(find.text(l.prototypeEveryDay), findsOneWidget);
+    await tester.tap(find.text(l.prototypeSave));
+    await tester.pumpAndSettle();
+    expect(find.byType(AutoUpdatePage), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    router.go('/updates');
+    await tester.pumpAndSettle();
+    expect(tester.widget<ShadSwitch>(toggle).value, isFalse);
+    expect(find.text(l.prototypeEveryDay), findsOneWidget);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ShadSwitch>(toggle).value, isTrue);
+    await tester.tap(find.text(l.prototypeCancel));
+    await tester.pumpAndSettle();
+    expect(find.byType(AutoUpdatePage), findsNothing);
+    final stored = AutoUpdateState();
+    await stored.readFromPreferences();
+    expect(stored.useServerSubscriptionInterval, isFalse);
+    expect(stored.subscriptionInterval, AutoUpdateInterval.oneDay);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('backup does not enable the disabled Geodata interval', (
     tester,

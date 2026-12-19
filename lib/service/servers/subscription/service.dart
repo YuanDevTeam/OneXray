@@ -31,6 +31,7 @@ final class SubscriptionLoadResult {
     this.rows = const [],
     this.error,
     this.userInfo,
+    this.profileUpdateIntervalHours,
     this.mode = SubscriptionMode.appManaged,
     this.convertedToOrdinary = false,
     this.geoDataWarning,
@@ -40,6 +41,7 @@ final class SubscriptionLoadResult {
   final List<CoreConfigCompanion> rows;
   final Object? error;
   final SubscriptionUserInfo? userInfo;
+  final int? profileUpdateIntervalHours;
   final SubscriptionMode mode;
   final bool convertedToOrdinary;
   final FormatException? geoDataWarning;
@@ -283,6 +285,7 @@ class SubscriptionService {
         hwidEnabled: Value(input.hwidEnabled),
         hwid: Value(input.hwid),
         timestamp: DateTime.now(),
+        profileUpdateIntervalHours: Value(loaded.profileUpdateIntervalHours),
         uploadBytes: Value(loaded.userInfo?.uploadBytes),
         downloadBytes: Value(loaded.userInfo?.downloadBytes),
         totalBytes: Value(loaded.userInfo?.totalBytes),
@@ -343,6 +346,7 @@ class SubscriptionService {
         );
         if (!_sameRequestSource(next, row)) {
           next = next.copyWith(
+            profileUpdateIntervalHours: const Value(null),
             uploadBytes: const Value(null),
             downloadBytes: const Value(null),
             totalBytes: const Value(null),
@@ -623,6 +627,7 @@ class SubscriptionService {
             : current.panel,
         mode: loaded.mode.name,
         timestamp: DateTime.now(),
+        profileUpdateIntervalHours: Value(loaded.profileUpdateIntervalHours),
         uploadBytes: Value(loaded.userInfo?.uploadBytes),
         downloadBytes: Value(loaded.userInfo?.downloadBytes),
         totalBytes: Value(loaded.userInfo?.totalBytes),
@@ -737,6 +742,9 @@ class SubscriptionService {
               mode: result.mode,
               convertedToOrdinary: result.convertedToOrdinary,
               userInfo: userInfo,
+              profileUpdateIntervalHours: _profileUpdateIntervalHours(
+                response.headers,
+              ),
               geoDataWarning: result.geoDataWarning,
             ),
           );
@@ -758,6 +766,15 @@ class SubscriptionService {
       }
       return fail(SubscriptionUpdateResult.invalidContent, error: error);
     }
+  }
+
+  static int? _profileUpdateIntervalHours(Headers headers) {
+    final values = headers['profile-update-interval'];
+    if (values == null || values.length != 1) return null;
+    final raw = values.single.trim();
+    if (!RegExp(r'^[0-9]+$').hasMatch(raw)) return null;
+    final hours = int.tryParse(raw);
+    return hours != null && hours > 0 ? hours : null;
   }
 
   static SubscriptionUpdateResult? _hwidErrorStatus(Headers? headers) {
@@ -803,12 +820,15 @@ class SubscriptionService {
     if (!updateState.subscriptionEnabled) {
       return;
     }
-    final interval = updateState.subscriptionInterval.value;
+    final defaultHours = updateState.subscriptionInterval.value;
     final subs = await _database.subscriptionDao.allRows;
     final now = DateTime.now();
     for (final sub in subs) {
       if (_downloads.isPaused || (isCancelled?.call() ?? false)) break;
-      if (now.difference(sub.timestamp).inHours >= interval) {
+      final hours = updateState.useServerSubscriptionInterval
+          ? sub.profileUpdateIntervalHours ?? defaultHours
+          : defaultHours;
+      if (now.difference(sub.timestamp).inHours >= hours) {
         await refreshSubscriptionResult(sub);
       }
     }

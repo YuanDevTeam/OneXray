@@ -405,43 +405,59 @@ void main() {
     expect(downloads, 1);
   });
 
-  test(
-    'global automatic updates refresh all due sources and skip fresh sources',
-    () async {
-      final now = DateTime.now();
-      for (final entry in {
-        'Due A': const Duration(days: 2),
-        'Due B': const Duration(hours: 25),
-        'Fresh': const Duration(hours: 1),
-      }.entries) {
-        await database.subscriptionDao.insertRow(
-          SubscriptionCompanion.insert(
-            name: entry.key,
-            url: 'https://example.com/${Uri.encodeComponent(entry.key)}',
-            timestamp: now.subtract(entry.value),
+  for (final useProvider in [true, false]) {
+    test(
+      'automatic updates with provider intervals ${useProvider ? "on" : "off"}',
+      () async {
+        final now = DateTime.now();
+        for (final (name, age, hours) in [
+          ('Due', const Duration(hours: 25), null),
+          ('Fresh', const Duration(hours: 1), null),
+          ('Hourly', const Duration(hours: 1), 1),
+          ('Not yet', const Duration(minutes: 58), 1),
+          ('Twice daily', const Duration(hours: 13), 12),
+          ('Weekly', const Duration(days: 2), 168),
+        ]) {
+          await database.subscriptionDao.insertRow(
+            SubscriptionCompanion.insert(
+              name: name,
+              url: 'https://example.com/${Uri.encodeComponent(name)}',
+              timestamp: now.subtract(age),
+              profileUpdateIntervalHours: Value(hours),
+            ),
+          );
+        }
+        final downloads = <String>[];
+        final service = _service(database, (input) async {
+          downloads.add(input.name);
+          return SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.success,
+            rows: [_node(input.name)],
+          );
+        });
+        final settings = AutoUpdateState()
+          ..subscriptionEnabled = false
+          ..useServerSubscriptionInterval = useProvider
+          ..subscriptionInterval = AutoUpdateInterval.oneDay;
+
+        await service.refreshOutdatedSubscription(autoUpdateState: settings);
+        expect(downloads, isEmpty);
+
+        settings.subscriptionEnabled = true;
+        await service.refreshOutdatedSubscription(autoUpdateState: settings);
+        expect(
+          downloads,
+          unorderedEquals(
+            useProvider ? ['Due', 'Hourly', 'Twice daily'] : ['Due', 'Weekly'],
           ),
         );
-      }
-      final downloads = <String>[];
-      final service = _service(database, (input) async {
-        downloads.add(input.name);
-        return SubscriptionLoadResult(
-          status: SubscriptionUpdateResult.success,
-          rows: [_node(input.name)],
-        );
-      });
-      final settings = AutoUpdateState()
-        ..subscriptionEnabled = true
-        ..subscriptionInterval = AutoUpdateInterval.oneDay;
 
-      await service.refreshOutdatedSubscription(autoUpdateState: settings);
-      expect(downloads, unorderedEquals(['Due A', 'Due B']));
-
-      downloads.clear();
-      await service.refreshOutdatedSubscription(autoUpdateState: settings);
-      expect(downloads, isEmpty);
-    },
-  );
+        downloads.clear();
+        await service.refreshOutdatedSubscription(autoUpdateState: settings);
+        expect(downloads, isEmpty);
+      },
+    );
+  }
 
   test('saving source form invalidates an earlier in-flight refresh', () async {
     final source = await _source(database);

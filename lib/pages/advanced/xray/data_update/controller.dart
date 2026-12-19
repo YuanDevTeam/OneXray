@@ -63,6 +63,11 @@ class AutoUpdateController extends PageCubit<AutoUpdatePageState> {
     emit(state.copyWith());
   }
 
+  void updateServerIntervalEnabled(bool value) {
+    state.autoUpdateState.useServerSubscriptionInterval = value;
+    emit(state.copyWith());
+  }
+
   void updateSubscriptionInterval(AutoUpdateInterval? value) {
     if (value == null) return;
     state.autoUpdateState.subscriptionInterval = value;
