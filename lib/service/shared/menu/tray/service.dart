@@ -275,6 +275,10 @@ final class TrayService {
       } else {
         icon = Assets.icon.trayNotRunningIco;
       }
+    } else if (AppPlatform.isMacOS) {
+      icon = running
+          ? 'assets/icon/macos/tray_running.png'
+          : 'assets/icon/macos/tray_not_running.png';
     } else {
       if (running) {
         icon = Assets.icon.trayRunningPng.path;
