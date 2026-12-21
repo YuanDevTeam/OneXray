@@ -99,6 +99,11 @@ class _ConnectPageState extends State<ConnectPage> {
                 fallbackMessage: controller.fallbackMessage(l),
                 locationDetail: controller.selectionDetail(l),
                 locationHealth: controller.selectionHealth(l),
+                showFinalExit:
+                    !state.configuration.connection.expert &&
+                    !controller.providerConfiguration,
+                finalExit: controller.finalExitTitle(l),
+                finalExitDetail: controller.finalExitDetail(l),
                 method: controller.homeMethodTitle(l),
                 methodDetail:
                     state.configuration.connection.expert ||
@@ -113,6 +118,7 @@ class _ConnectPageState extends State<ConnectPage> {
                 onConnection: () => controller.connectionAction(context),
                 onAddServers: () => controller.addServers(context),
                 onServer: () => controller.chooseServer(context),
+                onFinalExit: () => controller.chooseFinalExit(context),
                 providerConfigurationCount:
                     state.catalog.providerConfigurations.length,
                 onProviderConfigurations: () =>

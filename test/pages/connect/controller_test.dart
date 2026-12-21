@@ -167,7 +167,8 @@ void main() {
       final settings = ConnectionConfiguration(
         connection: ConnectionSettings(
           selection: ServerSelection.server(id),
-          smart: SmartRoutingSettings(entryCount: 3, finalExitId: 900),
+          finalExitId: 900,
+          smart: SmartRoutingSettings(entryCount: 3),
         ),
       );
       coordinator.saved = settings;
@@ -307,7 +308,8 @@ void main() {
         rawId: 9,
         trafficMode: TrafficMode.allVpn,
         selection: const ServerSelection.source(17),
-        smart: SmartRoutingSettings(entryCount: 3, finalExitId: 900),
+        finalExitId: 900,
+        smart: SmartRoutingSettings(entryCount: 3),
       ),
     );
     coordinator.saved = configuration;
@@ -332,6 +334,123 @@ void main() {
     expect(coordinator.applyCount, 0);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'chooseFinalExit updates and clears connection-level final exit in All VPN',
+    (tester) async {
+      final coordinator = _Coordinator();
+      final db = coordinator.db;
+      final entryId = await db.coreConfigDao.insertAssetRow(
+        CoreConfigCompanion.insert(
+          name: 'Entry 01',
+          type: 'outbound',
+          tags: 'vless,tcp,reality',
+          delay: 30,
+          subId: 0,
+          data: Value(
+            base64Encode(
+              utf8.encode(
+                '{"outbounds":[{"tag":"Entry 01","protocol":"freedom"}]}',
+              ),
+            ),
+          ),
+        ),
+      );
+      final exitId = await db.coreConfigDao.insertAssetRow(
+        CoreConfigCompanion.insert(
+          name: 'Exit US',
+          type: 'outbound',
+          tags: 'vless,tcp,reality',
+          delay: 60,
+          subId: 0,
+          data: Value(
+            base64Encode(
+              utf8.encode(
+                '{"outbounds":[{"tag":"Exit US","protocol":"freedom"}]}',
+              ),
+            ),
+          ),
+        ),
+      );
+      final initial = ConnectionConfiguration(
+        connection: ConnectionSettings(
+          trafficMode: TrafficMode.allVpn,
+          selection: ServerSelection.server(entryId),
+        ),
+      );
+      coordinator.saved = initial;
+      coordinator.state.value = const ConnectionView();
+      ServerExitPickerParams? seenParams;
+      ServerExitChoice? nextChoice = ServerExitChoice(exitId);
+      final controller = ConnectController(
+        database: db,
+        coordinator: coordinator,
+        openFinalExit: (_, params) async {
+          seenParams = params;
+          return nextChoice;
+        },
+      )
+        ..configuration = initial
+        ..servers = await db.coreConfigDao.allActiveServerRows();
+      addTearDown(controller.close);
+      addTearDown(coordinator.dispose);
+      addTearDown(db.close);
+
+      await tester.pumpWidget(
+        _testApp(
+          ShadToaster(
+            child: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => controller.chooseFinalExit(context),
+                  child: const Text('pick-exit'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final l = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+      expect(controller.finalExitTitle(l), isNull);
+
+      await tester.tap(find.text('pick-exit'));
+      await tester.pumpAndSettle();
+      expect(seenParams?.selectedId, isNull);
+      expect(seenParams?.excludedIds, {entryId});
+      expect(coordinator.applyCount, 1);
+      expect(coordinator.applied?.connection.configuredFinalExitId, exitId);
+      expect(controller.finalExitTitle(l), 'Exit US');
+      expect(controller.finalExitDetail(l), 'FREEDOM');
+
+      // Clearing while connected confirms reconnect before applying null.
+      nextChoice = const ServerExitChoice(null);
+      await tester.tap(find.text('pick-exit'));
+      await tester.pumpAndSettle();
+      expect(find.text(l.prototypeApplyAndReconnect), findsOneWidget);
+      await tester.tap(find.text(l.prototypeApplyAndReconnect));
+      await tester.pumpAndSettle();
+      expect(seenParams?.selectedId, exitId);
+      expect(coordinator.applyCount, 2);
+      expect(coordinator.reconnectAllowed, isTrue);
+      expect(coordinator.applied?.connection.configuredFinalExitId, isNull);
+      expect(controller.finalExitTitle(l), isNull);
+
+      // Self-reference (picking the current fixed entry) is rejected before apply.
+      coordinator.saved = initial;
+      controller.configuration = initial;
+      nextChoice = ServerExitChoice(entryId);
+      await tester.tap(find.text('pick-exit'));
+      await tester.pumpAndSettle();
+      expect(find.text(l.prototypeFinalExitEntryConflict), findsOneWidget);
+      expect(coordinator.applyCount, 2);
+      expect(
+        controller.configuration.connection.configuredFinalExitId,
+        isNull,
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets(
     'scope fallback uses frozen source and runtime identities only after connection',

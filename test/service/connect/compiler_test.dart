@@ -8,8 +8,10 @@ import 'package:onexray/core/pigeon/constants.dart';
 import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/connect/routing/region_catalog.dart';
+import 'package:onexray/service/connect/routing/options.dart';
 import 'package:onexray/service/connect/routing/custom/state.dart';
 import 'package:onexray/service/connect/routing/custom/advanced.dart';
+import 'package:onexray/service/shared/xray/fragment.dart';
 import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
 import 'package:onexray/service/shared/xray/provider_geodata.dart';
 import 'package:onexray/service/shared/xray/runtime_inbounds.dart';
@@ -86,13 +88,13 @@ void main() {
       for (final mode in [TrafficMode.smart, TrafficMode.custom]) {
         final settings = ConnectionSettings(
           trafficMode: mode,
-          smart: SmartRoutingSettings(finalExitId: 2),
+          finalExitId: 2,
         );
         Map<String, dynamic> compile({required bool enabled}) =>
             ConnectionCompiler.compile(
               settings: settings,
               entries: [node(1)],
-              finalExit: mode == TrafficMode.smart ? node(2) : null,
+              finalExit: node(2),
               custom: mode == TrafficMode.custom ? custom : null,
               regions: catalog,
               options: options(
@@ -281,9 +283,9 @@ void main() {
         settings: ConnectionSettings(
           selection: const ServerSelection.server(99),
           trafficMode: TrafficMode.custom,
+          finalExitId: 123,
           smart: SmartRoutingSettings(
             entryCount: 3,
-            finalExitId: 123,
             fakeDns: true,
             fragment: true,
             blockAds: true,
@@ -507,7 +509,8 @@ void main() {
         final compiled = ConnectionCompiler.compile(
           settings: ConnectionSettings(
             selection: selection,
-            smart: SmartRoutingSettings(entryCount: 3, finalExitId: 123),
+            finalExitId: 123,
+            smart: SmartRoutingSettings(entryCount: 3),
           ),
           entries: const [],
           profile: profile,
@@ -1089,7 +1092,8 @@ void main() {
   test('normal runtime includes real chains and managed resources', () {
     final plan = ConnectionCompiler.compile(
       settings: ConnectionSettings(
-        smart: SmartRoutingSettings(entryCount: 2, finalExitId: 9),
+        finalExitId: 9,
+        smart: SmartRoutingSettings(entryCount: 2),
       ),
       entries: [node(1), node(2)],
       finalExit: node(9),
@@ -1418,7 +1422,8 @@ void main() {
             jsonDecode(jsonEncode(finalExit.outbound)) as Map<String, dynamic>;
         final plan = ConnectionCompiler.compile(
           settings: ConnectionSettings(
-            smart: SmartRoutingSettings(entryCount: count, finalExitId: 9),
+            finalExitId: 9,
+            smart: SmartRoutingSettings(entryCount: count),
           ),
           entries: entries,
           finalExit: finalExit,
@@ -1473,13 +1478,13 @@ void main() {
     },
   );
 
-  test('All VPN/fixed server use one node, excluding Smart final exit', () {
-    final settings = ConnectionSettings(
+  test('All VPN uses one node and supports connection-level final exit', () {
+    final plain = ConnectionSettings(
       trafficMode: TrafficMode.allVpn,
-      smart: SmartRoutingSettings(entryCount: 3, finalExitId: 9),
+      smart: SmartRoutingSettings(entryCount: 3),
     );
     final plan = ConnectionCompiler.compile(
-      settings: settings,
+      settings: plain,
       entries: [node(1)],
       regions: catalog,
       options: options(),
@@ -1495,7 +1500,7 @@ void main() {
     );
     expect(
       () => ConnectionCompiler.compile(
-        settings: settings,
+        settings: plain,
         entries: [node(1)],
         finalExit: node(9),
         regions: catalog,
@@ -1504,6 +1509,226 @@ void main() {
       throwsFormatException,
     );
     _fixture('all-vpn', plan);
+
+    final chainedSettings = ConnectionSettings(
+      trafficMode: TrafficMode.allVpn,
+      finalExitId: 9,
+      smart: SmartRoutingSettings(entryCount: 3),
+    );
+    expect(chainedSettings.requiredEntries(), 1);
+    expect(chainedSettings.finalExitId, 9);
+    final chained = ConnectionCompiler.compile(
+      settings: chainedSettings,
+      entries: [node(1)],
+      finalExit: node(9),
+      regions: catalog,
+      options: options(),
+    );
+    expect(chained.finalExit?.id, 9);
+    expect(chained.config['routing']['domainStrategy'], 'AsIs');
+    expect(chained.config['routing']['balancers'].single['selector'], [
+      'app-exit-0',
+    ]);
+    expect(chained.config['routing']['balancers'].single['fallbackTag'], 'app-exit-0');
+    final outbounds = (chained.config['outbounds'] as List).cast<Map>();
+    expect(outbounds.map((outbound) => outbound['tag']), [
+      'app-exit-0',
+      'app-entry-0',
+      'direct',
+      'block',
+      'dnsOut',
+    ]);
+    expect(
+      outbounds[0]['streamSettings']['sockopt']['dialerProxy'],
+      'app-entry-0',
+    );
+    expect(
+      outbounds.singleWhere(
+        (outbound) => outbound['tag'] == 'dnsOut',
+      )['streamSettings']['sockopt']['dialerProxy'],
+      'app-exit-0',
+    );
+    expect(chained.nodeTags, {'app-entry-0': 1, 'app-exit-0': 9});
+  });
+
+  test('ConnectionSettings migrates legacy smart.finalExitId and respects explicit null', () {
+    final migrated = ConnectionSettings.fromJson({
+      'trafficMode': 'allVpn',
+      'smart': {'entryCount': 2, 'finalExitId': 7},
+    });
+    expect(migrated.configuredFinalExitId, 7);
+    expect(migrated.finalExitId, 7);
+    expect(migrated.toJson()['finalExitId'], 7);
+    expect(
+      (migrated.toJson()['smart'] as Map).containsKey('finalExitId'),
+      isFalse,
+    );
+
+    final cleared = ConnectionSettings.fromJson({
+      'finalExitId': null,
+      'smart': {'finalExitId': 7},
+    });
+    expect(cleared.configuredFinalExitId, isNull);
+    expect(cleared.finalExitId, isNull);
+
+    final raw = ConnectionSettings.fromJson({
+      'expert': true,
+      'rawId': 3,
+      'finalExitId': 7,
+    });
+    expect(raw.configuredFinalExitId, 7);
+    expect(raw.finalExitId, isNull);
+  });
+
+  test('ordinary and advanced custom routes apply connection-level final exit', () {
+    final ordinary = RoutingProfileState(
+      name: 'Ordinary custom',
+      entryCount: 2,
+      fragmentOutbound: XrayFragment.defaultOutbound(),
+      selection: const RoutingSelectionSettings(type: 'leastPing'),
+      rules: [
+        RoutingRuleState(
+          domain: const ['domain:direct.test'],
+          action: RoutingRuleAction.direct,
+        ),
+      ],
+    );
+    final ordinaryPlan = ConnectionCompiler.compile(
+      settings: ConnectionSettings(
+        trafficMode: TrafficMode.custom,
+        customId: 4,
+        finalExitId: 9,
+      ),
+      entries: [node(1), node(2)],
+      finalExit: node(9),
+      custom: ordinary,
+      regions: catalog,
+      options: options(),
+    );
+    expect(ordinaryPlan.finalExit?.id, 9);
+    final ordinaryOutbounds = (ordinaryPlan.config['outbounds'] as List)
+        .cast<Map>();
+    expect(ordinaryOutbounds.map((outbound) => outbound['tag']), [
+      'app-exit-0',
+      'app-exit-1',
+      'app-entry-0',
+      'app-entry-1',
+      'fragment',
+      'direct',
+      'block',
+      'dnsOut',
+      'app-dns-forward',
+    ]);
+    for (var i = 0; i < 2; i++) {
+      expect(
+        ordinaryOutbounds.singleWhere(
+          (o) => o['tag'] == 'app-exit-$i',
+        )['streamSettings']['sockopt']['dialerProxy'],
+        'app-entry-$i',
+      );
+      expect(
+        ordinaryOutbounds.singleWhere(
+          (o) => o['tag'] == 'app-entry-$i',
+        )['streamSettings']['sockopt']['dialerProxy'],
+        'fragment',
+      );
+    }
+    expect(ordinaryPlan.config['routing']['balancers'].single['selector'], [
+      'app-exit-0',
+      'app-exit-1',
+    ]);
+    expect(ordinaryPlan.config['observatory']['subjectSelector'], [
+      'app-exit-0',
+      'app-exit-1',
+    ]);
+
+    final advanced = AdvancedRoutingDocument.parse(
+      jsonEncode({
+        'outbounds': [{}, {}, XrayFragment.defaultOutbound()],
+        'inbounds': [
+          {'tag': 'tunIn'},
+        ],
+        'dns': {
+          'servers': [
+            {'tag': 'dns-proxy', 'address': 'tcp://8.8.8.8'},
+          ],
+        },
+        'routing': {
+          'domainStrategy': 'IPIfNonMatch',
+          'balancers': [
+            {
+              'tag': 'proxy',
+              'strategy': {'type': 'leastPing'},
+            },
+          ],
+          'rules': [
+            {
+              'ruleTag': 'Proxy DNS',
+              'inboundTag': ['dns-proxy'],
+              'balancerTag': 'proxy',
+            },
+          ],
+        },
+        'observatory': {
+          'probeURL': 'https://www.google.com/generate_204',
+          'probeInterval': '60s',
+          'enableConcurrency': true,
+        },
+      }),
+      name: 'Advanced custom',
+    ).state;
+    final advancedPlan = ConnectionCompiler.compile(
+      settings: ConnectionSettings(
+        trafficMode: TrafficMode.custom,
+        customId: 5,
+        finalExitId: 9,
+      ),
+      entries: [node(1), node(2)],
+      finalExit: node(9),
+      custom: advanced,
+      regions: catalog,
+      options: options(),
+    );
+    expect(advancedPlan.finalExit?.id, 9);
+    final advancedOutbounds = (advancedPlan.config['outbounds'] as List)
+        .cast<Map>();
+    expect(advancedOutbounds.map((outbound) => outbound['tag']), [
+      'app-exit-0',
+      'app-exit-1',
+      'app-entry-0',
+      'app-entry-1',
+      'fragment',
+      'direct',
+      'block',
+    ]);
+    for (var i = 0; i < 2; i++) {
+      expect(
+        advancedOutbounds.singleWhere(
+          (o) => o['tag'] == 'app-exit-$i',
+        )['streamSettings']['sockopt']['dialerProxy'],
+        'app-entry-$i',
+      );
+      expect(
+        advancedOutbounds.singleWhere(
+          (o) => o['tag'] == 'app-entry-$i',
+        )['streamSettings']['sockopt']['dialerProxy'],
+        'fragment',
+      );
+    }
+    expect(advancedPlan.config['routing']['balancers'].single['selector'], [
+      'app-exit-0',
+      'app-exit-1',
+    ]);
+    expect(advancedPlan.config['observatory']['subjectSelector'], [
+      'app-exit-0',
+      'app-exit-1',
+    ]);
+    expect(advancedPlan.nodeTags, {
+      'app-entry-0': 1,
+      'app-entry-1': 2,
+      'app-exit-0': 9,
+      'app-exit-1': 9,
+    });
   });
 
   test(
@@ -1529,9 +1754,7 @@ void main() {
       }
       expect(
         () => ConnectionCompiler.compile(
-          settings: ConnectionSettings(
-            smart: SmartRoutingSettings(finalExitId: 1),
-          ),
+          settings: ConnectionSettings(finalExitId: 1),
           entries: [node(1)],
           finalExit: node(1),
           regions: catalog,
@@ -1573,7 +1796,6 @@ void main() {
       settings: ConnectionSettings(
         trafficMode: TrafficMode.custom,
         customId: 4,
-        smart: SmartRoutingSettings(finalExitId: 9),
       ),
       entries: [node(1), node(2)],
       custom: template,

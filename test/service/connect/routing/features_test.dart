@@ -23,6 +23,7 @@ Map<String, dynamic> compile(
   ConnectionCompiler.compile(
     settings: ConnectionSettings(
       smart: smart,
+      finalExitId: finalExit?.id,
       selection: fixed
           ? const ServerSelection.server(1)
           : const ServerSelection.automatic(),
@@ -71,7 +72,6 @@ void main() {
   test('leastPing observes complete exits and retains explicit direct rules ahead of catchall', () {
     final smart = SmartRoutingSettings(
       entryCount: 2,
-      finalExitId: 3,
       selection: const RoutingSelectionSettings(type: 'leastPing'),
       sniffing: const RoutingSniffingSettings(routeOnly: true),
     );

@@ -15,7 +15,9 @@ import 'package:onexray/pages/shared/alert.dart';
 import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/pages/connect/dialogs.dart';
 import 'package:onexray/pages/connect/provider_picker.dart';
+import 'package:onexray/pages/connect/routing/smart/exit_picker_controller.dart';
 import 'package:onexray/pages/connect/target_picker.dart';
+import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/raw/editor.dart';
 import 'package:onexray/service/connect/coordinator.dart';
@@ -105,23 +107,39 @@ class ConnectPageState {
           other.connectionView.systemProxyActive;
 }
 
+typedef OpenConnectionFinalExit = Future<ServerExitChoice?> Function(
+  BuildContext context,
+  ServerExitPickerParams params,
+);
+
 class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
   ConnectController({
     AppDatabase? database,
     ConnectionCoordinator? coordinator,
     Future<PlatformPermissionResult> Function()? requestPermission,
+    OpenConnectionFinalExit? openFinalExit,
   }) : db = database ?? AppDatabase(),
        coordinator = coordinator ?? ConnectionCoordinator.instance,
        _requestPermission =
            requestPermission ?? AppHostApi().requestPlatformPermission,
+       _openFinalExit = openFinalExit ?? _pushFinalExitPicker,
        super(ConnectPageState()) {
     this.coordinator.state.addListener(_connectionChanged);
     _connectionChanged();
   }
 
+  static Future<ServerExitChoice?> _pushFinalExitPicker(
+    BuildContext context,
+    ServerExitPickerParams params,
+  ) => context.pushScoped<ServerExitChoice>(
+    AppPageDestination.serverFinalExitPicker,
+    extra: params,
+  );
+
   final AppDatabase db;
   final ConnectionCoordinator coordinator;
   final Future<PlatformPermissionResult> Function() _requestPermission;
+  final OpenConnectionFinalExit _openFinalExit;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   bool _pageVisible = false;
 
@@ -264,6 +282,30 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
   RuntimeProfile? get runningProfile => connectionView.runtime?.profile;
   bool get providerConfiguration =>
       runningProfile != null || selectedProvider != null;
+
+  CoreConfigData? get selectedFinalExit {
+    final id = configuration.connection.configuredFinalExitId;
+    if (id == null) return null;
+    return servers
+        .where((row) => row.id == id && catalog.outboundEligible(row))
+        .firstOrNull;
+  }
+
+  String? finalExitTitle(AppLocalizations l10n) {
+    final id = configuration.connection.configuredFinalExitId;
+    if (id == null) return null;
+    final row = selectedFinalExit;
+    return row == null
+        ? l10n.prototypeTemporarilyUnavailable
+        : catalog.display(row).name;
+  }
+
+  String? finalExitDetail(AppLocalizations l10n) {
+    final row = selectedFinalExit;
+    if (row == null) return null;
+    final value = catalog.display(row).protocol;
+    return value.isEmpty ? null : value;
+  }
 
   String selectionKindLabel(AppLocalizations l) =>
       configuration.connection.expert || selectedProvider != null
@@ -448,13 +490,17 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
     if (providerConfiguration &&
         !values.containsKey('selection') &&
         !values.containsKey('expert') &&
-        (values.containsKey('trafficMode') || values.containsKey('customId'))) {
+        (values.containsKey('trafficMode') ||
+            values.containsKey('customId') ||
+            values.containsKey('finalExitId'))) {
       return false;
     }
     pendingChange = values.containsKey('rawId')
         ? 'raw:${values['rawId']}'
         : values.containsKey('selection')
         ? 'selection'
+        : values.containsKey('finalExitId')
+        ? 'finalExit'
         : values.containsKey('trafficMode')
         ? 'method'
         : 'expert';
@@ -517,6 +563,14 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
     }
     if (values.containsKey('selection')) {
       return _selectionName(l, next.selection);
+    }
+    if (values.containsKey('finalExitId')) {
+      final id = next.configuredFinalExitId;
+      if (id == null) return l.prototypeVpnFinalExit;
+      final row = servers.where((row) => row.id == id).firstOrNull;
+      return row == null
+          ? l.prototypeVpnFinalExit
+          : catalog.display(row).name;
     }
     return switch (next.trafficMode) {
       TrafficMode.smart => l.prototypeSmartRoutingRecommended,
@@ -630,6 +684,51 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
         'selection': selection.toJson(),
       }, validateAssets: () => _validateSelection(selection));
     }
+  }
+
+  Future<void> _validateFinalExit(int? id) async {
+    if (id == null) return;
+    final row = await db.coreConfigDao.searchActiveOutboundRow(id);
+    if (row == null) {
+      throw const ConnectionResolutionException(
+        ConnectionResolutionFailure.finalExitUnavailable,
+      );
+    }
+    ResolvedServer.fromRow(row);
+    final current = (await coordinator.configuration).connection;
+    if (current.selection.kind == SelectionKind.server &&
+        current.selection.id == id) {
+      throw const ConnectionResolutionException(
+        ConnectionResolutionFailure.selfReference,
+      );
+    }
+  }
+
+  Future<void> chooseFinalExit(BuildContext context) async {
+    if (connectionView.busy ||
+        pendingChange != null ||
+        configuration.connection.expert ||
+        providerConfiguration) {
+      return;
+    }
+    final settings = configuration.connection;
+    final choice = await _openFinalExit(
+      context,
+      ServerExitPickerParams(
+        selectedId: settings.configuredFinalExitId,
+        excludedIds: {
+          if (settings.selection.kind == SelectionKind.server &&
+              !providerConfiguration)
+            settings.selection.id!,
+        },
+      ),
+    );
+    if (choice == null || !context.mounted || !isPageActive) return;
+    await change(
+      context,
+      {'finalExitId': choice.id},
+      validateAssets: () => _validateFinalExit(choice.id),
+    );
   }
 
   Future<void> chooseTrafficMethod(BuildContext context) =>

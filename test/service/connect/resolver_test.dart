@@ -79,7 +79,7 @@ void main() {
       _row(2, delay: 10),
       _row(3, delay: 20),
     ]);
-    final smart = SmartRoutingSettings(entryCount: 3, finalExitId: 2);
+    final smart = SmartRoutingSettings(entryCount: 3);
     expect(
       (await resolver.resolve(
         ConnectionSettings(trafficMode: TrafficMode.allVpn, smart: smart),
@@ -96,43 +96,75 @@ void main() {
     expect(
       (await resolver.resolve(
         ConnectionSettings(
+          trafficMode: TrafficMode.allVpn,
+          finalExitId: 2,
+          smart: smart,
+        ),
+      )).map((e) => e.id),
+      [3],
+    );
+    expect(
+      (await resolver.resolve(
+        ConnectionSettings(
+          trafficMode: TrafficMode.custom,
+          finalExitId: 2,
+          smart: smart,
+        ),
+        custom: _custom(2),
+      )).map((e) => e.id),
+      [3, 1],
+    );
+    expect(
+      (await resolver.resolve(
+        ConnectionSettings(
           trafficMode: TrafficMode.custom,
           selection: const ServerSelection.server(1),
+          finalExitId: 2,
           smart: smart,
         ),
         custom: _custom(3),
       )).map((e) => e.id),
       [1],
     );
-    expect(await resolver.resolve(ConnectionSettings(expert: true)), isEmpty);
+    expect(
+      await resolver.resolve(ConnectionSettings(expert: true, finalExitId: 99)),
+      isEmpty,
+    );
   });
 
   test(
-    'Smart validates and excludes the final exit independently of delay',
+    'ordinary modes validate and exclude the final exit independently of delay',
     () async {
       final resolver = _oneShot([
         _row(1, delay: PingDelayConstants.error),
         _row(2, delay: PingDelayConstants.unknown),
       ]);
-      final result = await resolver.resolve(
-        ConnectionSettings(smart: SmartRoutingSettings(finalExitId: 2)),
-      );
-      expect(result.single.id, 1);
-      await expectLater(
-        resolver.resolve(
-          ConnectionSettings(
-            selection: const ServerSelection.server(2),
-            smart: SmartRoutingSettings(finalExitId: 2),
+      for (final mode in TrafficMode.values) {
+        final custom = mode == TrafficMode.custom ? _custom(1) : null;
+        final result = await resolver.resolve(
+          ConnectionSettings(trafficMode: mode, finalExitId: 2),
+          custom: custom,
+        );
+        expect(result.single.id, 1);
+        await expectLater(
+          resolver.resolve(
+            ConnectionSettings(
+              trafficMode: mode,
+              selection: const ServerSelection.server(2),
+              finalExitId: 2,
+            ),
+            custom: custom,
           ),
-        ),
-        _fails(ConnectionResolutionFailure.selfReference),
-      );
-      await expectLater(
-        resolver.resolve(
-          ConnectionSettings(smart: SmartRoutingSettings(finalExitId: 9)),
-        ),
-        _fails(ConnectionResolutionFailure.finalExitUnavailable),
-      );
+          _fails(ConnectionResolutionFailure.selfReference),
+        );
+        await expectLater(
+          resolver.resolve(
+            ConnectionSettings(trafficMode: mode, finalExitId: 9),
+            custom: custom,
+          ),
+          _fails(ConnectionResolutionFailure.finalExitUnavailable),
+        );
+      }
     },
   );
 
@@ -307,7 +339,7 @@ void main() {
     );
     await expectLater(
       _oneShot(rows).resolveTarget(
-        ConnectionSettings(smart: SmartRoutingSettings(finalExitId: 99)),
+        ConnectionSettings(finalExitId: 99),
       ),
       _fails(ConnectionResolutionFailure.finalExitUnavailable),
     );

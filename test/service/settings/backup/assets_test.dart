@@ -283,8 +283,8 @@ void main() {
         expert: true,
         rawId: 1,
         rememberedOrdinarySelection: const ServerSelection.source(0),
+        finalExitId: 2,
         smart: SmartRoutingSettings(
-          finalExitId: 2,
           fragment: true,
           proxyGooglePlay: true,
           entryCount: 2,
@@ -403,7 +403,7 @@ void main() {
     );
     expect(connection.connection.expert, false);
     expect(connection.connection.rememberedOrdinarySelection, isNull);
-    expect(connection.connection.smart.finalExitId, null);
+    expect(connection.connection.configuredFinalExitId, null);
     expect(connection.connection.smart.fragment, true);
     expect(connection.connection.smart.proxyGooglePlay, true);
     expect(

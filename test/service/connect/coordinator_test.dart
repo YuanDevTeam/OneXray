@@ -2280,10 +2280,8 @@ ConnectionRuntime _runtime(
       selection: entryIds.length == 1
           ? ServerSelection.server(entryIds.single)
           : const ServerSelection.automatic(),
-      smart: SmartRoutingSettings(
-        entryCount: entryIds.length,
-        finalExitId: exitId,
-      ),
+      finalExitId: exitId,
+      smart: SmartRoutingSettings(entryCount: entryIds.length),
     ),
   );
   ResolvedServer server(int id) => ResolvedServer(

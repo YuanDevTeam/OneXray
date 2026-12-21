@@ -256,13 +256,29 @@ void main() {
       controller.configuration = ConnectionConfiguration(
         connection: ConnectionSettings(
           selection: ServerSelection.server(one.id),
-          smart: SmartRoutingSettings(entryCount: 2, finalExitId: exit.id),
+          finalExitId: exit.id,
+          smart: SmartRoutingSettings(entryCount: 2),
         ),
       );
       expect(controller.canChoose(one), isTrue);
       expect(
         controller.canChoose(one.copyWith(delay: PingDelayConstants.error)),
         isTrue,
+      );
+      expect(controller.canChoose(exit), isFalse);
+      controller.configuration = ConnectionConfiguration(
+        connection: ConnectionSettings(
+          trafficMode: TrafficMode.allVpn,
+          finalExitId: exit.id,
+        ),
+      );
+      expect(controller.canChoose(exit), isFalse);
+      controller.configuration = ConnectionConfiguration(
+        connection: ConnectionSettings(
+          trafficMode: TrafficMode.custom,
+          customId: 1,
+          finalExitId: exit.id,
+        ),
       );
       expect(controller.canChoose(exit), isFalse);
       controller.configuration = ConnectionConfiguration(

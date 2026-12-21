@@ -10,7 +10,6 @@ import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/connect/routing/options_form.dart';
 import 'package:onexray/pages/connect/routing/smart/controller.dart';
-import 'package:onexray/pages/connect/routing/smart/exit_picker_controller.dart';
 import 'package:onexray/pages/connect/routing/smart/page.dart';
 import 'package:onexray/pages/connect/routing/widgets.dart';
 import 'package:onexray/pages/theme/theme.dart';
@@ -77,9 +76,9 @@ void main() {
     original = ConnectionConfiguration(
       connection: ConnectionSettings(
         trafficMode: TrafficMode.allVpn,
+        finalExitId: exitId,
         smart: SmartRoutingSettings(
           entryCount: 3,
-          finalExitId: exitId,
           directRegions: ['RU'],
           directPrivate: false,
           directApple: false,
@@ -168,7 +167,6 @@ void main() {
                     builder: (_) => SmartRoutingEditorPage(
                       createController: () => controller!,
                       openRegions: (_, _) async => ['RU'],
-                      openFinalExit: (_, _) async => const ServerExitChoice(42),
                     ),
                   ),
                 );
@@ -218,7 +216,11 @@ void main() {
       await open(tester);
       final l = localizations(tester);
       final loaded = controller!.state.original;
-      expect(find.text('Old final exit'), findsOneWidget);
+      expect(find.text(l.prototypeVpnFinalExit), findsNothing);
+      expect(
+        find.text('${l.prototypeAutomaticEntries(3)} → Old final exit'),
+        findsOneWidget,
+      );
       await tap(tester, find.text(l.routingSelectionProbeSettings));
       expect(
         tester
@@ -245,15 +247,17 @@ void main() {
 
       expect(controller!.state.draft.toJson(), SmartRoutingSettings().toJson());
       expect(controller!.state.original, same(loaded));
-      expect(controller!.state.finalExitName, isNull);
+      expect(controller!.state.finalExitName, 'Old final exit');
       expect(controller!.state.error, isNull);
       expect(find.text(error), findsNothing);
-      expect(find.text('Old final exit'), findsNothing);
       expect(find.text(l.settingsDefaultsRestored), findsOneWidget);
       expect(find.text(l.routingSelectionProbeSettings), findsNothing);
       expect(find.text(l.routingSniffingMetadataOnly), findsNothing);
       expect(find.text(l.routingSelectionRoundRobin), findsOneWidget);
-      expect(find.text(l.prototypeAutomaticEntries(1)), findsOneWidget);
+      expect(
+        find.text('${l.prototypeAutomaticEntries(1)} → Old final exit'),
+        findsOneWidget,
+      );
       expect(find.text(controller!.directPreview(l)), findsOneWidget);
       expect(find.byKey(const ValueKey('dns-proxy-1')), findsNothing);
       for (final kind in ['proxy', 'direct']) {
@@ -275,7 +279,10 @@ void main() {
         controller!.state.draft.toJson(),
         original.connection.smart.toJson(),
       );
-      expect(find.text('Old final exit'), findsOneWidget);
+      expect(
+        find.text('${l.prototypeAutomaticEntries(3)} → Old final exit'),
+        findsOneWidget,
+      );
       expect(
         tester.widget<TextField>(dns('proxy', 0)).controller!.text,
         'https://proxy.example/dns-query',
@@ -303,6 +310,10 @@ void main() {
     expect(find.byType(SmartRoutingEditorPage), findsNothing);
     final saved = (await tester.runAsync(() => coordinator.configuration))!;
     expect(saved.connection.smart.toJson(), SmartRoutingSettings().toJson());
+    expect(
+      saved.connection.configuredFinalExitId,
+      original.connection.configuredFinalExitId,
+    );
     expect(saved.connection.trafficMode, original.connection.trafficMode);
     expect(
       saved.connection.selection.toJson(),
@@ -373,29 +384,24 @@ void main() {
   );
 
   testWidgets(
-    'late region and final-exit lookups cannot replace restored defaults',
+    'late region lookup cannot replace restored defaults',
     (tester) async {
       await pumpApp(tester);
       await open(tester);
       final l = localizations(tester);
       final loaded = controller!.state.original;
       final regions = Completer<RegionCatalog>();
-      final exit = Completer<String?>();
       service.regionLookup = regions;
-      service.exitLookup = exit;
       Finder row(String title) => find.byWidgetPredicate(
         (widget) => widget is RoutingSettingRow && widget.title == title,
       );
       await tap(tester, row(l.prototypeDirectRegions));
-      await tap(tester, row(l.prototypeVpnFinalExit));
       await tap(tester, find.byKey(_restore));
       regions.complete(_regions());
-      exit.complete('Late final exit');
       await tester.pumpAndSettle();
       expect(controller!.state.draft.toJson(), SmartRoutingSettings().toJson());
       expect(controller!.state.original, same(loaded));
-      expect(controller!.state.finalExitName, isNull);
-      expect(find.text('Late final exit'), findsNothing);
+      expect(controller!.state.finalExitName, 'Old final exit');
       expect(tester.takeException(), isNull);
     },
   );

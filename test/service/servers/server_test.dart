@@ -76,7 +76,7 @@ void main() {
     final configuration = ConnectionConfiguration(
       connection: ConnectionSettings(
         selection: ServerSelection.server(selected.id),
-        smart: SmartRoutingSettings(finalExitId: selected.id),
+        finalExitId: selected.id,
       ),
     );
     await db.connectionConfigDao.commit(
@@ -110,7 +110,7 @@ void main() {
       SelectionKind.automatic,
     );
     expect(
-      (await coordinator.configuration).connection.smart.finalExitId,
+      (await coordinator.configuration).connection.configuredFinalExitId,
       isNull,
     );
   });
@@ -256,7 +256,7 @@ void main() {
         final configuration = ConnectionConfiguration(
           connection: ConnectionSettings(
             selection: ServerSelection.server(entry.id),
-            smart: SmartRoutingSettings(finalExitId: exit.id),
+            finalExitId: exit.id,
           ),
         );
         await db.connectionConfigDao.commit(
@@ -325,7 +325,7 @@ void main() {
       final configuration = ConnectionConfiguration(
         connection: ConnectionSettings(
           selection: ServerSelection.server(entry.id),
-          smart: SmartRoutingSettings(finalExitId: exit.id),
+          finalExitId: exit.id,
         ),
       );
       await db.connectionConfigDao.commit(
@@ -364,7 +364,7 @@ void main() {
         removed == 'entry' ? SelectionKind.automatic : SelectionKind.server,
       );
       expect(
-        next.connection.smart.finalExitId,
+        next.connection.configuredFinalExitId,
         removed == 'exit' ? isNull : exit.id,
       );
       expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
@@ -749,7 +749,7 @@ void main() {
         expert: true,
         rawId: 99,
         selection: ServerSelection.server(row.id),
-        smart: SmartRoutingSettings(finalExitId: row.id),
+        finalExitId: row.id,
       ),
     );
     await db.connectionConfigDao.commit(
@@ -776,7 +776,7 @@ void main() {
     expect(await db.coreConfigDao.searchRow(row.id), isNull);
     final next = await coordinator.configuration;
     expect(next.connection.selection.kind, SelectionKind.automatic);
-    expect(next.connection.smart.finalExitId, isNull);
+    expect(next.connection.configuredFinalExitId, isNull);
     expect(next.connection.expert, true);
     expect(next.connection.rawId, 99);
   });

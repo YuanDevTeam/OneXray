@@ -86,9 +86,9 @@ void main() {
       final originalExit = exit.outbound;
       final compiled = ConnectionCompiler.compile(
         settings: ConnectionSettings(
+          finalExitId: exit.id,
           smart: SmartRoutingSettings(
             entryCount: count,
-            finalExitId: exit.id,
             fragment: true,
           ),
         ),

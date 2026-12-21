@@ -336,7 +336,7 @@ void main() {
     (tester) async {
       final settings = ConnectionSettings(
         selection: const ServerSelection.source(7),
-        smart: SmartRoutingSettings(finalExitId: 6),
+        finalExitId: 6,
       );
       final before = settings.toJson();
       await open(tester, settings);
@@ -385,7 +385,7 @@ void main() {
     (tester) async {
       final settings = ConnectionSettings(
         selection: const ServerSelection.server(3),
-        smart: SmartRoutingSettings(finalExitId: 6),
+        finalExitId: 6,
       );
       await open(tester, settings);
       for (final title in [

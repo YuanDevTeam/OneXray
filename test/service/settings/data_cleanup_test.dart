@@ -168,7 +168,7 @@ void main() {
         rawId: node,
         selection: ServerSelection.server(node),
         rememberedOrdinarySelection: const ServerSelection.source(0),
-        smart: SmartRoutingSettings(finalExitId: node),
+        finalExitId: node,
       ).toJson(),
       'policy': {
         'ipv6Enabled': false,
@@ -203,7 +203,7 @@ void main() {
     expect(fresh.connection.rawId, isNull);
     expect(fresh.connection.selection.kind, SelectionKind.automatic);
     expect(fresh.connection.trafficMode, TrafficMode.smart);
-    expect(fresh.connection.smart.finalExitId, isNull);
+    expect(fresh.connection.configuredFinalExitId, isNull);
     expect(fresh.connection.rememberedOrdinarySelection, isNull);
     expect(await File('${run.path}/start.json').exists(), isFalse);
     expect(await File('${run.path}/proxy-start.json').exists(), isFalse);

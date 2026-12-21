@@ -67,7 +67,7 @@ class SmartRoutingEditorService {
         _ => null,
       },
       finalExitName: await serverName(
-        configuration.connection.smart.finalExitId,
+        configuration.connection.configuredFinalExitId,
       ),
     );
   }
@@ -128,14 +128,6 @@ class SmartRoutingEditorService {
               )
           ? () => _validateRouting(smart)
           : null,
-      writeAssets: () async {
-        if (smart.finalExitId == null) return;
-        if ((connection.selection.kind == SelectionKind.server &&
-                connection.selection.id == smart.finalExitId) ||
-            await serverName(smart.finalExitId) == null) {
-          throw const FormatException('Invalid final exit selection');
-        }
-      },
     );
     return true;
   }
@@ -238,7 +230,6 @@ class SmartRoutingEditorService {
         'entryCount': original.selection.kind == SelectionKind.server
             ? 1
             : value.entryCount,
-        'finalExitId': value.finalExitId,
       };
     }
 

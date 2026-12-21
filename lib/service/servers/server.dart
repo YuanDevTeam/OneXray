@@ -348,11 +348,8 @@ class ServerAssetService {
         ...current.connection.toJson(),
         if (invalidSelection)
           'selection': const ServerSelection.automatic().toJson(),
-        'smart': {
-          ...current.connection.smart.toJson(),
-          if (removed.contains(current.connection.smart.finalExitId))
-            'finalExitId': null,
-        },
+        if (removed.contains(current.connection.configuredFinalExitId))
+          'finalExitId': null,
       }),
     );
     final active =

@@ -153,7 +153,9 @@ class TrayMenuData {
               'server:${row.id}',
               catalog.display(row).name,
               isSelected(ServerSelection.server(row.id)),
-              enabled: catalog.selectable(row),
+              enabled:
+                  catalog.selectable(row) &&
+                  row.id != configuration.configuredFinalExitId,
             ),
         ]),
       ]),

@@ -25,13 +25,17 @@ class OrdinaryPlanService {
       (await db.coreConfigDao.searchRow(selection.id!))?.type ==
           CoreConfigType.Remnawave.name;
 
-  Future<bool> _ordinary(ServerSelection selection) async {
+  Future<bool> _ordinary(
+    ServerSelection selection, {
+    int? finalExitId,
+  }) async {
     if (selection.kind == SelectionKind.automatic) return true;
     if (selection.kind == SelectionKind.source) {
       if (selection.id == 0) return true;
       final source = await db.subscriptionDao.searchRow(selection.id!);
       return source != null && source.mode == SubscriptionMode.appManaged.name;
     }
+    if (selection.id == finalExitId) return false;
     final row = await db.coreConfigDao.searchActiveOutboundRow(selection.id!);
     if (row == null) return false;
     try {
@@ -75,7 +79,12 @@ class OrdinaryPlanService {
     final candidate = await _provider(selection)
         ? current.connection.rememberedOrdinarySelection
         : selection;
-    final valid = candidate != null && await _ordinary(candidate);
+    final valid =
+        candidate != null &&
+        await _ordinary(
+          candidate,
+          finalExitId: current.connection.configuredFinalExitId,
+        );
     final restored = valid ? candidate : const ServerSelection.automatic();
     return OrdinaryPlanRestore(
       ConnectionConfiguration(

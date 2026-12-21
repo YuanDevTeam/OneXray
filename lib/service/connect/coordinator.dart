@@ -436,7 +436,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
       fixedId: stored.connection.selection.kind == SelectionKind.server
           ? stored.connection.selection.id
           : null,
-      finalExitId: stored.connection.smart.finalExitId,
+      finalExitId: stored.connection.configuredFinalExitId,
     );
   }
 

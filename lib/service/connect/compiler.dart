@@ -370,14 +370,23 @@ class ConnectionCompiler {
       if (settings.trafficMode == TrafficMode.custom &&
           custom is AdvancedRoutingProfile) {
         final outbounds = <Map<String, dynamic>>[];
+        final exits = <Map<String, dynamic>>[];
         for (final (index, entry) in entries.indexed) {
-          final tag = 'app-entry-$index';
-          outbounds.add(_node(entry, tag));
-          nodeTags[tag] = entry.id;
+          final entryTag = 'app-entry-$index';
+          outbounds.add(_node(entry, entryTag));
+          nodeTags[entryTag] = entry.id;
+          if (finalExit != null) {
+            final exitTag = 'app-exit-$index';
+            final exit = _node(finalExit, exitTag);
+            setOutboundDialerProxy(exit, entryTag);
+            nodeTags[exitTag] = finalExit.id;
+            exits.add(exit);
+          }
         }
-        _applyOutboundPolicy(outbounds, options, raw: false);
+        _applyOutboundPolicy([...exits, ...outbounds], options, raw: false);
         final template = custom.fillSlots(
           outbounds,
+          exits: exits,
           includeLanProxy: options.lanProxyEnabled,
         );
         final inbounds = _objects(template, 'inbounds');
@@ -402,7 +411,7 @@ class ConnectionCompiler {
             ),
           ),
           entries: entries,
-          finalExit: null,
+          finalExit: finalExit,
           nodeTags: nodeTags,
         );
       }

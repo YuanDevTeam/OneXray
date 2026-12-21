@@ -158,7 +158,7 @@ class SubscriptionService {
       fixedId: settings.selection.kind == SelectionKind.server
           ? settings.selection.id
           : null,
-      finalExitId: settings.smart.finalExitId,
+      finalExitId: settings.configuredFinalExitId,
     );
   }
 

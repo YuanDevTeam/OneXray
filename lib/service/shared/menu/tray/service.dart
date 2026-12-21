@@ -12,6 +12,7 @@ import 'package:onexray/service/settings/language/service.dart';
 import 'package:onexray/gen/assets.gen.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/failure.dart';
+import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/provider_mode.dart';
@@ -411,7 +412,21 @@ final class TrayService {
       final source = row.subId > 0
           ? await _db.subscriptionDao.searchRow(row.subId)
           : null;
-      return ServerCatalog(servers: [row], sources: [?source]).selectable(row);
+      if (!ServerCatalog(servers: [row], sources: [?source]).selectable(row)) {
+        return false;
+      }
+      if (row.type == CoreConfigType.outbound.name) {
+        final current = ConnectionConfiguration.fromJson(
+          jsonDecode((await _db.connectionConfigDao.read()).configurationJson)
+              as Map<String, dynamic>,
+        ).connection;
+        if (current.configuredFinalExitId == row.id) {
+          throw const ConnectionResolutionException(
+            ConnectionResolutionFailure.selfReference,
+          );
+        }
+      }
+      return true;
     }
 
     Map<String, dynamic> values;
