@@ -77,6 +77,9 @@ class $AssetsGeodataGen {
 class $AssetsIconGen {
   const $AssetsIconGen();
 
+  /// Directory path: assets/icon/macos
+  $AssetsIconMacosGen get macos => const $AssetsIconMacosGen();
+
   /// File path: assets/icon/tray_not_running.ico
   String get trayNotRunningIco => 'assets/icon/tray_not_running.ico';
 
@@ -125,6 +128,21 @@ class $AssetsMacosIconGen {
 
   /// List of all assets
   List<AssetGenImage> get values => [black, blue, green, orange, purple, red];
+}
+
+class $AssetsIconMacosGen {
+  const $AssetsIconMacosGen();
+
+  /// File path: assets/icon/macos/tray_not_running.png
+  AssetGenImage get trayNotRunning =>
+      const AssetGenImage('assets/icon/macos/tray_not_running.png');
+
+  /// File path: assets/icon/macos/tray_running.png
+  AssetGenImage get trayRunning =>
+      const AssetGenImage('assets/icon/macos/tray_running.png');
+
+  /// List of all assets
+  List<AssetGenImage> get values => [trayNotRunning, trayRunning];
 }
 
 abstract final class Assets {

@@ -214,6 +214,38 @@ void main() {
     },
   );
 
+  test('tray selects stopped and running icon paths', () async {
+    final stopped = AppPlatform.isWindows
+        ? 'assets/icon/tray_not_running.ico'
+        : AppPlatform.isMacOS
+        ? 'assets/icon/macos/tray_not_running.png'
+        : 'assets/icon/tray_not_running.png';
+    final running = AppPlatform.isWindows
+        ? 'assets/icon/tray_running.ico'
+        : AppPlatform.isMacOS
+        ? 'assets/icon/macos/tray_running.png'
+        : 'assets/icon/tray_running.png';
+    Iterable<String> iconPaths() => calls
+        .where((call) => call.method == 'setIcon')
+        .map((call) => call.arguments['path'] as String);
+
+    expect(iconPaths(), [stopped]);
+
+    coordinator.state.value = const ConnectionView(
+      phase: ConnectionPhase.connected,
+    );
+    await pumpEventQueue();
+    await tray.refreshTrayManager();
+    expect(iconPaths(), [stopped, running]);
+
+    coordinator.state.value = const ConnectionView(
+      phase: ConnectionPhase.disconnected,
+    );
+    await pumpEventQueue();
+    await tray.refreshTrayManager();
+    expect(iconPaths(), [stopped, running, stopped]);
+  });
+
   test('tray stays icon-only and ignores traffic-only updates', () async {
     final keys = _items(menus.last).map((item) => item.key).toSet();
     expect(keys, contains('quitApp'));
