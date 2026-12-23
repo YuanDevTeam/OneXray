@@ -123,7 +123,10 @@ class ServerAssetService {
   }
 
   /// A UI snapshot cannot select a cache after its source mode has changed.
-  Future<void> validateSelection(ServerSelection selection) async {
+  Future<void> validateSelection(
+    ServerSelection selection, {
+    bool requireOrdinarySource = false,
+  }) async {
     if (selection.kind == SelectionKind.automatic) return;
     if (selection.kind == SelectionKind.source) {
       if (selection.id == DBConstants.defaultId) return;
@@ -131,12 +134,44 @@ class ServerAssetService {
       if (source == null) {
         throw const FormatException('Subscription no longer exists');
       }
+      if (requireOrdinarySource &&
+          source.mode != SubscriptionMode.appManaged.name) {
+        throw const FormatException('The selected subscription mode changed');
+      }
       return;
     }
     final row = await db.coreConfigDao.searchActiveServerRow(selection.id!);
     if (row == null || !ServerDisplay.fromRow(row).readable) {
       throw const FormatException(
         'The selected configuration is unavailable in the subscription mode',
+      );
+    }
+    if (row.type == CoreConfigType.outbound.name) {
+      final current = (await coordinator.configuration).connection;
+      if (current.configuredFinalExitId == row.id) {
+        throw const ConnectionResolutionException(
+          ConnectionResolutionFailure.selfReference,
+        );
+      }
+    }
+  }
+
+  /// Validates a connection-level final exit against active outbounds and
+  /// the current fixed entry server.
+  Future<void> validateFinalExit(int? id) async {
+    if (id == null) return;
+    final row = await db.coreConfigDao.searchActiveOutboundRow(id);
+    if (row == null) {
+      throw const ConnectionResolutionException(
+        ConnectionResolutionFailure.finalExitUnavailable,
+      );
+    }
+    ResolvedServer.fromRow(row);
+    final current = (await coordinator.configuration).connection;
+    if (current.selection.kind == SelectionKind.server &&
+        current.selection.id == id) {
+      throw const ConnectionResolutionException(
+        ConnectionResolutionFailure.selfReference,
       );
     }
   }

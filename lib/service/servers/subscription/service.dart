@@ -95,12 +95,15 @@ class SubscriptionService {
 
   factory SubscriptionService() => _singleton;
 
+  static const _autoUpdateScheduleTolerance = Duration(minutes: 1);
+
   SubscriptionService._internal()
     : _databaseOverride = null,
       _loadRowsOverride = null,
       _configurationReaderOverride = null,
       _client = NetClient(),
-      _pingOverride = null {
+      _pingOverride = null,
+      _now = DateTime.now {
     referenceReader = _storedReferences;
   }
 
@@ -112,11 +115,13 @@ class SubscriptionService {
     SubscriptionConfigurationReader? configurationReader,
     required void Function(int) schedulePing,
     SubscriptionReferenceReader? readReferences,
+    DateTime Function()? now,
   }) : _databaseOverride = database,
        _loadRowsOverride = loadRows,
        _configurationReaderOverride = configurationReader,
        _client = client ?? NetClient(),
-       _pingOverride = schedulePing {
+       _pingOverride = schedulePing,
+       _now = now ?? DateTime.now {
     referenceReader = readReferences ?? _storedReferences;
   }
 
@@ -126,6 +131,7 @@ class SubscriptionService {
   _loadRowsOverride;
   final SubscriptionConfigurationReader? _configurationReaderOverride;
   final void Function(int)? _pingOverride;
+  final DateTime Function() _now;
   final _generations = <int, int>{};
   final _refreshes = <int, _PendingSubscriptionRefresh>{};
   Future<Map<SubscriptionData, SubscriptionRefreshResult>>? _refreshAll;
@@ -489,6 +495,7 @@ class SubscriptionService {
   Future<SubscriptionRefreshResult> _refreshSubscriptionResult(
     SubscriptionData subscription, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    DateTime? updatedAt,
   }) {
     final pending = _refreshes[subscription.id];
     if (pending != null) {
@@ -511,6 +518,7 @@ class SubscriptionService {
           subscription.id,
           generation,
           confirmOrdinary: refresh.confirm,
+          updatedAt: updatedAt,
         ).whenComplete(() {
           if (identical(_refreshes[subscription.id], refresh)) {
             _refreshes.remove(subscription.id);
@@ -525,6 +533,7 @@ class SubscriptionService {
     int id,
     int generation, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    DateTime? updatedAt,
   }) async {
     try {
       final subscription = await _database.subscriptionDao.searchRow(id);
@@ -568,6 +577,7 @@ class SubscriptionService {
             subscription,
             loaded,
             generation,
+            updatedAt: updatedAt,
           );
           schedulePing =
               result.success && loaded.mode == SubscriptionMode.appManaged;
@@ -596,8 +606,9 @@ class SubscriptionService {
   Future<SubscriptionRefreshResult> _replaceSubscription(
     SubscriptionData expected,
     SubscriptionLoadResult loaded,
-    int generation,
-  ) {
+    int generation, {
+    DateTime? updatedAt,
+  }) {
     final db = _database;
     return db.transaction(() async {
       _ensureCurrent(expected.id, generation);
@@ -626,7 +637,7 @@ class SubscriptionService {
             ? SubscriptionPanel.generic.name
             : current.panel,
         mode: loaded.mode.name,
-        timestamp: DateTime.now(),
+        timestamp: updatedAt ?? _now(),
         profileUpdateIntervalHours: Value(loaded.profileUpdateIntervalHours),
         uploadBytes: Value(loaded.userInfo?.uploadBytes),
         downloadBytes: Value(loaded.userInfo?.downloadBytes),
@@ -822,14 +833,17 @@ class SubscriptionService {
     }
     final defaultHours = updateState.subscriptionInterval.value;
     final subs = await _database.subscriptionDao.allRows;
-    final now = DateTime.now();
+    final now = _now();
     for (final sub in subs) {
       if (_downloads.isPaused || (isCancelled?.call() ?? false)) break;
       final hours = updateState.useServerSubscriptionInterval
           ? sub.profileUpdateIntervalHours ?? defaultHours
           : defaultHours;
-      if (now.difference(sub.timestamp).inHours >= hours) {
-        await refreshSubscriptionResult(sub);
+      if (now.difference(sub.timestamp) + _autoUpdateScheduleTolerance >=
+          Duration(hours: hours)) {
+        await _downloads.track(
+          () => _refreshSubscriptionResult(sub, updatedAt: now),
+        );
       }
     }
   }

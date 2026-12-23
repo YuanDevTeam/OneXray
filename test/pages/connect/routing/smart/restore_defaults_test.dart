@@ -408,7 +408,6 @@ void main() {
 
 class _LookupService extends SmartRoutingEditorService {
   Completer<RegionCatalog>? regionLookup;
-  Completer<String?>? exitLookup;
   Completer<String>? validation;
   final validationStarted = Completer<void>();
 
@@ -424,8 +423,4 @@ class _LookupService extends SmartRoutingEditorService {
 
   @override
   Future<RegionCatalog> regions() => regionLookup?.future ?? super.regions();
-
-  @override
-  Future<String?> serverName(int? id) =>
-      exitLookup?.future ?? super.serverName(id);
 }

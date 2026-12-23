@@ -47,9 +47,15 @@ class _Assets extends ServerAssetService {
   Future<void> Function(int)? afterValidation;
 
   @override
-  Future<void> validateSelection(ServerSelection selection) async {
+  Future<void> validateSelection(
+    ServerSelection selection, {
+    bool requireOrdinarySource = false,
+  }) async {
     validations++;
-    await super.validateSelection(selection);
+    await super.validateSelection(
+      selection,
+      requireOrdinarySource: requireOrdinarySource,
+    );
     await afterValidation?.call(validations);
   }
 

@@ -28,7 +28,6 @@ import 'package:onexray/pages/servers/subscription/params.dart';
 import 'package:onexray/pages/shared/widgets/adaptive_dialog.dart';
 import 'package:onexray/service/servers/server.dart';
 import 'package:onexray/service/connect/coordinator.dart';
-import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/connect/raw/editor.dart';
@@ -460,20 +459,7 @@ class ServersController extends PageCubit<ServersPageState>
     try {
       final current = await coordinator.configuration;
       if (!context.mounted || !isPageActive) return;
-      Future<void> validate() async {
-        await assets.validateSelection(selection);
-        if (selection.kind == SelectionKind.server) {
-          final latest = (await coordinator.configuration).connection;
-          if (latest.configuredFinalExitId == selection.id &&
-              (await db.coreConfigDao.searchActiveServerRow(selection.id!))
-                      ?.type ==
-                  CoreConfigType.outbound.name) {
-            throw const ConnectionResolutionException(
-              ConnectionResolutionFailure.selfReference,
-            );
-          }
-        }
-      }
+      Future<void> validate() => assets.validateSelection(selection);
 
       if (!current.connection.expert &&
           jsonEncode(current.connection.selection.toJson()) ==

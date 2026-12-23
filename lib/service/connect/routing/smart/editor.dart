@@ -74,9 +74,13 @@ class SmartRoutingEditorService {
 
   Future<String?> serverName(int? id) async {
     if (id == null) return null;
-    final row = await db.coreConfigDao.searchRow(id);
-    if (row == null || row.type != 'outbound') return null;
-    return ResolvedServer.fromRow(row).name;
+    final row = await db.coreConfigDao.searchActiveOutboundRow(id);
+    if (row == null) return null;
+    try {
+      return ResolvedServer.fromRow(row).name;
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<bool> save({

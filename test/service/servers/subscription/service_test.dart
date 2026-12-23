@@ -459,6 +459,53 @@ void main() {
     );
   }
 
+  test('hourly provider interval stays on schedule across slow downloads and timer jitter', () async {
+    var clock = DateTime(2026, 12, 23, 10, 0, 0);
+    final id = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Hourly',
+        url: 'https://example.com/hourly',
+        timestamp: clock.subtract(const Duration(hours: 1)),
+        profileUpdateIntervalHours: const Value(1),
+      ),
+    );
+    var downloads = 0;
+    final service = _service(database, (input) async {
+      downloads++;
+      clock = clock.add(const Duration(seconds: 90));
+      return SubscriptionLoadResult(
+        status: SubscriptionUpdateResult.success,
+        rows: [_node(input.name)],
+        profileUpdateIntervalHours: 1,
+      );
+    }, now: () => clock);
+    final settings = AutoUpdateState()
+      ..subscriptionEnabled = true
+      ..useServerSubscriptionInterval = true
+      ..subscriptionInterval = AutoUpdateInterval.oneDay;
+
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, 1);
+    expect(
+      (await database.subscriptionDao.searchRow(id))!.timestamp,
+      DateTime(2026, 12, 23, 10, 0, 0),
+    );
+
+    // Next hourly timer fires 5 seconds early relative to the first check.
+    clock = DateTime(2026, 12, 23, 10, 59, 55);
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, 2);
+    expect(
+      (await database.subscriptionDao.searchRow(id))!.timestamp,
+      DateTime(2026, 12, 23, 10, 59, 55),
+    );
+
+    // 58 minutes later is still not due.
+    clock = DateTime(2026, 12, 23, 11, 57, 55);
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, 2);
+  });
+
   test('saving source form invalidates an earlier in-flight refresh', () async {
     final source = await _source(database);
     final started = Completer<void>();
@@ -1107,6 +1154,7 @@ SubscriptionService _service(
   Future<SubscriptionLoadResult> Function(SubscriptionInput) loadRows, {
   SubscriptionReferenceReader? readReferences,
   List<int>? pings,
+  DateTime Function()? now,
 }) => SubscriptionService.forTesting(
   database: database,
   loadRows: loadRows,
@@ -1114,6 +1162,7 @@ SubscriptionService _service(
     pings?.add(id);
   },
   readReferences: readReferences ?? () => const SubscriptionNodeReferences(),
+  now: now,
 );
 
 Future<SubscriptionData> _source(AppDatabase database) async {

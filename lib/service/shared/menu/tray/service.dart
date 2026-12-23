@@ -12,12 +12,11 @@ import 'package:onexray/service/settings/language/service.dart';
 import 'package:onexray/gen/assets.gen.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/failure.dart';
-import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/provider_mode.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
-import 'package:onexray/service/servers/catalog.dart';
+import 'package:onexray/service/servers/server.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/servers/subscription/service.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
@@ -407,26 +406,15 @@ final class TrayService {
       return;
     }
     Future<bool> serverAvailable(int id) async {
-      final row = await _db.coreConfigDao.searchActiveServerRow(id);
-      if (row == null) return false;
-      final source = row.subId > 0
-          ? await _db.subscriptionDao.searchRow(row.subId)
-          : null;
-      if (!ServerCatalog(servers: [row], sources: [?source]).selectable(row)) {
+      try {
+        await ServerAssetService(
+          database: _db,
+          coordinator: _coordinator,
+        ).validateSelection(ServerSelection.server(id));
+        return true;
+      } on FormatException {
         return false;
       }
-      if (row.type == CoreConfigType.outbound.name) {
-        final current = ConnectionConfiguration.fromJson(
-          jsonDecode((await _db.connectionConfigDao.read()).configurationJson)
-              as Map<String, dynamic>,
-        ).connection;
-        if (current.configuredFinalExitId == row.id) {
-          throw const ConnectionResolutionException(
-            ConnectionResolutionFailure.selfReference,
-          );
-        }
-      }
-      return true;
     }
 
     Map<String, dynamic> values;

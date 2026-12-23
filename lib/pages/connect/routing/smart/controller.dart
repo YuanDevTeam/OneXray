@@ -39,16 +39,13 @@ class SmartRoutingEditorState {
   SmartRoutingEditorState copyWith({
     SmartRoutingEditorDraft? original,
     SmartRoutingSettings? draft,
-    Object? finalExitName = _unchangedSmartRoutingValue,
     Object? error = _unchangedSmartRoutingValue,
     bool? busy,
     int? resetRevision,
   }) => SmartRoutingEditorState(
     original: original ?? this.original,
     draft: draft ?? this.draft,
-    finalExitName: identical(finalExitName, _unchangedSmartRoutingValue)
-        ? this.finalExitName
-        : finalExitName as String?,
+    finalExitName: finalExitName,
     error: identical(error, _unchangedSmartRoutingValue)
         ? this.error
         : error as String?,
