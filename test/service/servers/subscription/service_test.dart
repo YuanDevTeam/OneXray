@@ -506,6 +506,67 @@ void main() {
     expect(downloads, 2);
   });
 
+  test('sequential automatic refreshes record each subscription start time independently', () async {
+    var clock = DateTime(2026, 12, 23, 10, 0, 0);
+    final firstId = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Slow First',
+        url: 'https://example.com/first',
+        timestamp: clock.subtract(const Duration(hours: 1)),
+        profileUpdateIntervalHours: const Value(1),
+      ),
+    );
+    final secondId = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Second',
+        url: 'https://example.com/second',
+        timestamp: clock.subtract(const Duration(hours: 1)),
+        profileUpdateIntervalHours: const Value(1),
+      ),
+    );
+    final downloads = <String>[];
+    final service = _service(database, (input) async {
+      downloads.add(input.name);
+      clock = clock.add(
+        input.name == 'Slow First'
+            ? const Duration(minutes: 3)
+            : const Duration(seconds: 20),
+      );
+      return SubscriptionLoadResult(
+        status: SubscriptionUpdateResult.success,
+        rows: [_node(input.name)],
+        profileUpdateIntervalHours: 1,
+      );
+    }, now: () => clock);
+    final settings = AutoUpdateState()
+      ..subscriptionEnabled = true
+      ..useServerSubscriptionInterval = true
+      ..subscriptionInterval = AutoUpdateInterval.oneDay;
+
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, ['Slow First', 'Second']);
+    expect(
+      (await database.subscriptionDao.searchRow(firstId))!.timestamp,
+      DateTime(2026, 12, 23, 10, 0, 0),
+    );
+    expect(
+      (await database.subscriptionDao.searchRow(secondId))!.timestamp,
+      DateTime(2026, 12, 23, 10, 3, 0),
+    );
+
+    // At 11:00, Slow First is due again, while Second (started at 10:03) is not.
+    downloads.clear();
+    clock = DateTime(2026, 12, 23, 11, 0, 0);
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, ['Slow First']);
+
+    // At 11:03, Second reaches its 1-hour interval and refreshes.
+    downloads.clear();
+    clock = DateTime(2026, 12, 23, 11, 3, 0);
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, ['Second']);
+  });
+
   test('saving source form invalidates an earlier in-flight refresh', () async {
     final source = await _source(database);
     final started = Completer<void>();

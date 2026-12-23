@@ -833,16 +833,17 @@ class SubscriptionService {
     }
     final defaultHours = updateState.subscriptionInterval.value;
     final subs = await _database.subscriptionDao.allRows;
-    final now = _now();
+    final checkTime = _now();
     for (final sub in subs) {
       if (_downloads.isPaused || (isCancelled?.call() ?? false)) break;
       final hours = updateState.useServerSubscriptionInterval
           ? sub.profileUpdateIntervalHours ?? defaultHours
           : defaultHours;
-      if (now.difference(sub.timestamp) + _autoUpdateScheduleTolerance >=
+      if (checkTime.difference(sub.timestamp) + _autoUpdateScheduleTolerance >=
           Duration(hours: hours)) {
+        final startedAt = _now();
         await _downloads.track(
-          () => _refreshSubscriptionResult(sub, updatedAt: now),
+          () => _refreshSubscriptionResult(sub, updatedAt: startedAt),
         );
       }
     }
