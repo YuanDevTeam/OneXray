@@ -46,7 +46,10 @@ final class NativeTrayPlatform implements TrayPlatform {
     );
     tray.iconSize = nativeapi.Size(width: 18, height: 18);
     tray.setTooltip('OneXray');
-    if (AppPlatform.isMacOS) tray.setTitle('');
+    if (AppPlatform.isMacOS) {
+      tray.isIconTemplate = true;
+      tray.setTitle('');
+    }
     if (!hostShowsMenu) {
       _listener = tray.addListener((event) {
         if (event is native.TrayIconClickedEvent ||
