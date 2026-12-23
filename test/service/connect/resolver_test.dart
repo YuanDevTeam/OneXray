@@ -338,9 +338,7 @@ void main() {
       _fails(ConnectionResolutionFailure.invalidSettings),
     );
     await expectLater(
-      _oneShot(rows).resolveTarget(
-        ConnectionSettings(finalExitId: 99),
-      ),
+      _oneShot(rows).resolveTarget(ConnectionSettings(finalExitId: 99)),
       _fails(ConnectionResolutionFailure.finalExitUnavailable),
     );
     await expectLater(

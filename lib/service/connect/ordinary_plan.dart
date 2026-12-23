@@ -25,10 +25,7 @@ class OrdinaryPlanService {
       (await db.coreConfigDao.searchRow(selection.id!))?.type ==
           CoreConfigType.Remnawave.name;
 
-  Future<bool> _ordinary(
-    ServerSelection selection, {
-    int? finalExitId,
-  }) async {
+  Future<bool> _ordinary(ServerSelection selection, {int? finalExitId}) async {
     if (selection.kind == SelectionKind.automatic) return true;
     if (selection.kind == SelectionKind.source) {
       if (selection.id == 0) return true;

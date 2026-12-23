@@ -592,50 +592,54 @@ void main() {
     expect(choices, hasLength(2));
   });
 
-  test('tray disables and rejects selecting the configured final exit node', () async {
-    final entryId = await db.coreConfigDao.insertAssetRow(_node('Entry'));
-    final exitId = await db.coreConfigDao.insertAssetRow(_node('Exit'));
-    await db.connectionConfigDao.commit(
-      configurationJson: ConnectionConfiguration(
-        connection: ConnectionSettings(
+  test(
+    'tray disables and rejects selecting the configured final exit node',
+    () async {
+      final entryId = await db.coreConfigDao.insertAssetRow(_node('Entry'));
+      final exitId = await db.coreConfigDao.insertAssetRow(_node('Exit'));
+      await db.connectionConfigDao.commit(
+        configurationJson: ConnectionConfiguration(
+          connection: ConnectionSettings(
+            trafficMode: TrafficMode.allVpn,
+            finalExitId: exitId,
+          ),
+        ).encode(),
+      );
+      final data = TrayMenuData()
+        ..configuration = ConnectionSettings(
           trafficMode: TrafficMode.allVpn,
           finalExitId: exitId,
-        ),
-      ).encode(),
-    );
-    final data = TrayMenuData()
-      ..configuration = ConnectionSettings(
-        trafficMode: TrafficMode.allVpn,
-        finalExitId: exitId,
-      )
-      ..catalog = ServerCatalog(
-        servers: await db.coreConfigDao.allActiveServerRows(),
-      );
-    final items = data.selectionItems(l, busy: false);
-    expect(_item(items, 'server:$entryId').disabled, isFalse);
-    expect(_item(items, 'server:$exitId').disabled, isTrue);
+        )
+        ..catalog = ServerCatalog(
+          servers: await db.coreConfigDao.allActiveServerRows(),
+        );
+      final items = data.selectionItems(l, busy: false);
+      expect(_item(items, 'server:$entryId').disabled, isFalse);
+      expect(_item(items, 'server:$exitId').disabled, isTrue);
 
-    final coordinator = ConnectionCoordinator(database: db);
-    addTearDown(coordinator.dispose);
-    final choices = <Map<String, dynamic>>[];
-    final notifications = <String>[];
-    final tray =
-        TrayService.forTesting(
-            database: db,
-            coordinator: coordinator,
-            connect: () async => fail('Selection must not directly start VPN'),
-            notify: (message) async => notifications.add(message),
-            showMainWindow: () async =>
-                fail('Conflict notification needs no window'),
-          )
-          ..onConfigurationChange = (values, label, check) async {
-            await check();
-            choices.add(values);
-          };
-    await tray.onMenuAction(TrayMenuEntry(key: 'server:$exitId'));
-    expect(choices, isEmpty);
-    expect(notifications, hasLength(1));
-  });
+      final coordinator = ConnectionCoordinator(database: db);
+      addTearDown(coordinator.dispose);
+      final choices = <Map<String, dynamic>>[];
+      final notifications = <String>[];
+      final tray =
+          TrayService.forTesting(
+              database: db,
+              coordinator: coordinator,
+              connect: () async =>
+                  fail('Selection must not directly start VPN'),
+              notify: (message) async => notifications.add(message),
+              showMainWindow: () async =>
+                  fail('Conflict notification needs no window'),
+            )
+            ..onConfigurationChange = (values, label, check) async {
+              await check();
+              choices.add(values);
+            };
+      await tray.onMenuAction(TrayMenuEntry(key: 'server:$exitId'));
+      expect(choices, isEmpty);
+      expect(notifications, hasLength(1));
+    },
+  );
 }
 
 ConnectionRuntime _providerRuntime(ResolvedProfile profile) {

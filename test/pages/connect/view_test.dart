@@ -140,12 +140,7 @@ void main() {
   ) async {
     var exitOpens = 0;
     await tester.pumpWidget(
-      app(
-        screen(
-          showFinalExit: true,
-          onFinalExit: () => exitOpens++,
-        ),
-      ),
+      app(screen(showFinalExit: true, onFinalExit: () => exitOpens++)),
     );
     final row = find.byKey(const ValueKey('connection-plan-final-exit'));
     expect(row, findsOneWidget);

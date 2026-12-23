@@ -568,9 +568,7 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
       final id = next.configuredFinalExitId;
       if (id == null) return l.prototypeVpnFinalExit;
       final row = servers.where((row) => row.id == id).firstOrNull;
-      return row == null
-          ? l.prototypeVpnFinalExit
-          : catalog.display(row).name;
+      return row == null ? l.prototypeVpnFinalExit : catalog.display(row).name;
     }
     return switch (next.trafficMode) {
       TrafficMode.smart => l.prototypeSmartRoutingRecommended,
@@ -724,11 +722,9 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
       ),
     );
     if (choice == null || !context.mounted || !isPageActive) return;
-    await change(
-      context,
-      {'finalExitId': choice.id},
-      validateAssets: () => _validateFinalExit(choice.id),
-    );
+    await change(context, {
+      'finalExitId': choice.id,
+    }, validateAssets: () => _validateFinalExit(choice.id));
   }
 
   Future<void> chooseTrafficMethod(BuildContext context) =>

@@ -382,16 +382,17 @@ void main() {
       coordinator.state.value = const ConnectionView();
       ServerExitPickerParams? seenParams;
       ServerExitChoice? nextChoice = ServerExitChoice(exitId);
-      final controller = ConnectController(
-        database: db,
-        coordinator: coordinator,
-        openFinalExit: (_, params) async {
-          seenParams = params;
-          return nextChoice;
-        },
-      )
-        ..configuration = initial
-        ..servers = await db.coreConfigDao.allActiveServerRows();
+      final controller =
+          ConnectController(
+              database: db,
+              coordinator: coordinator,
+              openFinalExit: (_, params) async {
+                seenParams = params;
+                return nextChoice;
+              },
+            )
+            ..configuration = initial
+            ..servers = await db.coreConfigDao.allActiveServerRows();
       addTearDown(controller.close);
       addTearDown(coordinator.dispose);
       addTearDown(db.close);
@@ -443,10 +444,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(l.prototypeFinalExitEntryConflict), findsOneWidget);
       expect(coordinator.applyCount, 2);
-      expect(
-        controller.configuration.connection.configuredFinalExitId,
-        isNull,
-      );
+      expect(controller.configuration.connection.configuredFinalExitId, isNull);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
     },

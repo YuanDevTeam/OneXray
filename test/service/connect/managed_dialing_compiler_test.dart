@@ -179,10 +179,7 @@ void main() {
         final compiled = ConnectionCompiler.compile(
           settings: ConnectionSettings(
             finalExitId: exit.id,
-            smart: SmartRoutingSettings(
-              fragment: true,
-              fakeDns: true,
-            ),
+            smart: SmartRoutingSettings(fragment: true, fakeDns: true),
           ),
           entries: [entry],
           finalExit: exit,
@@ -555,10 +552,7 @@ void main() {
     final compiled = ConnectionCompiler.compile(
       settings: ConnectionSettings(
         finalExitId: 9,
-        smart: SmartRoutingSettings(
-          fragment: true,
-          fakeDns: true,
-        ),
+        smart: SmartRoutingSettings(fragment: true, fakeDns: true),
       ),
       entries: [entry],
       finalExit: exit,
@@ -806,26 +800,29 @@ void main() {
     expect([entry.outbound, exit.outbound], before);
   });
 
-  test('All VPN final exit applies physical dialing and bootstrap only to entry', () {
-    final entry = _node(1, 'entry.example');
-    final exit = _node(9, 'exit.example');
-    final config = ConnectionCompiler.compile(
-      settings: ConnectionSettings(
-        trafficMode: TrafficMode.allVpn,
-        finalExitId: 9,
-      ),
-      entries: [entry],
-      finalExit: exit,
-      regions: catalog,
-      options: _options(dialing: _happyEyeballs),
-    ).config;
-    final outer = _outbound(config, 'app-exit-0');
-    final inner = _outbound(config, 'app-entry-0');
-    expect(_socket(outer), {'dialerProxy': 'app-entry-0'});
-    expect(_socket(inner)['domainStrategy'], 'UseIP');
-    expect(_socket(inner)['happyEyeballs'], {'tryDelayMs': 250});
-    _expectBootstrap(config, ['entry.example']);
-  });
+  test(
+    'All VPN final exit applies physical dialing and bootstrap only to entry',
+    () {
+      final entry = _node(1, 'entry.example');
+      final exit = _node(9, 'exit.example');
+      final config = ConnectionCompiler.compile(
+        settings: ConnectionSettings(
+          trafficMode: TrafficMode.allVpn,
+          finalExitId: 9,
+        ),
+        entries: [entry],
+        finalExit: exit,
+        regions: catalog,
+        options: _options(dialing: _happyEyeballs),
+      ).config;
+      final outer = _outbound(config, 'app-exit-0');
+      final inner = _outbound(config, 'app-entry-0');
+      expect(_socket(outer), {'dialerProxy': 'app-entry-0'});
+      expect(_socket(inner)['domainStrategy'], 'UseIP');
+      expect(_socket(inner)['happyEyeballs'], {'tryDelayMs': 250});
+      _expectBootstrap(config, ['entry.example']);
+    },
+  );
 }
 
 RuntimeOptions _options({

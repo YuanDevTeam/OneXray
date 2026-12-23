@@ -383,28 +383,27 @@ void main() {
     },
   );
 
-  testWidgets(
-    'late region lookup cannot replace restored defaults',
-    (tester) async {
-      await pumpApp(tester);
-      await open(tester);
-      final l = localizations(tester);
-      final loaded = controller!.state.original;
-      final regions = Completer<RegionCatalog>();
-      service.regionLookup = regions;
-      Finder row(String title) => find.byWidgetPredicate(
-        (widget) => widget is RoutingSettingRow && widget.title == title,
-      );
-      await tap(tester, row(l.prototypeDirectRegions));
-      await tap(tester, find.byKey(_restore));
-      regions.complete(_regions());
-      await tester.pumpAndSettle();
-      expect(controller!.state.draft.toJson(), SmartRoutingSettings().toJson());
-      expect(controller!.state.original, same(loaded));
-      expect(controller!.state.finalExitName, 'Old final exit');
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('late region lookup cannot replace restored defaults', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await open(tester);
+    final l = localizations(tester);
+    final loaded = controller!.state.original;
+    final regions = Completer<RegionCatalog>();
+    service.regionLookup = regions;
+    Finder row(String title) => find.byWidgetPredicate(
+      (widget) => widget is RoutingSettingRow && widget.title == title,
+    );
+    await tap(tester, row(l.prototypeDirectRegions));
+    await tap(tester, find.byKey(_restore));
+    regions.complete(_regions());
+    await tester.pumpAndSettle();
+    expect(controller!.state.draft.toJson(), SmartRoutingSettings().toJson());
+    expect(controller!.state.original, same(loaded));
+    expect(controller!.state.finalExitName, 'Old final exit');
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _LookupService extends SmartRoutingEditorService {

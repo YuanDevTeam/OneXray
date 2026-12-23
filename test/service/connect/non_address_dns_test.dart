@@ -168,7 +168,10 @@ void main() {
     final chainedDns = (chained['outbounds'] as List).singleWhere(
       (outbound) => outbound['tag'] == 'dnsOut',
     );
-    expect(chainedDns['streamSettings']['sockopt']['dialerProxy'], 'app-exit-0');
+    expect(
+      chainedDns['streamSettings']['sockopt']['dialerProxy'],
+      'app-exit-0',
+    );
   });
 
   test('ordinary save validation includes the actual DNS forwarding graph', () {

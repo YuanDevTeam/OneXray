@@ -86,10 +86,7 @@ void main() {
       );
       final originalCustom = jsonEncode(custom.toJson());
       for (final mode in [TrafficMode.smart, TrafficMode.custom]) {
-        final settings = ConnectionSettings(
-          trafficMode: mode,
-          finalExitId: 2,
-        );
+        final settings = ConnectionSettings(trafficMode: mode, finalExitId: 2);
         Map<String, dynamic> compile({required bool enabled}) =>
             ConnectionCompiler.compile(
               settings: settings,
@@ -1529,7 +1526,10 @@ void main() {
     expect(chained.config['routing']['balancers'].single['selector'], [
       'app-exit-0',
     ]);
-    expect(chained.config['routing']['balancers'].single['fallbackTag'], 'app-exit-0');
+    expect(
+      chained.config['routing']['balancers'].single['fallbackTag'],
+      'app-exit-0',
+    );
     final outbounds = (chained.config['outbounds'] as List).cast<Map>();
     expect(outbounds.map((outbound) => outbound['tag']), [
       'app-exit-0',
@@ -1580,156 +1580,159 @@ void main() {
     expect(raw.finalExitId, isNull);
   });
 
-  test('ordinary and advanced custom routes apply connection-level final exit', () {
-    final ordinary = RoutingProfileState(
-      name: 'Ordinary custom',
-      entryCount: 2,
-      fragmentOutbound: XrayFragment.defaultOutbound(),
-      selection: const RoutingSelectionSettings(type: 'leastPing'),
-      rules: [
-        RoutingRuleState(
-          domain: const ['domain:direct.test'],
-          action: RoutingRuleAction.direct,
-        ),
-      ],
-    );
-    final ordinaryPlan = ConnectionCompiler.compile(
-      settings: ConnectionSettings(
-        trafficMode: TrafficMode.custom,
-        customId: 4,
-        finalExitId: 9,
-      ),
-      entries: [node(1), node(2)],
-      finalExit: node(9),
-      custom: ordinary,
-      regions: catalog,
-      options: options(),
-    );
-    expect(ordinaryPlan.finalExit?.id, 9);
-    final ordinaryOutbounds = (ordinaryPlan.config['outbounds'] as List)
-        .cast<Map>();
-    expect(ordinaryOutbounds.map((outbound) => outbound['tag']), [
-      'app-exit-0',
-      'app-exit-1',
-      'app-entry-0',
-      'app-entry-1',
-      'fragment',
-      'direct',
-      'block',
-      'dnsOut',
-      'app-dns-forward',
-    ]);
-    for (var i = 0; i < 2; i++) {
-      expect(
-        ordinaryOutbounds.singleWhere(
-          (o) => o['tag'] == 'app-exit-$i',
-        )['streamSettings']['sockopt']['dialerProxy'],
-        'app-entry-$i',
-      );
-      expect(
-        ordinaryOutbounds.singleWhere(
-          (o) => o['tag'] == 'app-entry-$i',
-        )['streamSettings']['sockopt']['dialerProxy'],
-        'fragment',
-      );
-    }
-    expect(ordinaryPlan.config['routing']['balancers'].single['selector'], [
-      'app-exit-0',
-      'app-exit-1',
-    ]);
-    expect(ordinaryPlan.config['observatory']['subjectSelector'], [
-      'app-exit-0',
-      'app-exit-1',
-    ]);
-
-    final advanced = AdvancedRoutingDocument.parse(
-      jsonEncode({
-        'outbounds': [{}, {}, XrayFragment.defaultOutbound()],
-        'inbounds': [
-          {'tag': 'tunIn'},
+  test(
+    'ordinary and advanced custom routes apply connection-level final exit',
+    () {
+      final ordinary = RoutingProfileState(
+        name: 'Ordinary custom',
+        entryCount: 2,
+        fragmentOutbound: XrayFragment.defaultOutbound(),
+        selection: const RoutingSelectionSettings(type: 'leastPing'),
+        rules: [
+          RoutingRuleState(
+            domain: const ['domain:direct.test'],
+            action: RoutingRuleAction.direct,
+          ),
         ],
-        'dns': {
-          'servers': [
-            {'tag': 'dns-proxy', 'address': 'tcp://8.8.8.8'},
-          ],
-        },
-        'routing': {
-          'domainStrategy': 'IPIfNonMatch',
-          'balancers': [
-            {
-              'tag': 'proxy',
-              'strategy': {'type': 'leastPing'},
-            },
-          ],
-          'rules': [
-            {
-              'ruleTag': 'Proxy DNS',
-              'inboundTag': ['dns-proxy'],
-              'balancerTag': 'proxy',
-            },
-          ],
-        },
-        'observatory': {
-          'probeURL': 'https://www.google.com/generate_204',
-          'probeInterval': '60s',
-          'enableConcurrency': true,
-        },
-      }),
-      name: 'Advanced custom',
-    ).state;
-    final advancedPlan = ConnectionCompiler.compile(
-      settings: ConnectionSettings(
-        trafficMode: TrafficMode.custom,
-        customId: 5,
-        finalExitId: 9,
-      ),
-      entries: [node(1), node(2)],
-      finalExit: node(9),
-      custom: advanced,
-      regions: catalog,
-      options: options(),
-    );
-    expect(advancedPlan.finalExit?.id, 9);
-    final advancedOutbounds = (advancedPlan.config['outbounds'] as List)
-        .cast<Map>();
-    expect(advancedOutbounds.map((outbound) => outbound['tag']), [
-      'app-exit-0',
-      'app-exit-1',
-      'app-entry-0',
-      'app-entry-1',
-      'fragment',
-      'direct',
-      'block',
-    ]);
-    for (var i = 0; i < 2; i++) {
-      expect(
-        advancedOutbounds.singleWhere(
-          (o) => o['tag'] == 'app-exit-$i',
-        )['streamSettings']['sockopt']['dialerProxy'],
-        'app-entry-$i',
       );
-      expect(
-        advancedOutbounds.singleWhere(
-          (o) => o['tag'] == 'app-entry-$i',
-        )['streamSettings']['sockopt']['dialerProxy'],
+      final ordinaryPlan = ConnectionCompiler.compile(
+        settings: ConnectionSettings(
+          trafficMode: TrafficMode.custom,
+          customId: 4,
+          finalExitId: 9,
+        ),
+        entries: [node(1), node(2)],
+        finalExit: node(9),
+        custom: ordinary,
+        regions: catalog,
+        options: options(),
+      );
+      expect(ordinaryPlan.finalExit?.id, 9);
+      final ordinaryOutbounds = (ordinaryPlan.config['outbounds'] as List)
+          .cast<Map>();
+      expect(ordinaryOutbounds.map((outbound) => outbound['tag']), [
+        'app-exit-0',
+        'app-exit-1',
+        'app-entry-0',
+        'app-entry-1',
         'fragment',
+        'direct',
+        'block',
+        'dnsOut',
+        'app-dns-forward',
+      ]);
+      for (var i = 0; i < 2; i++) {
+        expect(
+          ordinaryOutbounds.singleWhere(
+            (o) => o['tag'] == 'app-exit-$i',
+          )['streamSettings']['sockopt']['dialerProxy'],
+          'app-entry-$i',
+        );
+        expect(
+          ordinaryOutbounds.singleWhere(
+            (o) => o['tag'] == 'app-entry-$i',
+          )['streamSettings']['sockopt']['dialerProxy'],
+          'fragment',
+        );
+      }
+      expect(ordinaryPlan.config['routing']['balancers'].single['selector'], [
+        'app-exit-0',
+        'app-exit-1',
+      ]);
+      expect(ordinaryPlan.config['observatory']['subjectSelector'], [
+        'app-exit-0',
+        'app-exit-1',
+      ]);
+
+      final advanced = AdvancedRoutingDocument.parse(
+        jsonEncode({
+          'outbounds': [{}, {}, XrayFragment.defaultOutbound()],
+          'inbounds': [
+            {'tag': 'tunIn'},
+          ],
+          'dns': {
+            'servers': [
+              {'tag': 'dns-proxy', 'address': 'tcp://8.8.8.8'},
+            ],
+          },
+          'routing': {
+            'domainStrategy': 'IPIfNonMatch',
+            'balancers': [
+              {
+                'tag': 'proxy',
+                'strategy': {'type': 'leastPing'},
+              },
+            ],
+            'rules': [
+              {
+                'ruleTag': 'Proxy DNS',
+                'inboundTag': ['dns-proxy'],
+                'balancerTag': 'proxy',
+              },
+            ],
+          },
+          'observatory': {
+            'probeURL': 'https://www.google.com/generate_204',
+            'probeInterval': '60s',
+            'enableConcurrency': true,
+          },
+        }),
+        name: 'Advanced custom',
+      ).state;
+      final advancedPlan = ConnectionCompiler.compile(
+        settings: ConnectionSettings(
+          trafficMode: TrafficMode.custom,
+          customId: 5,
+          finalExitId: 9,
+        ),
+        entries: [node(1), node(2)],
+        finalExit: node(9),
+        custom: advanced,
+        regions: catalog,
+        options: options(),
       );
-    }
-    expect(advancedPlan.config['routing']['balancers'].single['selector'], [
-      'app-exit-0',
-      'app-exit-1',
-    ]);
-    expect(advancedPlan.config['observatory']['subjectSelector'], [
-      'app-exit-0',
-      'app-exit-1',
-    ]);
-    expect(advancedPlan.nodeTags, {
-      'app-entry-0': 1,
-      'app-entry-1': 2,
-      'app-exit-0': 9,
-      'app-exit-1': 9,
-    });
-  });
+      expect(advancedPlan.finalExit?.id, 9);
+      final advancedOutbounds = (advancedPlan.config['outbounds'] as List)
+          .cast<Map>();
+      expect(advancedOutbounds.map((outbound) => outbound['tag']), [
+        'app-exit-0',
+        'app-exit-1',
+        'app-entry-0',
+        'app-entry-1',
+        'fragment',
+        'direct',
+        'block',
+      ]);
+      for (var i = 0; i < 2; i++) {
+        expect(
+          advancedOutbounds.singleWhere(
+            (o) => o['tag'] == 'app-exit-$i',
+          )['streamSettings']['sockopt']['dialerProxy'],
+          'app-entry-$i',
+        );
+        expect(
+          advancedOutbounds.singleWhere(
+            (o) => o['tag'] == 'app-entry-$i',
+          )['streamSettings']['sockopt']['dialerProxy'],
+          'fragment',
+        );
+      }
+      expect(advancedPlan.config['routing']['balancers'].single['selector'], [
+        'app-exit-0',
+        'app-exit-1',
+      ]);
+      expect(advancedPlan.config['observatory']['subjectSelector'], [
+        'app-exit-0',
+        'app-exit-1',
+      ]);
+      expect(advancedPlan.nodeTags, {
+        'app-entry-0': 1,
+        'app-entry-1': 2,
+        'app-exit-0': 9,
+        'app-exit-1': 9,
+      });
+    },
+  );
 
   test(
     'missing/duplicate entries and self chains are rejected before runtime',

@@ -87,10 +87,7 @@ void main() {
       final compiled = ConnectionCompiler.compile(
         settings: ConnectionSettings(
           finalExitId: exit.id,
-          smart: SmartRoutingSettings(
-            entryCount: count,
-            fragment: true,
-          ),
+          smart: SmartRoutingSettings(entryCount: count, fragment: true),
         ),
         entries: entries,
         finalExit: exit,
