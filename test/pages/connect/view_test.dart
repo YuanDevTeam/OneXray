@@ -53,6 +53,10 @@ void main() {
     VoidCallback? onConnection,
     int providerConfigurationCount = 0,
     VoidCallback? onProviderConfigurations,
+    bool showFinalExit = false,
+    String? finalExit,
+    String? finalExitDetail,
+    VoidCallback? onFinalExit,
   }) => ConnectView(
     view: view,
     hasServers: hasServers,
@@ -63,6 +67,9 @@ void main() {
     runningPath: runningPath,
     locationHealth: locationHealth,
     fallbackMessage: fallbackMessage,
+    showFinalExit: showFinalExit,
+    finalExit: finalExit,
+    finalExitDetail: finalExitDetail,
     method: method,
     methodDetail: methodDetail,
     methodEnabled: methodEnabled,
@@ -71,6 +78,7 @@ void main() {
     onConnection: onConnection ?? () {},
     onAddServers: onAddServers ?? () {},
     onServer: onServer ?? () {},
+    onFinalExit: onFinalExit,
     providerConfigurationCount: providerConfigurationCount,
     onProviderConfigurations: onProviderConfigurations,
     onMethod: onMethod ?? () {},
@@ -125,6 +133,38 @@ void main() {
     expect(allTargetsOpens, 0);
     await tester.pumpWidget(app(screen()));
     expect(shortcut, findsNothing);
+  });
+
+  testWidgets('the connection plan shows and triggers the VPN final exit row', (
+    tester,
+  ) async {
+    var exitOpens = 0;
+    await tester.pumpWidget(
+      app(screen(showFinalExit: true, onFinalExit: () => exitOpens++)),
+    );
+    final row = find.byKey(const ValueKey('connection-plan-final-exit'));
+    expect(row, findsOneWidget);
+    expect(find.text('VPN final exit'), findsOneWidget);
+    expect(find.text('Not set'), findsOneWidget);
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    expect(exitOpens, 1);
+
+    await tester.pumpWidget(
+      app(
+        screen(
+          showFinalExit: true,
+          finalExit: 'US Residential',
+          finalExitDetail: 'VLESS | REALITY',
+          onFinalExit: () => exitOpens++,
+        ),
+      ),
+    );
+    expect(find.text('US Residential'), findsOneWidget);
+    expect(find.text('VPN final exit · VLESS | REALITY'), findsOneWidget);
+
+    await tester.pumpWidget(app(screen(showFinalExit: false, expert: true)));
+    expect(row, findsNothing);
   });
 
   testWidgets(

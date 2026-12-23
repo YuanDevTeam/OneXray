@@ -392,10 +392,6 @@ final _pageRoutes = <_PageRoute>[
         AppPageDestination.directRegions,
         extra: selected,
       ),
-      openFinalExit: (context, params) => context.pushScoped<ServerExitChoice>(
-        AppPageDestination.serverFinalExitPicker,
-        extra: params,
-      ),
     ),
   ),
   _route(

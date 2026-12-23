@@ -369,15 +369,15 @@ class ConnectionCompiler {
       }
       if (settings.trafficMode == TrafficMode.custom &&
           custom is AdvancedRoutingProfile) {
-        final outbounds = <Map<String, dynamic>>[];
-        for (final (index, entry) in entries.indexed) {
-          final tag = 'app-entry-$index';
-          outbounds.add(_node(entry, tag));
-          nodeTags[tag] = entry.id;
-        }
-        _applyOutboundPolicy(outbounds, options, raw: false);
+        final chains = _buildProxyChains(entries, finalExit, nodeTags);
+        _applyOutboundPolicy(
+          [...chains.exits, ...chains.entries],
+          options,
+          raw: false,
+        );
         final template = custom.fillSlots(
-          outbounds,
+          chains.entries,
+          exits: chains.exits,
           includeLanProxy: options.lanProxyEnabled,
         );
         final inbounds = _objects(template, 'inbounds');
@@ -402,7 +402,7 @@ class ConnectionCompiler {
             ),
           ),
           entries: entries,
-          finalExit: null,
+          finalExit: finalExit,
           nodeTags: nodeTags,
         );
       }
@@ -422,25 +422,10 @@ class ConnectionCompiler {
           rules.add(rule.xrayJson..ruleTag = 'app-custom-$index');
         }
       }
-      final entriesOutbounds = <Map<String, dynamic>>[];
-      final exits = <Map<String, dynamic>>[];
-      final selector = <String>[];
-      for (final (index, entry) in entries.indexed) {
-        final entryTag = 'app-entry-$index';
-        final outbound = _node(entry, entryTag);
-        nodeTags[entryTag] = entry.id;
-        entriesOutbounds.add(outbound);
-        if (finalExit == null) {
-          selector.add(entryTag);
-        } else {
-          final exitTag = 'app-exit-$index';
-          final exit = _node(finalExit, exitTag);
-          setOutboundDialerProxy(exit, entryTag);
-          nodeTags[exitTag] = finalExit.id;
-          exits.add(exit);
-          selector.add(exitTag);
-        }
-      }
+      final chains = _buildProxyChains(entries, finalExit, nodeTags);
+      final entriesOutbounds = chains.entries;
+      final exits = chains.exits;
+      final selector = chains.selector;
       final fragment = switch (settings.trafficMode) {
         TrafficMode.smart =>
           settings.smart.fragment ? XrayFragment.defaultOutbound() : null,
@@ -631,6 +616,37 @@ class ConnectionCompiler {
     final encoded = jsonEncode(config);
     (geoData ?? const ProviderGeoDataBinding()).requireInScope(config, encoded);
     return encoded;
+  }
+
+  static ({
+    List<Map<String, dynamic>> entries,
+    List<Map<String, dynamic>> exits,
+    List<String> selector,
+  })
+  _buildProxyChains(
+    List<ResolvedServer> entries,
+    ResolvedServer? finalExit,
+    Map<String, int> nodeTags,
+  ) {
+    final entryOutbounds = <Map<String, dynamic>>[];
+    final exits = <Map<String, dynamic>>[];
+    final selector = <String>[];
+    for (final (index, entry) in entries.indexed) {
+      final entryTag = 'app-entry-$index';
+      entryOutbounds.add(_node(entry, entryTag));
+      nodeTags[entryTag] = entry.id;
+      if (finalExit == null) {
+        selector.add(entryTag);
+      } else {
+        final exitTag = 'app-exit-$index';
+        final exit = _node(finalExit, exitTag);
+        setOutboundDialerProxy(exit, entryTag);
+        nodeTags[exitTag] = finalExit.id;
+        exits.add(exit);
+        selector.add(exitTag);
+      }
+    }
+    return (entries: entryOutbounds, exits: exits, selector: selector);
   }
 
   static Map<String, dynamic> _node(ResolvedServer node, String tag) {

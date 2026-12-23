@@ -1563,9 +1563,9 @@ ConnectionConfiguration _providerInput(
     selection: ServerSelection.server(id),
     trafficMode: trafficMode,
     customId: 987654,
+    finalExitId: 987655,
     smart: SmartRoutingSettings(
       entryCount: 3,
-      finalExitId: 987655,
       directRegions: const ['CN'],
       fragment: true,
     ),

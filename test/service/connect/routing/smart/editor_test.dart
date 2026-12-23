@@ -843,6 +843,71 @@ void main() {
       false,
     );
   });
+
+  test('load treats inactive or unreadable final exit as unavailable without failing', () async {
+    final providerSourceId = await db.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Provider',
+        url: 'https://example.com/provider',
+        timestamp: DateTime(2026),
+        mode: Value(SubscriptionMode.providerManaged.name),
+      ),
+    );
+    final inactiveExitId = await db.coreConfigDao.insertAssetRow(
+      CoreConfigCompanion.insert(
+        name: 'Inactive Exit',
+        type: CoreConfigType.outbound.name,
+        tags: '',
+        delay: 40,
+        subId: providerSourceId,
+        data: Value(
+          base64Encode(
+            utf8.encode(
+              '{"outbounds":[{"tag":"Inactive Exit","protocol":"freedom"}]}',
+            ),
+          ),
+        ),
+      ),
+    );
+    final corruptExitId = await db.coreConfigDao.insertAssetRow(
+      CoreConfigCompanion.insert(
+        name: 'Corrupt Exit',
+        type: CoreConfigType.outbound.name,
+        tags: '',
+        delay: 40,
+        subId: 0,
+        data: Value(base64Encode(utf8.encode('{'))),
+      ),
+    );
+    final coordinator = await _initialize(
+      ConnectionCoordinator(
+        database: db,
+        inspect: (_, {observedStatus}) async =>
+            const HostConnection(VpnStatus.disconnected),
+      ),
+    );
+    final service = SmartRoutingEditorService(
+      database: db,
+      coordinator: coordinator,
+      loadRegions: () async => _regions(),
+    );
+
+    await db.connectionConfigDao.commit(
+      configurationJson: ConnectionConfiguration(
+        connection: ConnectionSettings(finalExitId: inactiveExitId),
+      ).encode(),
+    );
+    final inactiveDraft = await service.load();
+    expect(inactiveDraft.finalExitName, isNull);
+
+    await db.connectionConfigDao.commit(
+      configurationJson: ConnectionConfiguration(
+        connection: ConnectionSettings(finalExitId: corruptExitId),
+      ).encode(),
+    );
+    final corruptDraft = await service.load();
+    expect(corruptDraft.finalExitName, isNull);
+  });
 }
 
 Future<ConnectionCoordinator> _initialize(

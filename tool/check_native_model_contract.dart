@@ -52,6 +52,7 @@ const _contracts = [
       'perAppVPNMode',
       'allowAppList',
       'disallowAppList',
+      'androidTunUidCheck',
     },
   ),
   _Contract(

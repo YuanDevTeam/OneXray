@@ -97,7 +97,6 @@ void main() {
                         controller: controller,
                         state: state,
                         openRegions: (_, _) async => null,
-                        openFinalExit: (_, _) async => null,
                       ),
                     ),
               ),

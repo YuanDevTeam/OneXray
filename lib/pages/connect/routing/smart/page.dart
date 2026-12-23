@@ -20,12 +20,10 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 class SmartRoutingEditorPage extends StatefulWidget {
   final OpenDirectRegions openRegions;
-  final OpenFinalExit openFinalExit;
   final SmartRoutingEditorController Function()? createController;
   const SmartRoutingEditorPage({
     super.key,
     required this.openRegions,
-    required this.openFinalExit,
     this.createController,
   });
   @override
@@ -86,7 +84,6 @@ class _SmartRoutingEditorPageState extends State<SmartRoutingEditorPage> {
                       controller: controller,
                       state: state,
                       openRegions: widget.openRegions,
-                      openFinalExit: widget.openFinalExit,
                     ),
                   ),
           ),
@@ -136,14 +133,12 @@ class SmartRoutingEditorContent extends StatelessWidget {
   final SmartRoutingEditorController controller;
   final SmartRoutingEditorState state;
   final OpenDirectRegions openRegions;
-  final OpenFinalExit openFinalExit;
 
   const SmartRoutingEditorContent({
     super.key,
     required this.controller,
     required this.state,
     required this.openRegions,
-    required this.openFinalExit,
   });
 
   @override
@@ -277,18 +272,8 @@ class SmartRoutingEditorContent extends StatelessWidget {
           RoutingFragmentRow(
             value: smart.fragment,
             enabled: state.original != null && !state.busy,
-            onChanged: (value) => controller.update('fragment', value),
-          ),
-          RoutingSettingRow(
-            icon: LucideIcons.server,
-            title: l.prototypeVpnFinalExit,
-            help: l.prototypeVpnFinalExitHint,
-            value: smart.finalExitId == null
-                ? l.prototypeNotSet
-                : state.finalExitName ?? l.prototypeTemporarilyUnavailable,
-            enabled: !state.busy,
             divider: false,
-            onTap: () => controller.chooseFinalExit(context, openFinalExit),
+            onChanged: (value) => controller.update('fragment', value),
           ),
         ],
       ),

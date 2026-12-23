@@ -128,6 +128,27 @@ void main() {
       );
       expect(await probe.run(runtime), isTrue);
       expect(jsonEncode(runtime.request.toJson()), originalRequest);
+
+      for (final (mode, advanced) in [
+        (TrafficMode.allVpn, false),
+        (TrafficMode.custom, false),
+        (TrafficMode.custom, true),
+      ]) {
+        final modeRuntime = _compiledRuntime(
+          mode: mode,
+          entries: 1,
+          finalExit: true,
+          advanced: advanced,
+        );
+        final modeProbe = ConnectionStartupProbe(
+          readPingState: () async => PingState(),
+          runBatch: (sources, _) async {
+            expect(sources.map((source) => source.outboundTag), ['app-exit-0']);
+            return [const PingBatchResult(true, 18, '')];
+          },
+        );
+        expect(await modeProbe.run(modeRuntime), isTrue);
+      }
     },
   );
 
@@ -220,9 +241,9 @@ ConnectionRuntime _compiledRuntime({
 }) {
   final settings = ConnectionSettings(
     trafficMode: mode,
+    finalExitId: finalExit ? 100 : null,
     smart: SmartRoutingSettings(
       entryCount: entries,
-      finalExitId: finalExit ? 100 : null,
       fragment: fragment,
       selection: const RoutingSelectionSettings(type: 'roundRobin'),
     ),

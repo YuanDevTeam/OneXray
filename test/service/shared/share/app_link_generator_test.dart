@@ -322,10 +322,14 @@ void main() {
   });
 
   group('subscription links', () {
-    test('does not export HWID or consent, including when enabled', () {
+    test('omits HWID, consent and the server update interval', () {
       const hwid = 'unique-subscription-identity';
       final uri = OneXrayAppLinkGenerator.subscription(
-        _subscription().copyWith(hwidEnabled: true, hwid: const Value(hwid)),
+        _subscription().copyWith(
+          hwidEnabled: true,
+          hwid: const Value(hwid),
+          profileUpdateIntervalHours: const Value(6),
+        ),
       )!;
       expect(uri.queryParameters, {
         'url': 'https://example.com/sub',

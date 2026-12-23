@@ -41,6 +41,7 @@ void main() {
           outboundCompanion({'tag': 'Node', 'protocol': 'socks'}),
         ],
         userInfo: info,
+        profileUpdateIntervalHours: 6,
       );
 
   SubscriptionService service(
@@ -165,12 +166,9 @@ void main() {
           url: 'https://example.com/sub',
         ),
       );
-      expect(
-        (await database.subscriptionDao.searchRow(source.id))!
-            .userInfoUpdatedAt!
-            .toUtc(),
-        firstTime,
-      );
+      final renamed = (await database.subscriptionDao.searchRow(source.id))!;
+      expect(renamed.userInfoUpdatedAt!.toUtc(), firstTime);
+      expect(renamed.profileUpdateIntervalHours, 6);
       expect(
         await subject.saveSubscriptionInput(source.id, edit),
         SubscriptionUpdateResult.success,
@@ -181,6 +179,7 @@ void main() {
       expect(changed.totalBytes, isNull);
       expect(changed.expireTimestamp, isNull);
       expect(changed.userInfoUpdatedAt, isNull);
+      expect(changed.profileUpdateIntervalHours, isNull);
       await subject.deleteSubscription(
         source.id,
         prepareDeletion: (_) async => true,
@@ -223,6 +222,7 @@ void main() {
       expect(changed.totalBytes, original.totalBytes);
       expect(changed.expireTimestamp, original.expireTimestamp);
       expect(changed.userInfoUpdatedAt, original.userInfoUpdatedAt);
+      expect(changed.profileUpdateIntervalHours, 6);
       expect(
         await (database.select(
           database.coreConfig,

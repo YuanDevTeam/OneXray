@@ -49,23 +49,29 @@ void main() {
     },
   );
 
-  test(
-    'automatic updates persist only global switches and intervals',
-    () async {
-      const settings = {
-        'subscriptionEnabled': false,
-        'subscriptionInterval': 24,
-        'geoDataEnabled': true,
-        'geoDataInterval': 168,
-      };
-      final preferences = PreferencesKey();
-      await preferences.saveAutoUpdate(settings);
-      final state = AutoUpdateState();
-      await state.readFromPreferences();
-      await state.saveToPreferences();
-      expect(await preferences.readAutoUpdate(), settings);
-    },
-  );
+  test('legacy update settings keep their fallback when provider timing is toggled', () async {
+    const settings = {
+      'subscriptionEnabled': false,
+      'subscriptionInterval': 24,
+      'geoDataEnabled': true,
+      'geoDataInterval': 168,
+    };
+    final preferences = PreferencesKey();
+    await preferences.saveAutoUpdate(settings);
+    final state = AutoUpdateState();
+    await state.readFromPreferences();
+    expect(state.useServerSubscriptionInterval, isTrue);
+    state.useServerSubscriptionInterval = false;
+    await state.saveToPreferences();
+    expect(await preferences.readAutoUpdate(), {
+      ...settings,
+      'useServerSubscriptionInterval': false,
+    });
+    final restored = AutoUpdateState();
+    await restored.readFromPreferences();
+    expect(restored.useServerSubscriptionInterval, isFalse);
+    expect(restored.subscriptionInterval, AutoUpdateInterval.oneDay);
+  });
 
   test(
     'new product ignores legacy preferences without clearing platform state',

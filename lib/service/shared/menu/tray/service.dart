@@ -16,7 +16,7 @@ import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/provider_mode.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
-import 'package:onexray/service/servers/catalog.dart';
+import 'package:onexray/service/servers/server.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/servers/subscription/service.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
@@ -410,12 +410,15 @@ final class TrayService {
       return;
     }
     Future<bool> serverAvailable(int id) async {
-      final row = await _db.coreConfigDao.searchActiveServerRow(id);
-      if (row == null) return false;
-      final source = row.subId > 0
-          ? await _db.subscriptionDao.searchRow(row.subId)
-          : null;
-      return ServerCatalog(servers: [row], sources: [?source]).selectable(row);
+      try {
+        await ServerAssetService(
+          database: _db,
+          coordinator: _coordinator,
+        ).validateSelection(ServerSelection.server(id));
+        return true;
+      } on FormatException {
+        return false;
+      }
     }
 
     Map<String, dynamic> values;

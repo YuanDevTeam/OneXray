@@ -11,6 +11,7 @@ import 'package:onexray/core/ffi/windows/mode.dart';
 import 'package:onexray/core/pigeon/messages.g.dart'
     show AppleVpnCapabilities, BridgeHostApi, VpnStatus;
 import 'package:onexray/l10n/localizations/app_localizations.dart';
+import 'package:onexray/pages/advanced/tunnel/android/page.dart';
 import 'package:onexray/pages/advanced/tunnel/controller.dart';
 import 'package:onexray/pages/advanced/tunnel/details.dart';
 import 'package:onexray/pages/advanced/tunnel/page.dart';
@@ -257,6 +258,7 @@ void main() {
             'excludedAppPackageNames': scope == 'excluded'
                 ? ['com.example.browser']
                 : [],
+            'tunUidCheckEnabled': false,
           });
           expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
         });
@@ -265,6 +267,36 @@ void main() {
       },
     );
   }
+
+  testWidgets('Android allowlist is the only scope with a strict switch', (
+    tester,
+  ) async {
+    _viewport(tester, const Size(390, 844));
+    await tester.pumpWidget(
+      _app(
+        AndroidVpnPage(
+          draft: PolicyEditorDraft(ConnectionConfiguration()),
+          openApps: (_, _, _) async => null,
+        ),
+        390,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('android-tun-uid-check'));
+    final toggle = find.descendant(of: row, matching: find.byType(AppSwitch));
+    expect(row, findsNothing);
+
+    await _tap(tester, find.text('Only selected apps'));
+    expect(find.text('Strict app split tunneling'), findsOneWidget);
+    expect(tester.widget<AppSwitch>(toggle).value, false);
+    await _tap(tester, toggle);
+    expect(tester.widget<AppSwitch>(toggle).value, true);
+
+    await _tap(tester, find.text('All except selected apps'));
+    expect(row, findsNothing);
+    await _tap(tester, find.text('Only selected apps'));
+    expect(tester.widget<AppSwitch>(toggle).value, true);
+  });
 
   testWidgets(
     'desktop proxy settings preserve the TUN draft and disable unsupported automatic settings',

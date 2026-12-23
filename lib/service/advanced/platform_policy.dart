@@ -246,6 +246,8 @@ final class PlatformPolicy {
         'disallowAppList': scope == 'excluded'
             ? android['excludedAppPackageNames']
             : <String>[],
+        if (scope == 'included' && android['tunUidCheckEnabled'] == true)
+          'androidTunUidCheck': true,
       });
     } else if (platform == ConnectionPlatform.ios ||
         platform == ConnectionPlatform.macos) {
@@ -344,6 +346,7 @@ const _defaults = <String, dynamic>{
     'appScope': 'all',
     'includedAppPackageNames': <String>[],
     'excludedAppPackageNames': <String>[],
+    'tunUidCheckEnabled': false,
   },
   'apple': {
     'apnsProxyPreset': false,

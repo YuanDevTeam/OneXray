@@ -19,6 +19,7 @@ import 'package:onexray/service/connect/raw/editor.dart';
 import 'package:onexray/service/connect/raw/db.dart';
 import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/coordinator.dart';
+import 'package:onexray/service/connect/resolver.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/connect/settings.dart';
@@ -76,7 +77,7 @@ void main() {
     final configuration = ConnectionConfiguration(
       connection: ConnectionSettings(
         selection: ServerSelection.server(selected.id),
-        smart: SmartRoutingSettings(finalExitId: selected.id),
+        finalExitId: selected.id,
       ),
     );
     await db.connectionConfigDao.commit(
@@ -110,7 +111,7 @@ void main() {
       SelectionKind.automatic,
     );
     expect(
-      (await coordinator.configuration).connection.smart.finalExitId,
+      (await coordinator.configuration).connection.configuredFinalExitId,
       isNull,
     );
   });
@@ -256,7 +257,7 @@ void main() {
         final configuration = ConnectionConfiguration(
           connection: ConnectionSettings(
             selection: ServerSelection.server(entry.id),
-            smart: SmartRoutingSettings(finalExitId: exit.id),
+            finalExitId: exit.id,
           ),
         );
         await db.connectionConfigDao.commit(
@@ -325,7 +326,7 @@ void main() {
       final configuration = ConnectionConfiguration(
         connection: ConnectionSettings(
           selection: ServerSelection.server(entry.id),
-          smart: SmartRoutingSettings(finalExitId: exit.id),
+          finalExitId: exit.id,
         ),
       );
       await db.connectionConfigDao.commit(
@@ -364,7 +365,7 @@ void main() {
         removed == 'entry' ? SelectionKind.automatic : SelectionKind.server,
       );
       expect(
-        next.connection.smart.finalExitId,
+        next.connection.configuredFinalExitId,
         removed == 'exit' ? isNull : exit.id,
       );
       expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
@@ -749,7 +750,7 @@ void main() {
         expert: true,
         rawId: 99,
         selection: ServerSelection.server(row.id),
-        smart: SmartRoutingSettings(finalExitId: row.id),
+        finalExitId: row.id,
       ),
     );
     await db.connectionConfigDao.commit(
@@ -776,7 +777,7 @@ void main() {
     expect(await db.coreConfigDao.searchRow(row.id), isNull);
     final next = await coordinator.configuration;
     expect(next.connection.selection.kind, SelectionKind.automatic);
-    expect(next.connection.smart.finalExitId, isNull);
+    expect(next.connection.configuredFinalExitId, isNull);
     expect(next.connection.expert, true);
     expect(next.connection.rawId, 99);
   });
@@ -1178,6 +1179,87 @@ void main() {
       );
     },
   );
+
+  test('validateSelection and validateFinalExit enforce source mode, readability and self-reference', () async {
+    final profile = await _provider(db);
+    final entry = await server();
+    final exit = await server();
+    final broken = await db.coreConfigDao.insertAssetRow(
+      CoreConfigCompanion.insert(
+        name: 'Broken',
+        type: CoreConfigType.outbound.name,
+        tags: '',
+        delay: PingDelayConstants.unknown,
+        subId: 0,
+        data: Value(base64Encode(utf8.encode('{'))),
+      ),
+    );
+    final inactiveOutbound = await server(subId: profile.subId);
+    final service = ServerAssetService(
+      database: db,
+      coordinator: selectionCoordinator(),
+      subscriptions: SubscriptionService.forTesting(
+        database: db,
+        schedulePing: (_) {},
+      ),
+    );
+
+    // Provider source is rejected only when an ordinary source is required.
+    await service.validateSelection(ServerSelection.source(profile.subId));
+    await expectLater(
+      service.validateSelection(
+        ServerSelection.source(profile.subId),
+        requireOrdinarySource: true,
+      ),
+      throwsFormatException,
+    );
+
+    // Selecting the current final exit as a fixed outbound throws selfReference.
+    await db.connectionConfigDao.commit(
+      configurationJson: ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.server(entry.id),
+          finalExitId: exit.id,
+        ),
+      ).encode(),
+    );
+    await service.validateSelection(ServerSelection.server(entry.id));
+    await expectLater(
+      service.validateSelection(ServerSelection.server(exit.id)),
+      throwsA(
+        isA<ConnectionResolutionException>().having(
+          (error) => error.reason,
+          'reason',
+          ConnectionResolutionFailure.selfReference,
+        ),
+      ),
+    );
+
+    // Validating final exit checks null, active outbounds, JSON readability and fixed entry conflict.
+    await service.validateFinalExit(null);
+    await service.validateFinalExit(exit.id);
+    await expectLater(
+      service.validateFinalExit(entry.id),
+      throwsA(
+        isA<ConnectionResolutionException>().having(
+          (error) => error.reason,
+          'reason',
+          ConnectionResolutionFailure.selfReference,
+        ),
+      ),
+    );
+    await expectLater(
+      service.validateFinalExit(inactiveOutbound.id),
+      throwsA(
+        isA<ConnectionResolutionException>().having(
+          (error) => error.reason,
+          'reason',
+          ConnectionResolutionFailure.finalExitUnavailable,
+        ),
+      ),
+    );
+    await expectLater(service.validateFinalExit(broken), throwsFormatException);
+  });
 }
 
 ConnectionRuntime _runtime(

@@ -259,6 +259,7 @@ void main() {
         hwid: const Value('keep'),
         hwidEnabled: const Value(false),
         timestamp: DateTime.now(),
+        profileUpdateIntervalHours: const Value(6),
         uploadBytes: const Value(100),
         downloadBytes: const Value(200),
         totalBytes: const Value(1000),
@@ -282,8 +283,8 @@ void main() {
         expert: true,
         rawId: 1,
         rememberedOrdinarySelection: const ServerSelection.source(0),
+        finalExitId: 2,
         smart: SmartRoutingSettings(
-          finalExitId: 2,
           fragment: true,
           proxyGooglePlay: true,
           entryCount: 2,
@@ -402,7 +403,7 @@ void main() {
     );
     expect(connection.connection.expert, false);
     expect(connection.connection.rememberedOrdinarySelection, isNull);
-    expect(connection.connection.smart.finalExitId, null);
+    expect(connection.connection.configuredFinalExitId, null);
     expect(connection.connection.smart.fragment, true);
     expect(connection.connection.smart.proxyGooglePlay, true);
     expect(
@@ -427,6 +428,7 @@ void main() {
     expect(subscription.hwid, 'keep');
     expect(subscription.ageSecretKey, 'secret-fixture');
     expect(subscription.timestamp, DateTime.fromMillisecondsSinceEpoch(0));
+    expect(subscription.profileUpdateIntervalHours, isNull);
     expect(subscription.uploadBytes, isNull);
     expect(subscription.downloadBytes, isNull);
     expect(subscription.totalBytes, isNull);

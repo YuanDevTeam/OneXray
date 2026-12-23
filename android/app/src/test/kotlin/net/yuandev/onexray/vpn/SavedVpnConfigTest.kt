@@ -33,6 +33,7 @@ class SavedVpnConfigTest {
     @Test fun savedRequestRoundTripsThroughNativeJson() {
         val xray = """{"outbounds":[{"tag":"Example 节点","protocol":"freedom"}],"futureOption":{"enabled":true}}"""
         val original = SavedVpnConfig.decode(request(xray = xray))
+        assertEquals(null, original.tun?.androidTunUidCheck)
         for (mode in listOf(PerAppVPNMode.ALLOW, PerAppVPNMode.DISALLOW)) {
             val saved = original.copy(tun = original.tun!!.copy(
                 enableIPv6 = true,
@@ -40,6 +41,7 @@ class SavedVpnConfigTest {
                 perAppVPNMode = mode,
                 allowAppList = listOf("com.android.chrome"),
                 disallowAppList = listOf("org.mozilla.firefox"),
+                androidTunUidCheck = true.takeIf { mode == PerAppVPNMode.ALLOW },
             ))
             val encoded = JsonTool.json.encodeToString(saved)
             val decoded = SavedVpnConfig.decode(encoded)
@@ -74,7 +76,12 @@ class SavedVpnConfigTest {
 
     @Test fun renewsOnlyTheSessionTimestamp() {
         val xray = """{"inbounds":[{"tag":"app-lan-proxy","protocol":"socks","listen":"0.0.0.0","port":11024,"settings":{"auth":"noauth","udp":true}}],"outbounds":[{"protocol":"freedom"}]}"""
-        val saved = SavedVpnConfig.decode(request(xray = xray))
+        val original = SavedVpnConfig.decode(request(xray = xray))
+        val saved = original.copy(tun = original.tun!!.copy(
+            perAppVPNMode = PerAppVPNMode.ALLOW,
+            allowAppList = listOf("com.android.chrome"),
+            androidTunUidCheck = true,
+        ))
         val renewed = SavedVpnConfig.renewSession(saved, 123456789L)
         assertEquals(saved.coreInvokeText, renewed.coreInvokeText)
         assertEquals(saved.tun, renewed.tun)

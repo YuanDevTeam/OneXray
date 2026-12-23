@@ -2141,6 +2141,8 @@
   "@prototypeAppsBypassingVpn": {
     "description": "Approved prototype copy: Apps bypassing the VPN"
   },
+  "androidTunUidCheckTitle": "Strict app split tunneling",
+  "androidTunUidCheckDescription": "Blocks VPN connections Android cannot verify as belonging to a selected app.",
   "prototypeNoAppsSelected": "No apps selected",
   "@prototypeNoAppsSelected": {
     "description": "Approved prototype copy: No apps selected"
@@ -3053,6 +3055,9 @@
   "pageXrayConfigurationDescription": "Manage configuration used by the core and connections.",
   "xrayLatencyTitle": "Latency probing",
   "xrayAutomaticSubscriptionUpdates": "Automatically update subscriptions",
+  "xrayUseServerSubscriptionInterval": "Use update intervals set by providers",
+  "xrayServerSubscriptionIntervalHelp": "Your provider can set an update interval in hours for each subscription. If this option is off or the provider sends no valid interval, OneXray uses the interval you select here.",
+  "xrayDefaultSubscriptionUpdateInterval": "Default subscription update interval",
   "xraySubscriptionUpdateInterval": "Subscription update interval",
   "xrayAutomaticGeodataUpdates": "Automatically update routing data",
   "xrayGeodataUpdateInterval": "Routing data update interval",

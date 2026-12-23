@@ -93,6 +93,13 @@ Generic 来源仅含 `outbounds` 的普通 JSON 继续旧节点解析路径；�
 全部校验失败且有缺失分类时，同时显示首个校验错误。刷新未能提交时，保留上次可用配置及其对应的 DAT。
 文件发布和备份恢复见 [提供方资源](data-management.md#提供方资源)。
 
+### 服务端更新周期
+
+从订阅 HTTPS 响应的 `Profile-Update-Interval` 读取单个十进制正整数，单位为小时。头名不区分大小写，允许值两端有空白。
+周期与本次有效节点在同一事务中保存，供[自动更新](data-management.md#自动更新)逐个判断到期时间。
+成功更新时，缺失、重复、无效或溢出的值会清除旧周期。更新失败时保留原周期和上次成功时间。
+修改 URL、User-Agent、Age 或 HWID 请求设置会清除周期，仅修改名称、面板或使用方式时保留。周期不进入分享和备份。
+
 ### 套餐信息
 
 从同一次响应的 `Subscription-Userinfo` 读取 `upload/download/total` 非负整数字节和 `expire` Unix 秒。

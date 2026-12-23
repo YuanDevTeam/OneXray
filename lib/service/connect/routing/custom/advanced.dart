@@ -116,6 +116,7 @@ final class AdvancedRoutingProfile implements RoutingConfiguration {
   /// The same composition is used with real nodes or local validation slots.
   Map<String, dynamic> fillSlots(
     List<Map<String, dynamic>> entries, {
+    List<Map<String, dynamic>> exits = const [],
     bool includeLanProxy = false,
   }) {
     final json = toJson();
@@ -123,16 +124,19 @@ final class AdvancedRoutingProfile implements RoutingConfiguration {
         .skip(entryCount)
         .cast<Map<String, dynamic>>()
         .toList();
+    final connectedEntries = XrayFragment.connectEntries(entries, helpers);
     json['outbounds'] = [
-      ...XrayFragment.connectEntries(entries, helpers),
+      if (exits.isNotEmpty) ...exits,
+      ...connectedEntries,
       ...helpers,
       createFreedomOutbound(tag: 'direct').toJson(),
       createBlackholeOutbound(tag: 'block').toJson(),
     ];
     final routing =
         json['routing'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    final targets = exits.isNotEmpty ? exits : entries;
     final compiled = selection.compile(
-      selector: [for (final entry in entries) entry['tag'] as String],
+      selector: [for (final target in targets) target['tag'] as String],
     );
     routing['balancers'] = [compiled.balancer.toJson()];
     if (compiled.automatic) {

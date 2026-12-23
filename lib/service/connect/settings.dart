@@ -34,7 +34,6 @@ class ServerSelection {
 
 class SmartRoutingSettings {
   final int entryCount;
-  final int? finalExitId;
   final List<String> directRegions;
   final bool directPrivate;
   final bool directApple;
@@ -54,7 +53,6 @@ class SmartRoutingSettings {
 
   SmartRoutingSettings({
     this.entryCount = 1,
-    this.finalExitId,
     Iterable<String> directRegions = const ['CN'],
     this.directPrivate = true,
     this.directApple = true,
@@ -80,7 +78,6 @@ class SmartRoutingSettings {
   factory SmartRoutingSettings.fromJson(Map<String, dynamic> value) =>
       SmartRoutingSettings(
         entryCount: value['entryCount'] as int? ?? 1,
-        finalExitId: value['finalExitId'] as int?,
         directRegions:
             (value['directRegions'] as List?)?.cast<String>() ?? ['CN'],
         directPrivate: value['directPrivate'] as bool? ?? true,
@@ -105,7 +102,6 @@ class SmartRoutingSettings {
 
   Map<String, dynamic> toJson() => {
     'entryCount': entryCount,
-    'finalExitId': finalExitId,
     'directRegions': directRegions,
     'directPrivate': directPrivate,
     'directApple': directApple,
@@ -137,6 +133,7 @@ class ConnectionSettings {
   /// Device-local ordinary intent retained while a provider graph is selected.
   /// It is never an input to compilation or part of connection-asset backups.
   final ServerSelection? rememberedOrdinarySelection;
+  final int? configuredFinalExitId;
   final TrafficMode trafficMode;
   final int? customId;
   final SmartRoutingSettings smart;
@@ -146,29 +143,34 @@ class ConnectionSettings {
     this.rawId,
     this.selection = const ServerSelection.automatic(),
     this.rememberedOrdinarySelection,
+    int? finalExitId,
     this.trafficMode = TrafficMode.smart,
     this.customId,
     SmartRoutingSettings? smart,
-  }) : smart = smart ?? SmartRoutingSettings();
+  }) : configuredFinalExitId = finalExitId,
+       smart = smart ?? SmartRoutingSettings();
 
-  factory ConnectionSettings.fromJson(Map<String, dynamic> value) =>
-      ConnectionSettings(
-        expert: value['expert'] as bool? ?? false,
-        rawId: value['rawId'] as int?,
-        selection: ServerSelection.fromJson(
-          value['selection'] as Map<String, dynamic>? ?? {'kind': 'automatic'},
-        ),
-        rememberedOrdinarySelection: _readRememberedSelection(
-          value['rememberedOrdinarySelection'],
-        ),
-        trafficMode: TrafficMode.values.byName(
-          value['trafficMode'] as String? ?? 'smart',
-        ),
-        customId: value['customId'] as int?,
-        smart: SmartRoutingSettings.fromJson(
-          value['smart'] as Map<String, dynamic>? ?? {},
-        ),
-      );
+  factory ConnectionSettings.fromJson(Map<String, dynamic> value) {
+    final smartJson = value['smart'] as Map<String, dynamic>? ?? const {};
+    return ConnectionSettings(
+      expert: value['expert'] as bool? ?? false,
+      rawId: value['rawId'] as int?,
+      selection: ServerSelection.fromJson(
+        value['selection'] as Map<String, dynamic>? ?? {'kind': 'automatic'},
+      ),
+      rememberedOrdinarySelection: _readRememberedSelection(
+        value['rememberedOrdinarySelection'],
+      ),
+      finalExitId: value.containsKey('finalExitId')
+          ? value['finalExitId'] as int?
+          : smartJson['finalExitId'] as int?,
+      trafficMode: TrafficMode.values.byName(
+        value['trafficMode'] as String? ?? 'smart',
+      ),
+      customId: value['customId'] as int?,
+      smart: SmartRoutingSettings.fromJson(smartJson),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'expert': expert,
@@ -176,6 +178,7 @@ class ConnectionSettings {
     'selection': selection.toJson(),
     if (rememberedOrdinarySelection != null)
       'rememberedOrdinarySelection': rememberedOrdinarySelection!.toJson(),
+    'finalExitId': configuredFinalExitId,
     'trafficMode': trafficMode.name,
     'customId': customId,
     'smart': smart.toJson(),
@@ -195,8 +198,7 @@ class ConnectionSettings {
     };
   }
 
-  int? get finalExitId =>
-      !expert && trafficMode == TrafficMode.smart ? smart.finalExitId : null;
+  int? get finalExitId => expert ? null : configuredFinalExitId;
 
   static ServerSelection? _readRememberedSelection(Object? value) {
     if (value is! Map) return null;

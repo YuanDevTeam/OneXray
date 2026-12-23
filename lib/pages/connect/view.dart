@@ -33,6 +33,9 @@ class ConnectView extends StatelessWidget {
     this.fallbackMessage,
     this.locationDetail,
     this.locationHealth,
+    this.showFinalExit = false,
+    this.finalExit,
+    this.finalExitDetail,
     required this.method,
     this.methodDetail,
     this.methodEnabled = true,
@@ -42,6 +45,7 @@ class ConnectView extends StatelessWidget {
     required this.onConnection,
     required this.onAddServers,
     required this.onServer,
+    this.onFinalExit,
     this.providerConfigurationCount = 0,
     this.onProviderConfigurations,
     required this.onMethod,
@@ -58,12 +62,15 @@ class ConnectView extends StatelessWidget {
   final String? runningPath;
   final String? fallbackMessage;
   final String? locationDetail, locationHealth, methodDetail;
+  final bool showFinalExit;
+  final String? finalExit, finalExitDetail;
   final String method;
   final bool methodEnabled;
   final bool showCaptureMode;
   final bool proxyMode;
   final int proxyPort;
   final VoidCallback onConnection, onAddServers, onServer, onMethod;
+  final VoidCallback? onFinalExit;
   final int providerConfigurationCount;
   final VoidCallback? onProviderConfigurations;
 
@@ -91,9 +98,11 @@ class ConnectView extends StatelessWidget {
       String value,
       String? detail,
       VoidCallback? action, {
+      Key? key,
       bool selected = false,
       bool includeLabel = true,
     }) => Semantics(
+      key: key,
       selected: selected,
       button: action != null,
       child: InkWell(
@@ -224,6 +233,17 @@ class ConnectView extends StatelessWidget {
                         _busy || pendingChange != null
                             ? null
                             : onProviderConfigurations,
+                      ),
+                    ],
+                    if (showFinalExit) ...[
+                      const SizedBox(height: 8),
+                      choice(
+                        LucideIcons.gitBranch,
+                        l.prototypeVpnFinalExit,
+                        finalExit ?? l.prototypeVpnFinalExit,
+                        finalExit == null ? l.prototypeNotSet : finalExitDetail,
+                        _busy || pendingChange != null ? null : onFinalExit,
+                        key: const ValueKey('connection-plan-final-exit'),
                       ),
                     ],
                     const SizedBox(height: 8),

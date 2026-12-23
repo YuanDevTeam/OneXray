@@ -781,6 +781,17 @@ class $SubscriptionTable extends Subscription
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _profileUpdateIntervalHoursMeta =
+      const VerificationMeta('profileUpdateIntervalHours');
+  @override
+  late final GeneratedColumn<int> profileUpdateIntervalHours =
+      GeneratedColumn<int>(
+        'profile_update_interval_hours',
+        aliasedName,
+        true,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _uploadBytesMeta = const VerificationMeta(
     'uploadBytes',
   );
@@ -850,6 +861,7 @@ class $SubscriptionTable extends Subscription
     hwidEnabled,
     hwid,
     timestamp,
+    profileUpdateIntervalHours,
     uploadBytes,
     downloadBytes,
     totalBytes,
@@ -946,6 +958,15 @@ class $SubscriptionTable extends Subscription
     } else if (isInserting) {
       context.missing(_timestampMeta);
     }
+    if (data.containsKey('profile_update_interval_hours')) {
+      context.handle(
+        _profileUpdateIntervalHoursMeta,
+        profileUpdateIntervalHours.isAcceptableOrUnknown(
+          data['profile_update_interval_hours']!,
+          _profileUpdateIntervalHoursMeta,
+        ),
+      );
+    }
     if (data.containsKey('upload_bytes')) {
       context.handle(
         _uploadBytesMeta,
@@ -1041,6 +1062,10 @@ class $SubscriptionTable extends Subscription
         DriftSqlType.dateTime,
         data['${effectivePrefix}timestamp'],
       )!,
+      profileUpdateIntervalHours: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}profile_update_interval_hours'],
+      ),
       uploadBytes: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}upload_bytes'],
@@ -1083,6 +1108,7 @@ class SubscriptionData extends DataClass
   final bool hwidEnabled;
   final String? hwid;
   final DateTime timestamp;
+  final int? profileUpdateIntervalHours;
   final int? uploadBytes;
   final int? downloadBytes;
   final int? totalBytes;
@@ -1100,6 +1126,7 @@ class SubscriptionData extends DataClass
     required this.hwidEnabled,
     this.hwid,
     required this.timestamp,
+    this.profileUpdateIntervalHours,
     this.uploadBytes,
     this.downloadBytes,
     this.totalBytes,
@@ -1128,6 +1155,11 @@ class SubscriptionData extends DataClass
       map['hwid'] = Variable<String>(hwid);
     }
     map['timestamp'] = Variable<DateTime>(timestamp);
+    if (!nullToAbsent || profileUpdateIntervalHours != null) {
+      map['profile_update_interval_hours'] = Variable<int>(
+        profileUpdateIntervalHours,
+      );
+    }
     if (!nullToAbsent || uploadBytes != null) {
       map['upload_bytes'] = Variable<int>(uploadBytes);
     }
@@ -1165,6 +1197,10 @@ class SubscriptionData extends DataClass
       hwidEnabled: Value(hwidEnabled),
       hwid: hwid == null && nullToAbsent ? const Value.absent() : Value(hwid),
       timestamp: Value(timestamp),
+      profileUpdateIntervalHours:
+          profileUpdateIntervalHours == null && nullToAbsent
+          ? const Value.absent()
+          : Value(profileUpdateIntervalHours),
       uploadBytes: uploadBytes == null && nullToAbsent
           ? const Value.absent()
           : Value(uploadBytes),
@@ -1200,6 +1236,9 @@ class SubscriptionData extends DataClass
       hwidEnabled: serializer.fromJson<bool>(json['hwidEnabled']),
       hwid: serializer.fromJson<String?>(json['hwid']),
       timestamp: serializer.fromJson<DateTime>(json['timestamp']),
+      profileUpdateIntervalHours: serializer.fromJson<int?>(
+        json['profileUpdateIntervalHours'],
+      ),
       uploadBytes: serializer.fromJson<int?>(json['uploadBytes']),
       downloadBytes: serializer.fromJson<int?>(json['downloadBytes']),
       totalBytes: serializer.fromJson<int?>(json['totalBytes']),
@@ -1224,6 +1263,9 @@ class SubscriptionData extends DataClass
       'hwidEnabled': serializer.toJson<bool>(hwidEnabled),
       'hwid': serializer.toJson<String?>(hwid),
       'timestamp': serializer.toJson<DateTime>(timestamp),
+      'profileUpdateIntervalHours': serializer.toJson<int?>(
+        profileUpdateIntervalHours,
+      ),
       'uploadBytes': serializer.toJson<int?>(uploadBytes),
       'downloadBytes': serializer.toJson<int?>(downloadBytes),
       'totalBytes': serializer.toJson<int?>(totalBytes),
@@ -1244,6 +1286,7 @@ class SubscriptionData extends DataClass
     bool? hwidEnabled,
     Value<String?> hwid = const Value.absent(),
     DateTime? timestamp,
+    Value<int?> profileUpdateIntervalHours = const Value.absent(),
     Value<int?> uploadBytes = const Value.absent(),
     Value<int?> downloadBytes = const Value.absent(),
     Value<int?> totalBytes = const Value.absent(),
@@ -1261,6 +1304,9 @@ class SubscriptionData extends DataClass
     hwidEnabled: hwidEnabled ?? this.hwidEnabled,
     hwid: hwid.present ? hwid.value : this.hwid,
     timestamp: timestamp ?? this.timestamp,
+    profileUpdateIntervalHours: profileUpdateIntervalHours.present
+        ? profileUpdateIntervalHours.value
+        : this.profileUpdateIntervalHours,
     uploadBytes: uploadBytes.present ? uploadBytes.value : this.uploadBytes,
     downloadBytes: downloadBytes.present
         ? downloadBytes.value
@@ -1292,6 +1338,9 @@ class SubscriptionData extends DataClass
           : this.hwidEnabled,
       hwid: data.hwid.present ? data.hwid.value : this.hwid,
       timestamp: data.timestamp.present ? data.timestamp.value : this.timestamp,
+      profileUpdateIntervalHours: data.profileUpdateIntervalHours.present
+          ? data.profileUpdateIntervalHours.value
+          : this.profileUpdateIntervalHours,
       uploadBytes: data.uploadBytes.present
           ? data.uploadBytes.value
           : this.uploadBytes,
@@ -1324,6 +1373,7 @@ class SubscriptionData extends DataClass
           ..write('hwidEnabled: $hwidEnabled, ')
           ..write('hwid: $hwid, ')
           ..write('timestamp: $timestamp, ')
+          ..write('profileUpdateIntervalHours: $profileUpdateIntervalHours, ')
           ..write('uploadBytes: $uploadBytes, ')
           ..write('downloadBytes: $downloadBytes, ')
           ..write('totalBytes: $totalBytes, ')
@@ -1346,6 +1396,7 @@ class SubscriptionData extends DataClass
     hwidEnabled,
     hwid,
     timestamp,
+    profileUpdateIntervalHours,
     uploadBytes,
     downloadBytes,
     totalBytes,
@@ -1367,6 +1418,7 @@ class SubscriptionData extends DataClass
           other.hwidEnabled == this.hwidEnabled &&
           other.hwid == this.hwid &&
           other.timestamp == this.timestamp &&
+          other.profileUpdateIntervalHours == this.profileUpdateIntervalHours &&
           other.uploadBytes == this.uploadBytes &&
           other.downloadBytes == this.downloadBytes &&
           other.totalBytes == this.totalBytes &&
@@ -1386,6 +1438,7 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
   final Value<bool> hwidEnabled;
   final Value<String?> hwid;
   final Value<DateTime> timestamp;
+  final Value<int?> profileUpdateIntervalHours;
   final Value<int?> uploadBytes;
   final Value<int?> downloadBytes;
   final Value<int?> totalBytes;
@@ -1403,6 +1456,7 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
     this.hwidEnabled = const Value.absent(),
     this.hwid = const Value.absent(),
     this.timestamp = const Value.absent(),
+    this.profileUpdateIntervalHours = const Value.absent(),
     this.uploadBytes = const Value.absent(),
     this.downloadBytes = const Value.absent(),
     this.totalBytes = const Value.absent(),
@@ -1421,6 +1475,7 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
     this.hwidEnabled = const Value.absent(),
     this.hwid = const Value.absent(),
     required DateTime timestamp,
+    this.profileUpdateIntervalHours = const Value.absent(),
     this.uploadBytes = const Value.absent(),
     this.downloadBytes = const Value.absent(),
     this.totalBytes = const Value.absent(),
@@ -1441,6 +1496,7 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
     Expression<bool>? hwidEnabled,
     Expression<String>? hwid,
     Expression<DateTime>? timestamp,
+    Expression<int>? profileUpdateIntervalHours,
     Expression<int>? uploadBytes,
     Expression<int>? downloadBytes,
     Expression<int>? totalBytes,
@@ -1459,6 +1515,8 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
       if (hwidEnabled != null) 'hwid_enabled': hwidEnabled,
       if (hwid != null) 'hwid': hwid,
       if (timestamp != null) 'timestamp': timestamp,
+      if (profileUpdateIntervalHours != null)
+        'profile_update_interval_hours': profileUpdateIntervalHours,
       if (uploadBytes != null) 'upload_bytes': uploadBytes,
       if (downloadBytes != null) 'download_bytes': downloadBytes,
       if (totalBytes != null) 'total_bytes': totalBytes,
@@ -1479,6 +1537,7 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
     Value<bool>? hwidEnabled,
     Value<String?>? hwid,
     Value<DateTime>? timestamp,
+    Value<int?>? profileUpdateIntervalHours,
     Value<int?>? uploadBytes,
     Value<int?>? downloadBytes,
     Value<int?>? totalBytes,
@@ -1497,6 +1556,8 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
       hwidEnabled: hwidEnabled ?? this.hwidEnabled,
       hwid: hwid ?? this.hwid,
       timestamp: timestamp ?? this.timestamp,
+      profileUpdateIntervalHours:
+          profileUpdateIntervalHours ?? this.profileUpdateIntervalHours,
       uploadBytes: uploadBytes ?? this.uploadBytes,
       downloadBytes: downloadBytes ?? this.downloadBytes,
       totalBytes: totalBytes ?? this.totalBytes,
@@ -1541,6 +1602,11 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
     if (timestamp.present) {
       map['timestamp'] = Variable<DateTime>(timestamp.value);
     }
+    if (profileUpdateIntervalHours.present) {
+      map['profile_update_interval_hours'] = Variable<int>(
+        profileUpdateIntervalHours.value,
+      );
+    }
     if (uploadBytes.present) {
       map['upload_bytes'] = Variable<int>(uploadBytes.value);
     }
@@ -1573,6 +1639,7 @@ class SubscriptionCompanion extends UpdateCompanion<SubscriptionData> {
           ..write('hwidEnabled: $hwidEnabled, ')
           ..write('hwid: $hwid, ')
           ..write('timestamp: $timestamp, ')
+          ..write('profileUpdateIntervalHours: $profileUpdateIntervalHours, ')
           ..write('uploadBytes: $uploadBytes, ')
           ..write('downloadBytes: $downloadBytes, ')
           ..write('totalBytes: $totalBytes, ')
@@ -3313,6 +3380,7 @@ typedef $$SubscriptionTableCreateCompanionBuilder =
       Value<bool> hwidEnabled,
       Value<String?> hwid,
       required DateTime timestamp,
+      Value<int?> profileUpdateIntervalHours,
       Value<int?> uploadBytes,
       Value<int?> downloadBytes,
       Value<int?> totalBytes,
@@ -3332,6 +3400,7 @@ typedef $$SubscriptionTableUpdateCompanionBuilder =
       Value<bool> hwidEnabled,
       Value<String?> hwid,
       Value<DateTime> timestamp,
+      Value<int?> profileUpdateIntervalHours,
       Value<int?> uploadBytes,
       Value<int?> downloadBytes,
       Value<int?> totalBytes,
@@ -3400,6 +3469,11 @@ class $$SubscriptionTableFilterComposer
 
   ColumnFilters<DateTime> get timestamp => $composableBuilder(
     column: $table.timestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get profileUpdateIntervalHours => $composableBuilder(
+    column: $table.profileUpdateIntervalHours,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3493,6 +3567,11 @@ class $$SubscriptionTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get profileUpdateIntervalHours => $composableBuilder(
+    column: $table.profileUpdateIntervalHours,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get uploadBytes => $composableBuilder(
     column: $table.uploadBytes,
     builder: (column) => ColumnOrderings(column),
@@ -3567,6 +3646,11 @@ class $$SubscriptionTableAnnotationComposer
   GeneratedColumn<DateTime> get timestamp =>
       $composableBuilder(column: $table.timestamp, builder: (column) => column);
 
+  GeneratedColumn<int> get profileUpdateIntervalHours => $composableBuilder(
+    column: $table.profileUpdateIntervalHours,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get uploadBytes => $composableBuilder(
     column: $table.uploadBytes,
     builder: (column) => column,
@@ -3635,6 +3719,7 @@ class $$SubscriptionTableTableManager
                 Value<bool> hwidEnabled = const Value.absent(),
                 Value<String?> hwid = const Value.absent(),
                 Value<DateTime> timestamp = const Value.absent(),
+                Value<int?> profileUpdateIntervalHours = const Value.absent(),
                 Value<int?> uploadBytes = const Value.absent(),
                 Value<int?> downloadBytes = const Value.absent(),
                 Value<int?> totalBytes = const Value.absent(),
@@ -3652,6 +3737,7 @@ class $$SubscriptionTableTableManager
                 hwidEnabled: hwidEnabled,
                 hwid: hwid,
                 timestamp: timestamp,
+                profileUpdateIntervalHours: profileUpdateIntervalHours,
                 uploadBytes: uploadBytes,
                 downloadBytes: downloadBytes,
                 totalBytes: totalBytes,
@@ -3671,6 +3757,7 @@ class $$SubscriptionTableTableManager
                 Value<bool> hwidEnabled = const Value.absent(),
                 Value<String?> hwid = const Value.absent(),
                 required DateTime timestamp,
+                Value<int?> profileUpdateIntervalHours = const Value.absent(),
                 Value<int?> uploadBytes = const Value.absent(),
                 Value<int?> downloadBytes = const Value.absent(),
                 Value<int?> totalBytes = const Value.absent(),
@@ -3688,6 +3775,7 @@ class $$SubscriptionTableTableManager
                 hwidEnabled: hwidEnabled,
                 hwid: hwid,
                 timestamp: timestamp,
+                profileUpdateIntervalHours: profileUpdateIntervalHours,
                 uploadBytes: uploadBytes,
                 downloadBytes: downloadBytes,
                 totalBytes: totalBytes,

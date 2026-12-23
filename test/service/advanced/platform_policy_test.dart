@@ -215,6 +215,7 @@ void main() {
         'appScope': 'all',
         'includedAppPackageNames': [],
         'excludedAppPackageNames': [],
+        'tunUidCheckEnabled': false,
       });
       final apple = policy.toJson()['apple'];
       expect(apple['connectWifiSsids'], isEmpty);
@@ -341,6 +342,40 @@ void main() {
       );
     },
   );
+
+  test('strict app split tunneling defaults off and only compiles for Android allowlists', () {
+    final value = {
+      'xrayOutboundInterfaceName': 'Ethernet',
+      'android': <String, Object>{
+        'appScope': 'included',
+        'includedAppPackageNames': ['com.example.included'],
+      },
+    };
+    final legacy = PlatformPolicy.fromJson(value);
+    expect(legacy.toJson()['android']['tunUidCheckEnabled'], false);
+    expect(
+      legacy.toTun(ConnectionPlatform.android).toJson(),
+      isNot(contains('androidTunUidCheck')),
+    );
+
+    final android = value['android'] as Map<String, Object>;
+    android['tunUidCheckEnabled'] = true;
+    for (final scope in ['all', 'included', 'excluded']) {
+      android['appScope'] = scope;
+      final policy = PlatformPolicy.fromJson(
+        PlatformPolicy.fromJson(value).toJson(),
+      );
+      expect(policy.toJson()['android']['tunUidCheckEnabled'], true);
+      for (final platform in ConnectionPlatform.values) {
+        final tun = policy.toTun(platform).toJson();
+        if (platform == ConnectionPlatform.android && scope == 'included') {
+          expect(tun['androidTunUidCheck'], true);
+        } else {
+          expect(tun, isNot(contains('androidTunUidCheck')));
+        }
+      }
+    }
+  });
 
   test(
     'Apple On Demand compiles platform rules in order without changing SSIDs',

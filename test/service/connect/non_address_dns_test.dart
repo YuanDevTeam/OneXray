@@ -108,9 +108,9 @@ void main() {
     () {
       final result = ConnectionCompiler.compile(
         settings: ConnectionSettings(
+          finalExitId: 9,
           smart: SmartRoutingSettings(
             entryCount: 2,
-            finalExitId: 9,
             fragment: true,
             selection: const RoutingSelectionSettings(type: 'leastPing'),
           ),
@@ -153,6 +153,24 @@ void main() {
         (outbound) => outbound['protocol'] == 'loopback',
       ),
       isFalse,
+    );
+
+    final chained = ConnectionCompiler.compile(
+      settings: ConnectionSettings(
+        trafficMode: TrafficMode.allVpn,
+        finalExitId: 9,
+      ),
+      entries: [node(1)],
+      finalExit: node(9),
+      regions: catalog,
+      options: options(),
+    ).config;
+    final chainedDns = (chained['outbounds'] as List).singleWhere(
+      (outbound) => outbound['tag'] == 'dnsOut',
+    );
+    expect(
+      chainedDns['streamSettings']['sockopt']['dialerProxy'],
+      'app-exit-0',
     );
   });
 

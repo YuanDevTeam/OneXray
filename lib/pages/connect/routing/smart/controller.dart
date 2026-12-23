@@ -7,7 +7,6 @@ import 'package:onexray/pages/shared/alert.dart';
 import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
 import 'package:onexray/service/shared/failure.dart';
-import 'package:onexray/pages/connect/routing/smart/exit_picker_controller.dart';
 
 import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/settings.dart';
@@ -16,10 +15,6 @@ import 'package:onexray/service/connect/routing/smart/editor.dart';
 typedef OpenDirectRegions = Future<List<String>?> Function(
   BuildContext context,
   List<String> selectedCodes,
-);
-typedef OpenFinalExit = Future<ServerExitChoice?> Function(
-  BuildContext context,
-  ServerExitPickerParams params,
 );
 
 const _unchangedSmartRoutingValue = Object();
@@ -44,16 +39,13 @@ class SmartRoutingEditorState {
   SmartRoutingEditorState copyWith({
     SmartRoutingEditorDraft? original,
     SmartRoutingSettings? draft,
-    Object? finalExitName = _unchangedSmartRoutingValue,
     Object? error = _unchangedSmartRoutingValue,
     bool? busy,
     int? resetRevision,
   }) => SmartRoutingEditorState(
     original: original ?? this.original,
     draft: draft ?? this.draft,
-    finalExitName: identical(finalExitName, _unchangedSmartRoutingValue)
-        ? this.finalExitName
-        : finalExitName as String?,
+    finalExitName: finalExitName,
     error: identical(error, _unchangedSmartRoutingValue)
         ? this.error
         : error as String?,
@@ -117,7 +109,6 @@ class SmartRoutingEditorController extends PageCubit<SmartRoutingEditorState> {
     emit(
       state.copyWith(
         draft: SmartRoutingSettings(),
-        finalExitName: null,
         error: null,
         resetRevision: state.resetRevision + 1,
       ),
@@ -175,7 +166,8 @@ class SmartRoutingEditorController extends PageCubit<SmartRoutingEditorState> {
       SelectionKind.server =>
         state.original!.selectionName ?? l.prototypeTemporarilyUnavailable,
     };
-    return state.draft.finalExitId == null
+    return state.original!.configuration.connection.configuredFinalExitId ==
+            null
         ? entry
         : '$entry → ${state.finalExitName ?? l.prototypeTemporarilyUnavailable}';
   }
@@ -204,48 +196,6 @@ class SmartRoutingEditorController extends PageCubit<SmartRoutingEditorState> {
           draft: SmartRoutingSettings.fromJson({
             ...state.draft.toJson(),
             'directRegions': selected,
-          }),
-          error: null,
-        ),
-      );
-    } catch (error) {
-      if (context.mounted && _canCompleteSelection(revision)) {
-        emit(
-          state.copyWith(
-            error: AppLocalizations.of(context)!
-                .prototypeTemporarilyUnavailable,
-          ),
-        );
-      }
-    }
-  }
-
-  Future<void> chooseFinalExit(BuildContext context, OpenFinalExit open) async {
-    if (state.busy || state.original == null) return;
-    final revision = _selectionRevision;
-    final selection = state.original!.configuration.connection.selection;
-    final choice = await open(
-      context,
-      ServerExitPickerParams(
-        selectedId: state.draft.finalExitId,
-        excludedIds: {
-          if (selection.kind == SelectionKind.server) selection.id!,
-        },
-      ),
-    );
-    if (!_canCompleteSelection(revision) || choice == null) return;
-    try {
-      final name = await service.serverName(choice.id);
-      if (!_canCompleteSelection(revision)) return;
-      if (choice.id != null && name == null) {
-        throw const FormatException('Final exit is missing');
-      }
-      emit(
-        state.copyWith(
-          finalExitName: name,
-          draft: SmartRoutingSettings.fromJson({
-            ...state.draft.toJson(),
-            'finalExitId': choice.id,
           }),
           error: null,
         ),

@@ -67,16 +67,20 @@ class SmartRoutingEditorService {
         _ => null,
       },
       finalExitName: await serverName(
-        configuration.connection.smart.finalExitId,
+        configuration.connection.configuredFinalExitId,
       ),
     );
   }
 
   Future<String?> serverName(int? id) async {
     if (id == null) return null;
-    final row = await db.coreConfigDao.searchRow(id);
-    if (row == null || row.type != 'outbound') return null;
-    return ResolvedServer.fromRow(row).name;
+    final row = await db.coreConfigDao.searchActiveOutboundRow(id);
+    if (row == null) return null;
+    try {
+      return ResolvedServer.fromRow(row).name;
+    } on FormatException {
+      return null;
+    }
   }
 
   Future<bool> save({
@@ -128,14 +132,6 @@ class SmartRoutingEditorService {
               )
           ? () => _validateRouting(smart)
           : null,
-      writeAssets: () async {
-        if (smart.finalExitId == null) return;
-        if ((connection.selection.kind == SelectionKind.server &&
-                connection.selection.id == smart.finalExitId) ||
-            await serverName(smart.finalExitId) == null) {
-          throw const FormatException('Invalid final exit selection');
-        }
-      },
     );
     return true;
   }
@@ -238,7 +234,6 @@ class SmartRoutingEditorService {
         'entryCount': original.selection.kind == SelectionKind.server
             ? 1
             : value.entryCount,
-        'finalExitId': value.finalExitId,
       };
     }
 

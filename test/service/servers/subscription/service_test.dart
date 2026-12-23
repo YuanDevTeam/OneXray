@@ -405,43 +405,167 @@ void main() {
     expect(downloads, 1);
   });
 
-  test(
-    'global automatic updates refresh all due sources and skip fresh sources',
-    () async {
-      final now = DateTime.now();
-      for (final entry in {
-        'Due A': const Duration(days: 2),
-        'Due B': const Duration(hours: 25),
-        'Fresh': const Duration(hours: 1),
-      }.entries) {
-        await database.subscriptionDao.insertRow(
-          SubscriptionCompanion.insert(
-            name: entry.key,
-            url: 'https://example.com/${Uri.encodeComponent(entry.key)}',
-            timestamp: now.subtract(entry.value),
+  for (final useProvider in [true, false]) {
+    test(
+      'automatic updates with provider intervals ${useProvider ? "on" : "off"}',
+      () async {
+        final now = DateTime.now();
+        for (final (name, age, hours) in [
+          ('Due', const Duration(hours: 25), null),
+          ('Fresh', const Duration(hours: 1), null),
+          ('Hourly', const Duration(hours: 1), 1),
+          ('Not yet', const Duration(minutes: 58), 1),
+          ('Twice daily', const Duration(hours: 13), 12),
+          ('Weekly', const Duration(days: 2), 168),
+        ]) {
+          await database.subscriptionDao.insertRow(
+            SubscriptionCompanion.insert(
+              name: name,
+              url: 'https://example.com/${Uri.encodeComponent(name)}',
+              timestamp: now.subtract(age),
+              profileUpdateIntervalHours: Value(hours),
+            ),
+          );
+        }
+        final downloads = <String>[];
+        final service = _service(database, (input) async {
+          downloads.add(input.name);
+          return SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.success,
+            rows: [_node(input.name)],
+          );
+        });
+        final settings = AutoUpdateState()
+          ..subscriptionEnabled = false
+          ..useServerSubscriptionInterval = useProvider
+          ..subscriptionInterval = AutoUpdateInterval.oneDay;
+
+        await service.refreshOutdatedSubscription(autoUpdateState: settings);
+        expect(downloads, isEmpty);
+
+        settings.subscriptionEnabled = true;
+        await service.refreshOutdatedSubscription(autoUpdateState: settings);
+        expect(
+          downloads,
+          unorderedEquals(
+            useProvider ? ['Due', 'Hourly', 'Twice daily'] : ['Due', 'Weekly'],
           ),
         );
-      }
-      final downloads = <String>[];
-      final service = _service(database, (input) async {
-        downloads.add(input.name);
-        return SubscriptionLoadResult(
-          status: SubscriptionUpdateResult.success,
-          rows: [_node(input.name)],
-        );
-      });
-      final settings = AutoUpdateState()
-        ..subscriptionEnabled = true
-        ..subscriptionInterval = AutoUpdateInterval.oneDay;
 
-      await service.refreshOutdatedSubscription(autoUpdateState: settings);
-      expect(downloads, unorderedEquals(['Due A', 'Due B']));
+        downloads.clear();
+        await service.refreshOutdatedSubscription(autoUpdateState: settings);
+        expect(downloads, isEmpty);
+      },
+    );
+  }
 
-      downloads.clear();
-      await service.refreshOutdatedSubscription(autoUpdateState: settings);
-      expect(downloads, isEmpty);
-    },
-  );
+  test('hourly provider interval stays on schedule across slow downloads and timer jitter', () async {
+    var clock = DateTime(2026, 12, 23, 10, 0, 0);
+    final id = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Hourly',
+        url: 'https://example.com/hourly',
+        timestamp: clock.subtract(const Duration(hours: 1)),
+        profileUpdateIntervalHours: const Value(1),
+      ),
+    );
+    var downloads = 0;
+    final service = _service(database, (input) async {
+      downloads++;
+      clock = clock.add(const Duration(seconds: 90));
+      return SubscriptionLoadResult(
+        status: SubscriptionUpdateResult.success,
+        rows: [_node(input.name)],
+        profileUpdateIntervalHours: 1,
+      );
+    }, now: () => clock);
+    final settings = AutoUpdateState()
+      ..subscriptionEnabled = true
+      ..useServerSubscriptionInterval = true
+      ..subscriptionInterval = AutoUpdateInterval.oneDay;
+
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, 1);
+    expect(
+      (await database.subscriptionDao.searchRow(id))!.timestamp,
+      DateTime(2026, 12, 23, 10, 0, 0),
+    );
+
+    // Next hourly timer fires 5 seconds early relative to the first check.
+    clock = DateTime(2026, 12, 23, 10, 59, 55);
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, 2);
+    expect(
+      (await database.subscriptionDao.searchRow(id))!.timestamp,
+      DateTime(2026, 12, 23, 10, 59, 55),
+    );
+
+    // 58 minutes later is still not due.
+    clock = DateTime(2026, 12, 23, 11, 57, 55);
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, 2);
+  });
+
+  test('sequential automatic refreshes record each subscription start time independently', () async {
+    var clock = DateTime(2026, 12, 23, 10, 0, 0);
+    final firstId = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Slow First',
+        url: 'https://example.com/first',
+        timestamp: clock.subtract(const Duration(hours: 1)),
+        profileUpdateIntervalHours: const Value(1),
+      ),
+    );
+    final secondId = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Second',
+        url: 'https://example.com/second',
+        timestamp: clock.subtract(const Duration(hours: 1)),
+        profileUpdateIntervalHours: const Value(1),
+      ),
+    );
+    final downloads = <String>[];
+    final service = _service(database, (input) async {
+      downloads.add(input.name);
+      clock = clock.add(
+        input.name == 'Slow First'
+            ? const Duration(minutes: 3)
+            : const Duration(seconds: 20),
+      );
+      return SubscriptionLoadResult(
+        status: SubscriptionUpdateResult.success,
+        rows: [_node(input.name)],
+        profileUpdateIntervalHours: 1,
+      );
+    }, now: () => clock);
+    final settings = AutoUpdateState()
+      ..subscriptionEnabled = true
+      ..useServerSubscriptionInterval = true
+      ..subscriptionInterval = AutoUpdateInterval.oneDay;
+
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, ['Slow First', 'Second']);
+    expect(
+      (await database.subscriptionDao.searchRow(firstId))!.timestamp,
+      DateTime(2026, 12, 23, 10, 0, 0),
+    );
+    expect(
+      (await database.subscriptionDao.searchRow(secondId))!.timestamp,
+      DateTime(2026, 12, 23, 10, 3, 0),
+    );
+
+    // At 11:00, Slow First is due again, while Second (started at 10:03) is not.
+    downloads.clear();
+    clock = DateTime(2026, 12, 23, 11, 0, 0);
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, ['Slow First']);
+
+    // At 11:03, Second reaches its 1-hour interval and refreshes.
+    downloads.clear();
+    clock = DateTime(2026, 12, 23, 11, 3, 0);
+    await service.refreshOutdatedSubscription(autoUpdateState: settings);
+    expect(downloads, ['Second']);
+  });
 
   test('saving source form invalidates an earlier in-flight refresh', () async {
     final source = await _source(database);
@@ -1091,6 +1215,7 @@ SubscriptionService _service(
   Future<SubscriptionLoadResult> Function(SubscriptionInput) loadRows, {
   SubscriptionReferenceReader? readReferences,
   List<int>? pings,
+  DateTime Function()? now,
 }) => SubscriptionService.forTesting(
   database: database,
   loadRows: loadRows,
@@ -1098,6 +1223,7 @@ SubscriptionService _service(
     pings?.add(id);
   },
   readReferences: readReferences ?? () => const SubscriptionNodeReferences(),
+  now: now,
 );
 
 Future<SubscriptionData> _source(AppDatabase database) async {

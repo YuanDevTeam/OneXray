@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.net.ConnectivityManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Binder
@@ -420,7 +421,7 @@ class OneVpnService : VpnService() {
         XLog.d("OneVpnService: runTun tunnel = null")
         val builder = Builder()
         val tun = requireNotNull(request.tun) { "missing TUN config" }
-        setPerAppVpn(tun, builder)
+        val admission = setPerAppVpn(tun, builder)
         setIPAndDns(tun, builder)
 
         val establishedTunnel = builder.establish()
@@ -438,7 +439,7 @@ class OneVpnService : VpnService() {
         }
         controller.attach(this)
         configureDNS(tun)
-        runXray(coreInvokeText, establishedTunnel, generation, request.metricsPort)
+        runXray(coreInvokeText, establishedTunnel, generation, request.metricsPort, admission)
     }
 
     private fun configureDNS(tun: TunJson) {
@@ -466,27 +467,39 @@ class OneVpnService : VpnService() {
         }
     }
 
-    private fun setPerAppVpn(tun: TunJson, builder: Builder) {
-        tun.perAppVPNMode?.let {
-            when (it) {
-                PerAppVPNMode.ALLOW -> addAllowedApplication(tun.allowAppList, builder)
-                PerAppVPNMode.DISALLOW -> addDisallowedApplication(tun.disallowAppList, builder)
+    private fun setPerAppVpn(tun: TunJson, builder: Builder): AndroidTunUidAdmission? =
+        when (tun.perAppVPNMode) {
+            PerAppVPNMode.ALLOW -> {
+                val allowedUids = addAllowedApplications(tun.allowAppList, builder)
+                if (tun.androidTunUidCheck == true) {
+                    val connectivity = requireNotNull(getSystemService(ConnectivityManager::class.java)) {
+                        "Android connection owner lookup is unavailable"
+                    }
+                    AndroidTunUidAdmission(allowedUids, connectivity::getConnectionOwnerUid)
+                } else {
+                    null
+                }
             }
+            PerAppVPNMode.DISALLOW -> {
+                addDisallowedApplication(tun.disallowAppList, builder)
+                null
+            }
+            null -> null
         }
-    }
 
-    private fun addAllowedApplication(appList: List<String>?, builder: Builder) {
-        var allowed = 0
+    private fun addAllowedApplications(appList: List<String>?, builder: Builder): Set<Int> {
+        val allowedUids = mutableSetOf<Int>()
         for (appPackage in appList.orEmpty().distinct()) {
             try {
-                packageManager.getPackageInfo(appPackage, 0)
+                val uid = packageManager.getPackageUid(appPackage, 0)
                 builder.addAllowedApplication(appPackage)
-                allowed++
+                allowedUids.add(uid)
             } catch (_: PackageManager.NameNotFoundException) {
             }
         }
         // No addAllowedApplication calls would otherwise mean every installed app.
-        require(allowed > 0) { "Select at least one installed app before connecting" }
+        require(allowedUids.isNotEmpty()) { "Select at least one installed app before connecting" }
+        return allowedUids
     }
 
     private fun addDisallowedApplication(appList: List<String>?, builder: Builder) {
@@ -508,6 +521,7 @@ class OneVpnService : VpnService() {
         establishedTunnel: ParcelFileDescriptor,
         generation: Int,
         metricsPort: String?,
+        admission: AndroidTunUidAdmission?,
     ) {
         scope.launch {
             try {
@@ -522,6 +536,7 @@ class OneVpnService : VpnService() {
                     }
                     check(!isXrayRunning()) { "The previous Xray instance is still running" }
                     RuntimeLogFiles.clear(File(filesDir, "run"))
+                    LibXray.setTunFlowAdmission(admission)
                     LibXray.invoke(requestJson)
                 }
                 validateRunXrayResult(result)
@@ -561,8 +576,12 @@ class OneVpnService : VpnService() {
 
     private fun stopXray() {
         synchronized(coreLifecycleLock) {
-            val request = LibXrayInvokeRequest(method = LibXrayMethod.STOP_XRAY)
-            validateRunXrayResult(LibXray.invoke(JsonTool.json.encodeToString(request)))
+            try {
+                val request = LibXrayInvokeRequest(method = LibXrayMethod.STOP_XRAY)
+                validateRunXrayResult(LibXray.invoke(JsonTool.json.encodeToString(request)))
+            } finally {
+                LibXray.setTunFlowAdmission(null)
+            }
         }
     }
 

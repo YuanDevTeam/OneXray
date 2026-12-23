@@ -31,6 +31,7 @@ class TunJson {
   String? perAppVPNMode;
   List<String>? allowAppList;
   List<String>? disallowAppList;
+  bool? androidTunUidCheck;
 
   TunJson(
     this.tunIPv4,
@@ -51,8 +52,9 @@ class TunJson {
     this.onDemandRules,
     this.perAppVPNMode,
     this.allowAppList,
-    this.disallowAppList,
-  );
+    this.disallowAppList, {
+    this.androidTunUidCheck,
+  });
 
   factory TunJson.fromJson(Map<String, dynamic> json) =>
       _$TunJsonFromJson(json);

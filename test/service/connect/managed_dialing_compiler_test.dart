@@ -178,11 +178,8 @@ void main() {
         final exit = _node(9, 'remote-exit.example');
         final compiled = ConnectionCompiler.compile(
           settings: ConnectionSettings(
-            smart: SmartRoutingSettings(
-              finalExitId: exit.id,
-              fragment: true,
-              fakeDns: true,
-            ),
+            finalExitId: exit.id,
+            smart: SmartRoutingSettings(fragment: true, fakeDns: true),
           ),
           entries: [entry],
           finalExit: exit,
@@ -554,11 +551,8 @@ void main() {
     final before = [entry.outbound, exit.outbound];
     final compiled = ConnectionCompiler.compile(
       settings: ConnectionSettings(
-        smart: SmartRoutingSettings(
-          finalExitId: 9,
-          fragment: true,
-          fakeDns: true,
-        ),
+        finalExitId: 9,
+        smart: SmartRoutingSettings(fragment: true, fakeDns: true),
       ),
       entries: [entry],
       finalExit: exit,
@@ -787,7 +781,7 @@ void main() {
     );
     final before = [entry.outbound, exit.outbound];
     final config = ConnectionCompiler.compile(
-      settings: ConnectionSettings(smart: SmartRoutingSettings(finalExitId: 9)),
+      settings: ConnectionSettings(finalExitId: 9),
       entries: [entry],
       finalExit: exit,
       regions: catalog,
@@ -805,6 +799,30 @@ void main() {
     _expectBootstrap(config, ['entry.example', 'exit-peer.example']);
     expect([entry.outbound, exit.outbound], before);
   });
+
+  test(
+    'All VPN final exit applies physical dialing and bootstrap only to entry',
+    () {
+      final entry = _node(1, 'entry.example');
+      final exit = _node(9, 'exit.example');
+      final config = ConnectionCompiler.compile(
+        settings: ConnectionSettings(
+          trafficMode: TrafficMode.allVpn,
+          finalExitId: 9,
+        ),
+        entries: [entry],
+        finalExit: exit,
+        regions: catalog,
+        options: _options(dialing: _happyEyeballs),
+      ).config;
+      final outer = _outbound(config, 'app-exit-0');
+      final inner = _outbound(config, 'app-entry-0');
+      expect(_socket(outer), {'dialerProxy': 'app-entry-0'});
+      expect(_socket(inner)['domainStrategy'], 'UseIP');
+      expect(_socket(inner)['happyEyeballs'], {'tryDelayMs': 250});
+      _expectBootstrap(config, ['entry.example']);
+    },
+  );
 }
 
 RuntimeOptions _options({

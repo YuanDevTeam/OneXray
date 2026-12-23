@@ -38,9 +38,10 @@ App 保留自身名称、资产数量/交换格式、文件链接安全、事务
 可选最低延迟使用 `leastPing`；只有本次连接至少两条代理链时才启动观察，并在用户规则末尾为托管
 `tunIn` 和已启用的 `app-lan-proxy` 添加代理兜底。其 fallback 为第一条完整代理链，无结果或全失败
 仍尝试代理，由实际请求报告错误，不自动直连；单节点保留偏好但不额外探测。不为选路额外增加 loopback。
-无最终出口时接入节点按顺序位于最顶部；智能路由有最终出口时，每条接入各生成出口副本，
+无最终出口时接入节点按顺序位于最顶部；普通连接计划设置最终出口时（适用于智能路由、全部使用 VPN、常规与高级自定义路由），每条接入各生成出口副本，
 副本的 `dialerProxy` 指向对应接入，出口副本按顺序置顶，接入节点随后。
-balancer 选择这些完整链路，接入选择排除最终出口；自定义路由不绑定具体节点或最终出口。
+balancer 选择这些完整链路，接入选择排除最终出口；自定义路由文件本身不绑定、不导出具体节点或最终出口。
+个人 Raw JSON 与提供方完整配置不应用最终出口，但保留已保存偏好供返回普通计划时复用。
 系统出站随后追加，固定 tag 为 `direct`、`block`、`dnsOut`。
 普通出站先移除原 settings/sockopt 的 `domainStrategy`，再按有效 [服务器拨号](#服务器拨号) 策略生成物理连接设置；
 Raw 用户字段不适用此删减。
@@ -172,7 +173,7 @@ Alive 只表示探测 URL 的 HTTP 可达性，不表示 Netflix 解锁、AI 服
 开启时使用 `protocol: freedom`、`tag: fragment` 的辅助出站；新生成的默认配置使用
 `streamSettings.finalmask.tcp` 中的 `type: fragment`，其 settings 为
 `packets: tlshello`、`length: 100-200`、`delay: 10-20`。
-运行把接入节点接到该出站；智能最终出口链路保持 `最终出口 → 接入 → fragment`，balancer 仍选择完整链路。
+运行把接入节点接到该出站；设置最终出口时链路保持 `最终出口 → 接入 → fragment`，balancer 仍选择完整链路。
 Windows/Linux 的 fragment 物理连接使用当前会话的自动出口。
 
 常规路由导入后保留辅助出站的自定义参数，编辑其他字段不重写它们。
@@ -235,8 +236,8 @@ Observatory、direct/block、DNS 和资产路径，再由 libXray 构造验证�
 
 高级模板保留 Map，类型存于 `RoutingProfile.advanced`，不嵌入 JSON；共享名称、数量和保存流程。
 outbounds 以 1–3 个连续空槽开始，后续只开放 freedom/blackhole/dns/loopback 辅助出站。
-运行以真实节点替换槽并置顶，随后用户辅助出站，最后 App direct/block；固定节点选择替换整个槽区。
-App 添加 proxy balancer、完整 selector 与运行观测范围。模板有限开放 strategy.type 的
+运行以真实节点替换槽并置顶（设置最终出口时，出口副本置顶、接入节点随后且接入可选 Fragment），随后用户辅助出站，最后 App direct/block；固定节点选择替换整个槽区。
+App 添加 proxy balancer、完整 selector 与运行观测范围（有最终出口时指向完整出口链路）。模板有限开放 strategy.type 的
 roundRobin/leastPing，以及 observatory 的探测 URL/interval/concurrency；selector/fallback/subjectSelector
 仍由 App 生成，不能定义任意额外 balancer。轮询 direct 回退，最低延迟回退首条完整代理链。
 模板不能定义 direct/block/proxy 或引用内部 app-entry/app-exit tag，dialerProxy 不支持 balancer。

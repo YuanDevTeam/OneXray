@@ -179,6 +179,15 @@ class _AndroidVpnPageState extends State<AndroidVpnPage> {
                     ),
                   ),
                 ],
+                if (included)
+                  PolicyToggle(
+                    key: const ValueKey('android-tun-uid-check'),
+                    controller: controller,
+                    section: 'android',
+                    field: 'tunUidCheckEnabled',
+                    title: l.androidTunUidCheckTitle,
+                    subtitle: l.androidTunUidCheckDescription,
+                  ),
                 if (widget.openAutomation != null) ...[
                   const SizedBox(height: 24),
                   SettingRow(

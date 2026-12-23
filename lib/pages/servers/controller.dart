@@ -310,8 +310,7 @@ class ServersController extends PageCubit<ServersPageState>
 
   bool exitConflict(CoreConfigData row) =>
       catalog.outboundEligible(row) &&
-      configuration.connection.trafficMode == TrafficMode.smart &&
-      configuration.connection.smart.finalExitId == row.id;
+      configuration.connection.configuredFinalExitId == row.id;
 
   bool chosen(CoreConfigData row) => selected(ServerSelection.server(row.id));
 
@@ -460,18 +459,20 @@ class ServersController extends PageCubit<ServersPageState>
     try {
       final current = await coordinator.configuration;
       if (!context.mounted || !isPageActive) return;
+      Future<void> validate() => assets.validateSelection(selection);
+
       if (!current.connection.expert &&
           jsonEncode(current.connection.selection.toJson()) ==
               jsonEncode(selection.toJson())) {
-        await run(context, () => assets.validateSelection(selection));
+        await run(context, validate);
         return;
       }
       final saved = await applyConnectionChange(
         context,
         coordinator,
         {'selection': selection.toJson(), 'expert': false},
-        validateAssets: () => assets.validateSelection(selection),
-        writeAssets: () => assets.validateSelection(selection),
+        validateAssets: validate,
+        writeAssets: validate,
         label: (next) =>
             selectionName(AppLocalizations.of(context)!, next.selection),
       );
