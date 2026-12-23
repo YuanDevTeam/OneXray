@@ -321,7 +321,12 @@ class PolicyEditorService {
         'excluded' => List<String>.from(android['excludedAppPackageNames']),
         _ => <String>[],
       }..sort();
-      result['android'] = {'scope': scope, 'packages': packages};
+      result['android'] = {
+        'scope': scope,
+        'packages': packages,
+        if (scope == 'included')
+          'tunUidCheckEnabled': android['tunUidCheckEnabled'],
+      };
     } else if (platform == ConnectionPlatform.ios ||
         platform == ConnectionPlatform.macos) {
       final tun = policy.toTun(platform).toJson();

@@ -757,6 +757,8 @@
   "prototypeSelectedAppsBypassVpn": "所选应用不使用 VPN。",
   "prototypeAppsUsingVpn": "使用 VPN 的应用",
   "prototypeAppsBypassingVpn": "不使用 VPN 的应用",
+  "androidTunUidCheckTitle": "严格应用分流",
+  "androidTunUidCheckDescription": "拦截 Android 无法确认属于所选应用的 VPN 连接。",
   "prototypeNoAppsSelected": "尚未选择应用",
   "prototypeSelectApps": "选择应用",
   "prototypeChooseAppsUseVpn": "选择使用 VPN 的应用",

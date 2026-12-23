@@ -757,6 +757,8 @@
     "prototypeSelectedAppsBypassVpn": "برنامه‌های انتخاب‌شده بدون VPN متصل می‌شوند.",
     "prototypeAppsUsingVpn": "برنامه‌های استفاده‌کننده از VPN",
     "prototypeAppsBypassingVpn": "برنامه‌های مستثنا از VPN",
+    "androidTunUidCheckTitle": "تونل‌زنی تفکیکی سخت‌گیرانهٔ برنامه‌ها",
+    "androidTunUidCheckDescription": "اگر Android نتواند تأیید کند که اتصال متعلق به یکی از برنامه‌های انتخاب‌شده است، آن اتصال VPN مسدود می‌شود.",
     "prototypeNoAppsSelected": "برنامه‌ای انتخاب نشده",
     "prototypeSelectApps": "انتخاب برنامه‌ها",
     "prototypeChooseAppsUseVpn": "برنامه‌هایی را که از VPN استفاده می‌کنند انتخاب کنید",

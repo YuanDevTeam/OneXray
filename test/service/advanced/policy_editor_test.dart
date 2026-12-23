@@ -934,6 +934,7 @@ void main() {
         'appScope': 'included',
         'includedAppPackageNames': [],
         'excludedAppPackageNames': ['com.example.excluded'],
+        'tunUidCheckEnabled': false,
       });
       expect(
         () => stored.policy.toTun(ConnectionPlatform.android),
@@ -1037,6 +1038,29 @@ void main() {
       );
     },
   );
+
+  test('strict app split tunneling only changes active Android allowlists', () {
+    for (final scope in ['all', 'included', 'excluded']) {
+      final original = PlatformPolicy.fromJson({
+        'android': {
+          'appScope': scope,
+          'includedAppPackageNames': ['com.example.included'],
+        },
+      });
+      final changed = original.toJson();
+      changed['android']['tunUidCheckEnabled'] = true;
+      for (final platform in ConnectionPlatform.values) {
+        expect(
+          PolicyEditorService.sameRuntime(
+            original,
+            PlatformPolicy.fromJson(changed),
+            platform,
+          ),
+          platform != ConnectionPlatform.android || scope != 'included',
+        );
+      }
+    }
+  });
 
   test('VPN icon changes require reconnect only while effective on iOS', () {
     for (final captureAll in [false, true]) {

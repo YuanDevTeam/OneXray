@@ -757,6 +757,8 @@
   "prototypeSelectedAppsBypassVpn": "Выбранные приложения обходят VPN.",
   "prototypeAppsUsingVpn": "Приложения через VPN",
   "prototypeAppsBypassingVpn": "Приложения в обход VPN",
+  "androidTunUidCheckTitle": "Строгое раздельное туннелирование приложений",
+  "androidTunUidCheckDescription": "Блокирует VPN-соединения, если Android не может подтвердить, что они принадлежат выбранному приложению.",
   "prototypeNoAppsSelected": "Приложения не выбраны",
   "prototypeSelectApps": "Выбрать приложения",
   "prototypeChooseAppsUseVpn": "Выберите приложения для работы через VPN",

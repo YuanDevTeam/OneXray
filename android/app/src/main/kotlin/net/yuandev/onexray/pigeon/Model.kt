@@ -40,6 +40,7 @@ data class TunJson(
     val perAppVPNMode: PerAppVPNMode?,
     val allowAppList: List<String>?,
     val disallowAppList: List<String>?,
+    val androidTunUidCheck: Boolean? = null,
 )
 
 @Serializable

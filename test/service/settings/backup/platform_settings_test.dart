@@ -26,6 +26,7 @@ void main() {
         'net.example.missing',
       ],
       'excludedAppPackageNames': ['net.example.excluded'],
+      'tunUidCheckEnabled': true,
     },
     'apple': {
       'captureAllTraffic': true,
@@ -197,6 +198,7 @@ void main() {
       settings.validate(document);
       final restored = settings.restore(document, source).toJson();
       expect(restored['android']['appScope'], 'included');
+      expect(restored['android']['tunUidCheckEnabled'], true);
       expect(restored['android']['includedAppPackageNames'], [
         'net.example.other-device',
       ]);

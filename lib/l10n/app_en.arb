@@ -2141,6 +2141,8 @@
   "@prototypeAppsBypassingVpn": {
     "description": "Approved prototype copy: Apps bypassing the VPN"
   },
+  "androidTunUidCheckTitle": "Strict app split tunneling",
+  "androidTunUidCheckDescription": "Blocks VPN connections Android cannot verify as belonging to a selected app.",
   "prototypeNoAppsSelected": "No apps selected",
   "@prototypeNoAppsSelected": {
     "description": "Approved prototype copy: No apps selected"

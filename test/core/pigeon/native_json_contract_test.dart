@@ -30,6 +30,7 @@ void main() {
       'allow',
       ['app.allowed'],
       ['app.disallowed'],
+      androidTunUidCheck: true,
     );
     final request = StartVpnRequest(
       tun,
@@ -60,6 +61,7 @@ void main() {
       'perAppVPNMode',
       'allowAppList',
       'disallowAppList',
+      'androidTunUidCheck',
     });
     expect(TunJson.fromJson(tun.toJson()).toJson(), tun.toJson());
     expect(request.toJson().keys.toSet(), {
