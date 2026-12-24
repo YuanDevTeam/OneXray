@@ -2263,6 +2263,13 @@ void main() {
       ),
       ['nextPagePath'],
     );
+    expect(
+      labels(
+        '{"protocol":"vmess","settings":{"security":"|"}}',
+        JsonEditorKind.outbound,
+      ),
+      ['auto', 'aes-128-gcm', 'chacha20-poly1305'],
+    );
   });
 
   test('discovers later definitions and escapes inserted tag contents', () {

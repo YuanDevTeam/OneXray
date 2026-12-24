@@ -1524,7 +1524,7 @@ class JsonEditing {
     if (field == 'security' &&
         !managed &&
         _outboundSettingsProtocol(parent, kind, shape) == 'vmess') {
-      return const ['auto', 'aes-128-gcm', 'chacha20-poly1305', 'none', 'zero'];
+      return const ['auto', 'aes-128-gcm', 'chacha20-poly1305'];
     }
     if (field == 'domainStrategy') {
       if (_matches(parent, ['routing'])) {
