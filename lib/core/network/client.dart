@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:onexray/core/errors/failure.dart';
+import 'package:onexray/core/network/constants.dart';
 import 'package:onexray/core/network/model.dart';
+import 'package:onexray/core/proxy/host.dart';
 import 'package:onexray/core/tools/logger.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -15,23 +18,122 @@ class NetClient {
   NetClient._internal()
     : _downloadClient = Dio(
         BaseOptions(
-          connectTimeout: Duration(seconds: 10),
-          receiveTimeout: Duration(seconds: 60),
+          connectTimeout: const Duration(seconds: 10),
+          receiveTimeout: const Duration(seconds: 60),
         ),
-      );
+      ),
+      _activeProxyPortListenable =
+          DesktopProxyHost().activeProxyPortListenable {
+    _attachProxyAdapter(_activeProxyPortListenable!);
+  }
 
   @visibleForTesting
-  NetClient.forTesting(Dio client)
+  NetClient.forTesting(Dio client, {ValueListenable<int?>? activeProxyPort})
     : _downloadClient = client,
-      _initFuture = Future.value();
+      _activeProxyPortListenable = activeProxyPort,
+      _initFuture = Future.value() {
+    if (activeProxyPort != null) {
+      _attachProxyAdapter(activeProxyPort);
+    }
+  }
 
   //========================
   final Dio _downloadClient;
+  final ValueListenable<int?>? _activeProxyPortListenable;
 
   Future<void>? _initFuture;
 
   String get downloadUserAgent =>
       _downloadClient.options.headers['User-Agent']?.toString() ?? '';
+
+  /// Creates an [HttpClient] that automatically routes non-loopback requests
+  /// through the active desktop local proxy when Proxy mode is running.
+  HttpClient createHttpClient({
+    Duration? connectionTimeout,
+    Duration? idleTimeout,
+  }) {
+    final client = HttpClient();
+    if (connectionTimeout != null) {
+      client.connectionTimeout = connectionTimeout;
+    }
+    if (idleTimeout != null) {
+      client.idleTimeout = idleTimeout;
+    }
+    client.findProxy = (uri) =>
+        resolveProxy(uri, activeProxyPort: _activeProxyPortListenable?.value);
+    return client;
+  }
+
+  static bool isLoopbackHost(String host) {
+    var normalized = host.trim().toLowerCase();
+    if (normalized.isEmpty) return true;
+    if (normalized.startsWith('[') && normalized.endsWith(']')) {
+      normalized = normalized.substring(1, normalized.length - 1);
+    }
+    final zoneIndex = normalized.indexOf('%');
+    if (zoneIndex != -1) {
+      normalized = normalized.substring(0, zoneIndex);
+    }
+    while (normalized.endsWith('.')) {
+      normalized = normalized.substring(0, normalized.length - 1);
+    }
+    if (normalized.isEmpty ||
+        normalized == 'localhost' ||
+        normalized.endsWith('.localhost')) {
+      return true;
+    }
+    final address = InternetAddress.tryParse(normalized);
+    if (address == null) return false;
+    if (address.isLoopback) return true;
+    final raw = address.rawAddress;
+    if (address.type == InternetAddressType.IPv4) {
+      return raw.length == 4 && raw[0] == 127;
+    }
+    // IPv4-mapped IPv6 loopback (::ffff:127.0.0.0/104).
+    return raw.length == 16 &&
+        raw.sublist(0, 10).every((byte) => byte == 0) &&
+        raw[10] == 0xff &&
+        raw[11] == 0xff &&
+        raw[12] == 127;
+  }
+
+  static String resolveProxy(
+    Uri uri, {
+    int? activeProxyPort,
+    String Function(Uri uri)? environmentProxy,
+  }) {
+    if (isLoopbackHost(uri.host)) {
+      return 'DIRECT';
+    }
+    if (activeProxyPort != null &&
+        activeProxyPort > 0 &&
+        activeProxyPort <= 65535) {
+      return 'PROXY ${NetConstants.proxyHost}:$activeProxyPort';
+    }
+    return (environmentProxy ?? HttpClient.findProxyFromEnvironment)(uri);
+  }
+
+  void _attachProxyAdapter(ValueListenable<int?> listenable) {
+    _downloadClient.httpClientAdapter = _buildHttpClientAdapter();
+    listenable.addListener(_handleActiveProxyPortChanged);
+  }
+
+  IOHttpClientAdapter _buildHttpClientAdapter() => IOHttpClientAdapter(
+    createHttpClient: () =>
+        createHttpClient(idleTimeout: const Duration(seconds: 3)),
+  );
+
+  void _handleActiveProxyPortChanged() {
+    final previous = _downloadClient.httpClientAdapter;
+    _downloadClient.httpClientAdapter = _buildHttpClientAdapter();
+    previous.close(force: false);
+  }
+
+  @visibleForTesting
+  void disposeForTesting() {
+    _activeProxyPortListenable?.removeListener(_handleActiveProxyPortChanged);
+    _downloadClient.httpClientAdapter.close(force: true);
+  }
 
   Future<void> asyncInit() {
     return _initFuture ??= _initialize();

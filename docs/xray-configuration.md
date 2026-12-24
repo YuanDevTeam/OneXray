@@ -409,6 +409,7 @@ LAN 共享保持独立入口。高级模板、Raw 与提供方完整图只适配
 代理的 App 缺省 DNS 与节点域名引导解析独立于 TUN 草稿，使用既有默认 resolver；显式 Raw/提供方 DNS 保留原值。
 WireGuard 在代理运行副本使用 `noKernelTun: true`，防止已有 NET_ADMIN 触发内核 TUN；Raw/完整图显式要求 kernel TUN 时报告不兼容，不改写原文。
 代理只覆盖显式使用入口或遵从系统代理的应用，不承诺全部 UDP、DNS 或任意应用均被接管。
+桌面代理激活期间，App 自身通过 `NetClient` 与 Geodata 下载发起的非 loopback HTTP/HTTPS 请求（含 Windows EXE 更新检查与安装包下载、订阅更新、Geodata 更新）自动经由当前本地代理出口，并按当前路由规则分流；本地 metrics 与首次引导地区探测仍保持直连。
 
 macOS 普通版与 SE 使用同一套 Swift helper 源码，通过私有 socketpair 控制现有 libXray API；Runner 的测速/构造校验使用自身 libXray，不与长驻 Core 同进程重叠。
 TUN 的 `run/start.json` 与代理的 `run/proxy-start.json` 独立保存，互不覆盖；代理结束后保留的系统 VPN profile 仍使用上一次有效 TUN 输入。

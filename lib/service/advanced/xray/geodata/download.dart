@@ -37,6 +37,7 @@ Future<GeoDataDownloadResult> downloadGeoData(
   onProgress: onProgress,
   validators: validators,
   resolveUri: GeoDataInput.httpsUri,
+  netClient: NetClient(),
 );
 
 @visibleForTesting
@@ -46,12 +47,14 @@ Future<GeoDataDownloadResult> downloadGeoDataForTesting(
   GeoDataDownloadProgress? onProgress,
   GeoDataHttpValidators? validators,
   Uri Function(String value)? resolveUri,
+  NetClient? netClient,
 }) => _downloadGeoData(
   url,
   destination,
   onProgress: onProgress,
   validators: validators,
   resolveUri: resolveUri ?? GeoDataInput.httpsUri,
+  netClient: netClient ?? NetClient(),
 );
 
 Future<GeoDataDownloadResult> _downloadGeoData(
@@ -60,21 +63,23 @@ Future<GeoDataDownloadResult> _downloadGeoData(
   required GeoDataDownloadProgress? onProgress,
   required GeoDataHttpValidators? validators,
   required Uri Function(String value) resolveUri,
+  required NetClient netClient,
 }) async {
   var uri = resolveUri(url);
   final requestEtag = _sanitizeEtag(validators?.etag);
   final requestLastModified = _sanitizeHeaderValue(validators?.lastModified);
   final conditional = requestEtag != null || requestLastModified != null;
-  await NetClient().asyncInit();
+  await netClient.asyncInit();
   for (var redirects = 0; redirects <= 5; redirects++) {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 10);
+    final client = netClient.createHttpClient(
+      connectionTimeout: const Duration(seconds: 10),
+    );
     try {
       final request = await client.getUrl(uri);
       request.followRedirects = false;
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        NetClient().downloadUserAgent,
+        netClient.downloadUserAgent,
       );
       if (requestEtag != null) {
         request.headers.set(HttpHeaders.ifNoneMatchHeader, requestEtag);
