@@ -584,7 +584,7 @@
   "prototypeNoDirectRegions": "未选择直连地区",
   "prototypeMoreRegions": "{name}等 {count} 个地区",
   "prototypeAutomaticEntryServers": "自动接入节点",
-  "prototypeAutomaticEntryServersHint": "已有成功延迟优先；未测或测速失败的节点仍可选择。",
+  "prototypeAutomaticEntryServersHint": "已有成功延迟优先；未测或测速失败的节点仍可选择。可用节点不足时将自动使用全部可用节点。",
   "prototypeVpnFinalExit": "VPN 最终出口",
   "prototypeVpnFinalExitHint": "可选。VPN 流量最终通过这台固定服务器访问互联网。",
   "prototypeNotSet": "未设置",
@@ -1008,7 +1008,7 @@
       }
     }
   },
-  "connectionRequiredEntries": "需要 {count} 个接入节点",
+  "connectionRequiredEntries": "{count, plural, =1 {1 个接入节点} other {最多 {count} 个接入节点}}",
   "@connectionRequiredEntries": {
     "placeholders": {
       "count": {

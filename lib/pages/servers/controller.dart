@@ -139,15 +139,18 @@ class ServersPageState {
 class ServersController extends PageCubit<ServersPageState>
     with ServerLabels, ServerGroups {
   static const mainListTestGroupId = 'main-list';
+  static const allSourcesPendingKey = 'sources:all';
 
   ServersController({
     AppDatabase? database,
     ConnectionCoordinator? coordinator,
     ServerAssetService? assets,
     PingService? ping,
+    SubscriptionService? subscriptions,
   }) : db = database ?? AppDatabase(),
        coordinator = coordinator ?? ConnectionCoordinator.instance,
        _ping = ping ?? PingService(),
+       _subscriptionsService = subscriptions ?? SubscriptionService(),
        super(ServersPageState()) {
     this.assets =
         assets ??
@@ -249,6 +252,7 @@ class ServersController extends PageCubit<ServersPageState>
       ManualServerGroupService(database: db);
   late final ServerAssetService assets;
   final PingService _ping;
+  final SubscriptionService _subscriptionsService;
   bool _confirmingTest = false;
   final search = TextEditingController();
   Set<String> get _pending => state.pendingServerActions;
@@ -269,10 +273,18 @@ class ServersController extends PageCubit<ServersPageState>
   }
 
   bool get busy => selecting != null || connectionView.busy;
+  bool get refreshingAllSources => _pending.contains(allSourcesPendingKey);
+  bool sourceUpdating(int id) =>
+      refreshingAllSources || _pending.contains('source-update:$id');
+  bool get updatingAnySource =>
+      refreshingAllSources ||
+      sources.any((source) => _pending.contains('source-update:${source.id}'));
   bool serverBusy(CoreConfigData row) =>
       _pending.contains('server:${row.id}') ||
-      _pending.contains('source:${row.subId}');
+      _pending.contains('source:${row.subId}') ||
+      (row.subId > 0 && refreshingAllSources);
   bool sourceBusy(int id) =>
+      refreshingAllSources ||
       _pending.contains('source:$id') ||
       servers.any(
         (row) => row.subId == id && _pending.contains('server:${row.id}'),
@@ -902,6 +914,60 @@ class ServersController extends PageCubit<ServersPageState>
     }
   }
 
+  Future<void> refreshAllSources(BuildContext context) async {
+    final currentSources = List<SubscriptionData>.of(sources);
+    if (currentSources.isEmpty ||
+        refreshingAllSources ||
+        currentSources.any((source) => sourceBusy(source.id))) {
+      return;
+    }
+    emit(
+      state.copyWith(
+        pendingServerActions: {..._pending, allSourcesPendingKey},
+      ),
+    );
+    try {
+      await run(context, () async {
+        final results = await _subscriptionsService.refreshAll(
+          confirmOrdinary: (name) async {
+            if (!isPageActive || !context.mounted) return false;
+            final confirmed = await confirmOrdinarySubscription(context, name);
+            return isPageActive && confirmed;
+          },
+        );
+        if (!context.mounted) return;
+        final l = AppLocalizations.of(context)!;
+        for (final entry in results.entries) {
+          final result = entry.value;
+          if (result.superseded || failureCancelled(result.error)) continue;
+          if (result.success) {
+            setSourceError(entry.key.id, null);
+          } else {
+            setSourceError(
+              entry.key.id,
+              subscriptionFailureMessage(
+                l,
+                result.status,
+                error: result.error,
+                updating: true,
+              ),
+            );
+          }
+        }
+        final message = subscriptionRefreshMessage(l, results);
+        if (message.isNotEmpty) {
+          ContextAlert.showToast(context, message);
+        }
+      });
+    } finally {
+      emit(
+        state.copyWith(
+          pendingServerActions: {..._pending}..remove(allSourcesPendingKey),
+        ),
+      );
+    }
+  }
+
   Future<void> sourceAction(
     BuildContext context,
     SubscriptionData source,
@@ -910,54 +976,64 @@ class ServersController extends PageCubit<ServersPageState>
     if (sourceBusy(source.id)) return;
     switch (action) {
       case SourceAction.update:
-        await perform(context, () async {
-          final result = await SubscriptionService().refreshSubscriptionResult(
-            source,
-            confirmOrdinary: (name) async {
-              if (!isPageActive) return false;
-              final confirmed = await confirmOrdinarySubscription(
+        final updateKey = 'source-update:${source.id}';
+        emit(state.copyWith(pendingServerActions: {..._pending, updateKey}));
+        try {
+          await perform(context, () async {
+            final result = await _subscriptionsService.refreshSubscriptionResult(
+              source,
+              confirmOrdinary: (name) async {
+                if (!isPageActive || !context.mounted) return false;
+                final confirmed = await confirmOrdinarySubscription(
+                  context,
+                  name,
+                );
+                return isPageActive && confirmed;
+              },
+            );
+            if (!context.mounted) return;
+            if (failureCancelled(result.error)) return;
+            if (result.superseded) return;
+            final l = AppLocalizations.of(context)!;
+            if (result.success) {
+              setSourceError(source.id, null);
+              ContextAlert.showToast(
                 context,
-                name,
+                [
+                  l.prototypeUsableNodes(result.count),
+                  ?result.geoDataWarning?.message,
+                ].join('\n'),
               );
-              return isPageActive && confirmed;
-            },
+            } else {
+              final reason = subscriptionFailureMessage(
+                l,
+                result.status,
+                error: result.error,
+                updating: true,
+              );
+              setSourceError(source.id, reason);
+              final navigator = Navigator.of(context);
+              final closeSources = ModalRoute.of(context) is PopupRoute;
+              final dialogContext = navigator.context;
+              if (closeSources) navigator.pop();
+              await showAppDialog<void>(
+                dialogContext,
+                (_) => SourceUpdateErrorDialog(
+                  sourceName: source.name,
+                  reason: reason,
+                  existingNodesKept:
+                      result.status != SubscriptionUpdateResult.notFound,
+                ),
+              );
+            }
+          }, sourceId: source.id);
+        } finally {
+          emit(
+            state.copyWith(
+              pendingServerActions: {..._pending}..remove(updateKey),
+            ),
           );
-          if (!context.mounted) return;
-          if (failureCancelled(result.error)) return;
-          if (result.superseded) return;
-          final l = AppLocalizations.of(context)!;
-          if (result.success) {
-            setSourceError(source.id, null);
-            ContextAlert.showToast(
-              context,
-              [
-                l.prototypeUsableNodes(result.count),
-                ?result.geoDataWarning?.message,
-              ].join('\n'),
-            );
-          } else {
-            final reason = subscriptionFailureMessage(
-              l,
-              result.status,
-              error: result.error,
-              updating: true,
-            );
-            setSourceError(source.id, reason);
-            final navigator = Navigator.of(context);
-            final closeSources = ModalRoute.of(context) is PopupRoute;
-            final dialogContext = navigator.context;
-            if (closeSources) navigator.pop();
-            await showAppDialog<void>(
-              dialogContext,
-              (_) => SourceUpdateErrorDialog(
-                sourceName: source.name,
-                reason: reason,
-                existingNodesKept:
-                    result.status != SubscriptionUpdateResult.notFound,
-              ),
-            );
-          }
-        }, sourceId: source.id);
+        }
       case SourceAction.edit:
         await context.pushScoped(
           AppPageDestination.subscriptionEdit,
@@ -1033,7 +1109,9 @@ class ServersController extends PageCubit<ServersPageState>
         (sourceId != null && sourceBusy(sourceId)) ||
         servers.any(
           (row) =>
-              ids.contains(row.id) && _pending.contains('source:${row.subId}'),
+              ids.contains(row.id) &&
+              (_pending.contains('source:${row.subId}') ||
+                  (row.subId > 0 && refreshingAllSources)),
         )) {
       return;
     }

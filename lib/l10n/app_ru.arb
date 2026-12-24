@@ -584,7 +584,7 @@
   "prototypeNoDirectRegions": "Нет регионов прямого доступа",
   "prototypeMoreRegions": "{name} и ещё {count}",
   "prototypeAutomaticEntryServers": "Входные узлы при автовыборе",
-  "prototypeAutomaticEntryServersHint": "Сначала учитываются сохранённые успешные задержки; узлы без измерения и с ошибкой теста тоже доступны.",
+  "prototypeAutomaticEntryServersHint": "Сначала учитываются сохранённые успешные задержки; узлы без измерения и с ошибкой теста тоже доступны. Если доступно меньше узлов, используются все доступные.",
   "prototypeVpnFinalExit": "Конечный выход VPN",
   "prototypeVpnFinalExitHint": "Необязательно. Трафик VPN выходит в интернет через этот постоянный сервер.",
   "prototypeNotSet": "Не задано",
@@ -1008,7 +1008,7 @@
       }
     }
   },
-  "connectionRequiredEntries": "Требуется входных узлов: {count}",
+  "connectionRequiredEntries": "{count, plural, =1 {1 входной узел} other {До {count} входных узлов}}",
   "@connectionRequiredEntries": {
     "placeholders": {
       "count": {

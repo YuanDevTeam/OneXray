@@ -145,12 +145,11 @@ Age App Link 只携带算法，不带公私钥；接收端生成新密钥对，�
 
 ## 节点与标准格式
 
-- 支持 VMessAEAD/VLESS 标准链接、Hysteria2（`hysteria2://` / `hy2://`）、SS、SOCKS、Trojan 和 Base64/Age 订阅。
-  旧 VMessQrCode（`vmess://Base64(JSON)`）及 Clash/Mihomo 不在范围。
+- 支持 VMess（标准链接及传统 `vmess://Base64(JSON)`）、VLESS、Hysteria2（`hysteria2://` / `hy2://`）、SS（SIP002、传统全量 Base64、常用插件及 SIP008 JSON）、SOCKS/SOCKS5、Trojan、WireGuard（`wireguard://` / `wg://` / `wg-quick` INI）以及 Base64/Age 订阅；Clash/Mihomo 不在范围。
 - Hysteria2 支持认证、IPv6、SNI、Salamander、多端口和名称，导出统一 `hysteria2://`；
-  禁止跳过 TLS 校验，无法等价转换的 `pinSHA256` 拒绝。字段及导出限制见 [libXray](../../libXray/README.md#parse_share)，
+  与 VLESS/Trojan 策略一致，忽略 `insecure`/`allowInsecure` 并保持严格 TLS 校验，无法等价转换的 `pinSHA256` 拒绝。字段及导出限制见 [libXray](../../libXray/README.md#api)，
   运行网卡策略见 [配置合同](xray-configuration.md)。
-- 标准链接和仅 outbounds 的普通订阅 JSON 经过 libXray 节点解析，可能受到协议/字段白名单投影；
+- 标准链接和仅 outbounds 的普通订阅 JSON 经过 libXray 节点解析（自动将单元素旧版 `vnext[0]`/`servers[0]` 规范化为 v26 扁平结构并忽略 `allowInsecure`），可能受到协议/字段白名单投影；
   不能把它称为完整配置或任意 outbound 无损导入。手写节点 JSON 不经普通表单重建；
   完整订阅 JSON 使用上述独立路径，标准格式的接受/拒绝仍由 libXray 决定。
 - 名称使用 `tag`；仅键缺失时兼容旧 `name`，无名以协议补齐。`sendThrough` 保留绑定语义，不参与命名。

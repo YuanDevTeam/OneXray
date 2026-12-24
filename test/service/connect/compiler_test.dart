@@ -1735,14 +1735,14 @@ void main() {
   );
 
   test(
-    'missing/duplicate entries and self chains are rejected before runtime',
+    'empty, excess, duplicate entries and self chains are rejected before runtime',
     () {
       final settings = ConnectionSettings(
         smart: SmartRoutingSettings(entryCount: 2),
       );
       for (final entries in [
         <ResolvedServer>[],
-        [node(1)],
+        [node(1), node(2), node(3)],
         [node(1), node(1)],
       ]) {
         expect(
@@ -1765,6 +1765,113 @@ void main() {
         ),
         throwsFormatException,
       );
+    },
+  );
+
+  test(
+    'Smart, ordinary Custom, and Advanced Custom compile with fewer entries than entryCount',
+    () {
+      final smart3 = ConnectionSettings(
+        smart: SmartRoutingSettings(
+          entryCount: 3,
+          selection: const RoutingSelectionSettings(type: 'leastPing'),
+        ),
+      );
+
+      // 2 of 3 available: keeps leastPing across the 2 actual entries.
+      final smartTwo = ConnectionCompiler.compile(
+        settings: smart3,
+        entries: [node(1), node(2)],
+        regions: catalog,
+        options: options(),
+      );
+      expect(smartTwo.entries.map((e) => e.id), [1, 2]);
+      expect(smartTwo.config['routing']['balancers'].single['selector'], [
+        'app-entry-0',
+        'app-entry-1',
+      ]);
+      expect(
+        smartTwo.config['routing']['balancers'].single['strategy']['type'],
+        'leastPing',
+      );
+      expect(smartTwo.config['observatory']['subjectSelector'], [
+        'app-entry-0',
+        'app-entry-1',
+      ]);
+
+      // 1 of 3 available: automatically degrades leastPing to roundRobin without observatory.
+      final smartOne = ConnectionCompiler.compile(
+        settings: smart3,
+        entries: [node(1)],
+        regions: catalog,
+        options: options(),
+      );
+      expect(smartOne.entries.map((e) => e.id), [1]);
+      expect(smartOne.config['routing']['balancers'].single['selector'], [
+        'app-entry-0',
+      ]);
+      expect(
+        smartOne.config['routing']['balancers'].single['strategy']['type'],
+        'roundRobin',
+      );
+      expect(smartOne.config['observatory']['subjectSelector'], isEmpty);
+
+      // Ordinary Custom with entryCount: 3 and 2 available entries.
+      final ordinaryCustom = RoutingProfileState(
+        name: 'Custom3',
+        entryCount: 3,
+        selection: const RoutingSelectionSettings(type: 'leastPing'),
+      );
+      final customTwo = ConnectionCompiler.compile(
+        settings: ConnectionSettings(
+          trafficMode: TrafficMode.custom,
+          customId: 5,
+        ),
+        entries: [node(1), node(2)],
+        custom: ordinaryCustom,
+        regions: catalog,
+        options: options(),
+      );
+      expect(customTwo.config['routing']['balancers'].single['selector'], [
+        'app-entry-0',
+        'app-entry-1',
+      ]);
+
+      // Advanced Custom template with 3 empty slots filled by 2 available entries.
+      final advancedDoc = AdvancedRoutingDocument.parse(
+        jsonEncode({
+          'outbounds': [{}, {}, {}],
+          'routing': {
+            'rules': [
+              {
+                'ruleTag': 'All',
+                'inboundTag': ['tunIn'],
+                'balancerTag': 'proxy',
+              },
+            ],
+          },
+        }),
+        name: 'Advanced3',
+      ).state;
+      final advancedTwo = ConnectionCompiler.compile(
+        settings: ConnectionSettings(
+          trafficMode: TrafficMode.custom,
+          customId: 6,
+        ),
+        entries: [node(1), node(2)],
+        custom: advancedDoc,
+        regions: catalog,
+        options: options(),
+      );
+      expect(advancedTwo.config['routing']['balancers'].single['selector'], [
+        'app-entry-0',
+        'app-entry-1',
+      ]);
+      final advancedTags = (advancedTwo.config['outbounds'] as List)
+          .cast<Map>()
+          .map((o) => o['tag'])
+          .toList();
+      expect(advancedTags, ['app-entry-0', 'app-entry-1', 'direct', 'block']);
     },
   );
 

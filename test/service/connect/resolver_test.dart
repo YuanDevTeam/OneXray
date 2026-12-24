@@ -169,7 +169,7 @@ void main() {
   );
 
   test(
-    'bad JSON, invalid IDs and duplicates cannot satisfy structural count',
+    'bad JSON, invalid IDs and duplicates are skipped and fewer candidates still resolve',
     () async {
       final resolver = _oneShot([
         _row(0),
@@ -179,11 +179,11 @@ void main() {
         _row(2, delay: PingDelayConstants.timeout),
       ]);
       expect((await resolver.resolve(ConnectionSettings())).single.id, 2);
-      await expectLater(
-        resolver.resolve(
+      expect(
+        (await resolver.resolve(
           ConnectionSettings(smart: SmartRoutingSettings(entryCount: 2)),
-        ),
-        _fails(ConnectionResolutionFailure.insufficientCandidates),
+        )).map((e) => e.id),
+        [2],
       );
       await expectLater(
         resolver.resolve(
@@ -195,6 +195,33 @@ void main() {
         resolver.resolve(ConnectionSettings(trafficMode: TrafficMode.custom)),
         _fails(ConnectionResolutionFailure.invalidSettings),
       );
+    },
+  );
+
+  test(
+    'multi-entry routing gracefully uses fewer available nodes (3 -> 2 and 3 -> 1)',
+    () async {
+      final twoNodes = _oneShot([
+        _row(10, delay: 90),
+        _row(11, delay: 30),
+        _row(99, delay: 5),
+      ]);
+      final withExit = await twoNodes.resolve(
+        ConnectionSettings(
+          finalExitId: 99,
+          smart: SmartRoutingSettings(entryCount: 3),
+        ),
+      );
+      expect(withExit.map((e) => e.id), [11, 10]);
+
+      final custom = RoutingProfileState(name: 'Custom3', entryCount: 3);
+      final singleNode = await _oneShot([
+        _row(21, delay: PingDelayConstants.unknown),
+      ]).resolve(
+        ConnectionSettings(trafficMode: TrafficMode.custom, customId: 1),
+        custom: custom,
+      );
+      expect(singleNode.map((e) => e.id), [21]);
     },
   );
 
@@ -272,31 +299,45 @@ void main() {
   );
 
   test(
-    'only a structural shortage uses the first readable same-scope provider',
+    'only an empty ordinary scope uses the first readable same-scope provider',
     () async {
       final first = _profile(7);
-      final resolver = _oneShot([
+      final withOrdinary = _oneShot([
         _profile(2).copyWith(data: const Value('bad')),
         _profile(9),
         first,
         _row(20, delay: PingDelayConstants.error),
       ]);
-      final target = await resolver.resolveTarget(
+      // Even when entryCount is 2, an available ordinary node wins over a provider.
+      final ordinaryTarget = await withOrdinary.resolveTarget(
         ConnectionSettings(smart: SmartRoutingSettings(entryCount: 2)),
       );
-      expect(target.entries, isEmpty);
-      expect(target.profileRow, first);
+      expect(ordinaryTarget.entries.map((e) => e.id), [20]);
+      expect(ordinaryTarget.profile, isNull);
+
+      // When no ordinary nodes exist in scope, select the first readable provider.
+      final providersOnly = _oneShot([
+        _profile(2).copyWith(data: const Value('bad')),
+        _profile(9),
+        first,
+      ]);
+      final providerTarget = await providersOnly.resolveTarget(
+        ConnectionSettings(smart: SmartRoutingSettings(entryCount: 2)),
+      );
+      expect(providerTarget.entries, isEmpty);
+      expect(providerTarget.profileRow, first);
+
       await expectLater(
-        resolver.resolveTarget(
+        providersOnly.resolveTarget(
           ConnectionSettings(
             selection: const ServerSelection.source(0),
             smart: SmartRoutingSettings(entryCount: 2),
           ),
         ),
-        _fails(ConnectionResolutionFailure.insufficientCandidates),
+        _fails(ConnectionResolutionFailure.selectionUnavailable),
       );
       expect(
-        (await resolver.resolveTarget(
+        (await withOrdinary.resolveTarget(
           ConnectionSettings(selection: const ServerSelection.source(7)),
         )).profile?.id,
         7,
@@ -342,11 +383,10 @@ void main() {
       _fails(ConnectionResolutionFailure.finalExitUnavailable),
     );
     await expectLater(
-      _oneShot([_profile(1).copyWith(data: const Value('bad')), _row(2)])
-          .resolveTarget(
-            ConnectionSettings(smart: SmartRoutingSettings(entryCount: 2)),
-          ),
-      _fails(ConnectionResolutionFailure.insufficientCandidates),
+      _oneShot([_profile(1).copyWith(data: const Value('bad'))]).resolveTarget(
+        ConnectionSettings(smart: SmartRoutingSettings(entryCount: 2)),
+      ),
+      _fails(ConnectionResolutionFailure.selectionUnavailable),
     );
   });
 }

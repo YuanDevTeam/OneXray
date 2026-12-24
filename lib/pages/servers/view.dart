@@ -179,6 +179,45 @@ class _ServerBrowserState extends State<ServerBrowser> {
                 .contains(query));
   }
 
+  Widget? _updateVisibleSources(BuildContext context, int validSource) {
+    if (validSource == 0 || controller.sources.isEmpty) return null;
+    final l = AppLocalizations.of(context)!;
+    if (validSource > 0) {
+      final selectedSource = controller.sources
+          .where((source) => source.id == validSource)
+          .firstOrNull;
+      if (selectedSource == null) return null;
+      final disabled = controller.sourceBusy(selectedSource.id);
+      final updating = controller.sourceUpdating(selectedSource.id);
+      return OutlinedButton.icon(
+        key: const ValueKey('server-update-source'),
+        onPressed: disabled
+            ? null
+            : () => controller.sourceAction(
+                context,
+                selectedSource,
+                SourceAction.update,
+              ),
+        icon: updating
+            ? const ButtonProgressIndicator()
+            : const Icon(LucideIcons.refreshCw, size: 17),
+        label: Text(l.prototypeCheckForUpdates),
+      );
+    }
+    final disabled =
+        controller.refreshingAllSources ||
+        controller.sources.any((source) => controller.sourceBusy(source.id));
+    final updating = controller.updatingAnySource;
+    return OutlinedButton.icon(
+      key: const ValueKey('server-update-source'),
+      onPressed: disabled ? null : () => controller.refreshAllSources(context),
+      icon: updating
+          ? const ButtonProgressIndicator()
+          : const Icon(LucideIcons.refreshCw, size: 17),
+      label: Text(l.prototypeUpdateAll),
+    );
+  }
+
   Widget _testVisibleNodes(BuildContext context, List<CoreConfigData> rows) {
     final l = AppLocalizations.of(context)!;
     const groupId = ServersController.mainListTestGroupId;
@@ -296,8 +335,10 @@ class _ServerBrowserState extends State<ServerBrowser> {
                         key: ValueKey('server-probe-activity'),
                         downloading: false,
                       ),
+                      ?_updateVisibleSources(context, validSource),
                       _testVisibleNodes(context, ordinary),
                     ] else ...[
+                      ?_updateVisibleSources(context, validSource),
                       FilledButton.icon(
                         onPressed: () => controller.addServers(context),
                         icon: const Icon(LucideIcons.plus, size: 17),
@@ -453,17 +494,40 @@ class _ServerBrowserState extends State<ServerBrowser> {
     );
   }
 
-  Widget _subscriptions(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _search(context),
-        const SizedBox(height: 18),
-        ServerSourcesView(controller: controller),
-      ],
-    ),
-  );
+  Widget _subscriptions(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final disabled =
+        controller.refreshingAllSources ||
+        controller.sources.any((source) => controller.sourceBusy(source.id));
+    final updating = controller.updatingAnySource;
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _search(context),
+          if (controller.sources.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                key: const ValueKey('subscriptions-update-all'),
+                onPressed: disabled
+                    ? null
+                    : () => controller.refreshAllSources(context),
+                icon: updating
+                    ? const ButtonProgressIndicator()
+                    : const Icon(LucideIcons.refreshCw, size: 17),
+                label: Text(l.prototypeUpdateAll),
+              ),
+            ),
+          ],
+          const SizedBox(height: 18),
+          ServerSourcesView(controller: controller),
+        ],
+      ),
+    );
+  }
 }
 
 class ServerManualGroupsPage extends StatelessWidget {
