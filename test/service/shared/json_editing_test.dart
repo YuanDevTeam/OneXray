@@ -1600,6 +1600,21 @@ void main() {
         ['inboundTag'],
       );
       expect(
+        labels('{"routing":{"rules":[{"pr|"}]}}', JsonEditorKind.customRouting),
+        ['protocol'],
+      );
+      expect(
+        labels(
+          '{"routing":{"rules":[{"pr|"}]}}',
+          JsonEditorKind.advancedRouting,
+        ),
+        ['protocol', 'process'],
+      );
+      expect(labels('{"routing":{"rules":[{"pr|"}]}}', JsonEditorKind.raw), [
+        'protocol',
+        'process',
+      ]);
+      expect(
         labels(
           '{"outbounds":[{}, {"protocol":"v|"}]}',
           JsonEditorKind.advancedRouting,

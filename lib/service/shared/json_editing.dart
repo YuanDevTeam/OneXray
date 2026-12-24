@@ -200,7 +200,7 @@ class JsonEditing {
         'localOS',
         'balancerTag',
         'outboundTag',
-        if (!custom) ...['inboundTag', 'localIP', 'localPort'],
+        if (!custom) ...['inboundTag', 'localIP', 'localPort', 'process'],
         if (!custom && !advanced) ...[
           'type',
           'sourceIP',

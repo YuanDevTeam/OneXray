@@ -255,7 +255,10 @@ loopback 的 `settings.inboundTag` 必须与自身 tag 同名，以该标签重�
 额外高级入站由模板显式使用 balancerTag:proxy，不自动纳入兜底。
 App 管理日志、metrics、统计、policy、env、运行 balancer/observatory 范围、出口网卡和 DNS 查询策略。
 额外入站开放 socks/http/tunnel；tunIn 只开放 tag/sniffing，平台部分由 App 生成。
-额外规则开放 inboundTag/localIP/localPort，不开放 process、source/sourceIP/sourcePort、attrs 或 user。
+额外规则开放 inboundTag/localIP/localPort/process，不开放 source/sourceIP/sourcePort、attrs 或 user。
+`process` 交由绑定 Core 做本机进程反查，仅适用于 OneXraySE TUN、Windows EXE（TUN／代理）、Windows MSIX 代理与 Linux 同用户可读进程；
+macOS App Store 版、OneXraySE 沙盒代理、Windows MSIX TUN（经 Vole 转发）以及 iOS／Android 均不生效；
+DNS 无法按进程分流，且 macOS／Linux 进程扫描开销、系统 XPC／Helper 子进程及 FakeDNS 搭配直连的风险由高级用户自行评估。
 辅助出站 streamSettings 开放 sockopt.dialerProxy，Freedom 辅助出站另可配置 finalmask，内部 mask 设置由 Core 校验。
 不因此开放节点的 network/security 或物理接口覆盖；其他当前字段边界由模板解析器维护，不推广到完整 Raw。
 

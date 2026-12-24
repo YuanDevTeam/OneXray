@@ -361,6 +361,7 @@ final class AdvancedRoutingDocument {
             'network',
             'protocol',
             'localOS',
+            'process',
             'inboundTag',
             'localIP',
             'localPort',
