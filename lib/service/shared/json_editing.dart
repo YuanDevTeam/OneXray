@@ -478,6 +478,7 @@ class JsonEditing {
           'headers',
           'body',
           'namesRegex',
+          'nextPagePath',
           'hrefPath',
           'hrefMethod',
         ];
@@ -493,8 +494,7 @@ class JsonEditing {
                 kind,
                 'xdriveSettings',
               ) ||
-              _xhttpConfigPath(path.sublist(0, path.length - 1), kind) !=
-                  null)) {
+              _isXhttpConfigPath(path.sublist(0, path.length - 1), kind))) {
         return _xmuxFields;
       }
     }
@@ -566,7 +566,7 @@ class JsonEditing {
       if (maskType != null) {
         return switch (maskType) {
           'xdns' => const ['domains', 'resolvers', 'extraPoll'],
-          'noise' => const ['reset', 'noise'],
+          'noise' => const ['reset', 'noise', 'script'],
           'udphop' => const ['mode', 'interval', 'remoteIPs', 'remotePorts'],
           'salamander' => const ['password', 'packetSize'],
           'sudoku' => const [
@@ -832,8 +832,7 @@ class JsonEditing {
         'user_agent',
       ];
     }
-    final xhttp = _xhttpConfigPath(path, kind);
-    if (xhttp != null) {
+    if (_isXhttpConfigPath(path, kind)) {
       return [
         if (tail != 'extra') ...['path', 'host', 'mode', 'extra'],
         'headers',
@@ -891,14 +890,14 @@ class JsonEditing {
         'xudpMaxReuseTimes',
       ];
     }
-    if (tail == 'reverse' &&
-        _outboundSettingsProtocol(
-              path.sublist(0, path.length - 1),
-              kind,
-              shape,
-            ) ==
-            'vless') {
-      return const ['tag', 'sniffing'];
+    if (tail == 'reverse') {
+      final parent = path.sublist(0, path.length - 1);
+      if (_outboundSettingsProtocol(parent, kind, shape) == 'vless') {
+        return const ['tag', 'sniffing'];
+      }
+      if (_inboundVlessUserPath(parent, kind, shape)) {
+        return const ['tag'];
+      }
     }
     if (!custom &&
         !advanced &&
@@ -1085,7 +1084,13 @@ class JsonEditing {
           'noises',
         ],
         'direct' when _freedomSettingsPath(path, shape, kind) => const [
+          'domainStrategy',
+          'targetStrategy',
+          'redirect',
+          'userLevel',
           'firewall',
+          'fragment',
+          'noises',
         ],
         'blackhole' || 'block' => const ['response'],
         'dns' => const [
@@ -1252,12 +1257,12 @@ class JsonEditing {
     final geodataType = _geodataType(path, shape, kind);
     if (geodataType == 'domain') return domains;
     if (geodataType == 'ip') return ips;
-    if (_xhttpConfigPath(parent, kind) != null) {
+    if (_isXhttpConfigPath(parent, kind)) {
       if (field == 'mode') {
         return const ['auto', 'packet-up', 'stream-up', 'stream-one'];
       }
       if (field == 'uplinkHTTPMethod') {
-        return const ['POST', 'PUT', 'OPTIONS'];
+        return const ['POST', 'PUT', 'OPTIONS', 'GET'];
       }
       if (field == 'xPaddingPlacement') {
         return const ['cookie', 'header', 'query', 'queryInHeader'];
@@ -1389,10 +1394,13 @@ class JsonEditing {
       if (field == 'alpn' && _tlsSettingsPath(parent, kind, shape)) {
         return const ['h2', 'http/1.1', 'h3'];
       }
-      if (field == 'fingerprint' &&
-          (_tlsSettingsPath(parent, kind, shape) ||
-              _streamSettingsChildPath(parent, kind, 'realitySettings'))) {
-        return _tlsFingerprints;
+      if (field == 'fingerprint') {
+        if (_tlsSettingsPath(parent, kind, shape)) {
+          return _tlsFingerprints;
+        }
+        if (_streamSettingsChildPath(parent, kind, 'realitySettings')) {
+          return _realityFingerprints;
+        }
       }
       if ((field == 'minVersion' || field == 'maxVersion') &&
           _tlsSettingsPath(parent, kind, shape)) {
@@ -1525,9 +1533,7 @@ class JsonEditing {
             : const ['AsIs', 'IPIfNonMatch', 'IPOnDemand'];
       }
       if (kind == JsonEditorKind.customRouting) return const [];
-      if (parent.lastOrNull == 'settings' &&
-          shape.value([...parent.sublist(0, parent.length - 1), 'protocol']) ==
-              'freedom') {
+      if (_freedomSettingsPath(parent, shape, kind)) {
         return _dialingStrategies;
       }
       return !managed && _socketSettingsPath(parent, kind, shape)
@@ -1535,9 +1541,7 @@ class JsonEditing {
           : const [];
     }
     if (field == 'targetStrategy' && kind != JsonEditorKind.customRouting) {
-      if (parent.lastOrNull == 'settings' &&
-          shape.value([...parent.sublist(0, parent.length - 1), 'protocol']) ==
-              'freedom') {
+      if (_freedomSettingsPath(parent, shape, kind)) {
         return _dialingStrategies;
       }
       return !managed &&
@@ -1636,7 +1640,7 @@ class JsonEditing {
     'xchacha20-poly1305',
   ];
 
-  static const _tlsFingerprints = [
+  static const _realityFingerprints = [
     'chrome',
     'firefox',
     'safari',
@@ -1648,8 +1652,9 @@ class JsonEditing {
     'random',
     'randomized',
     'randomizednoalpn',
-    'unsafe',
   ];
+
+  static const _tlsFingerprints = [..._realityFingerprints, 'unsafe'];
 
   static const _quicFields = [
     'congestion',
@@ -1732,7 +1737,7 @@ bool _streamSettingsPath(List<Object> path, JsonEditorKind kind) =>
         _matches(path, ['inbounds', '*', 'streamSettings']) ||
     path.lastOrNull == 'downloadSettings' &&
         !path.sublist(0, path.length - 1).contains('downloadSettings') &&
-        _xhttpConfigPath(path.sublist(0, path.length - 1), kind) != null;
+        _isXhttpConfigPath(path.sublist(0, path.length - 1), kind);
 bool _streamSettingsChildPath(
   List<Object> path,
   JsonEditorKind kind,
@@ -1741,17 +1746,15 @@ bool _streamSettingsChildPath(
     path.lastOrNull == field &&
     _streamSettingsPath(path.sublist(0, path.length - 1), kind);
 
-List<Object>? _xhttpConfigPath(List<Object> path, JsonEditorKind kind) {
+bool _isXhttpConfigPath(List<Object> path, JsonEditorKind kind) {
   if (kind != JsonEditorKind.outbound && kind != JsonEditorKind.raw) {
-    return null;
+    return false;
   }
   final owner = path.lastOrNull == 'extra'
       ? path.sublist(0, path.length - 1)
       : path;
   return _streamSettingsChildPath(owner, kind, 'xhttpSettings') ||
-          _streamSettingsChildPath(owner, kind, 'splithttpSettings')
-      ? owner
-      : null;
+      _streamSettingsChildPath(owner, kind, 'splithttpSettings');
 }
 
 bool _xdriveTemplatePath(List<Object> path, JsonEditorKind kind) =>
@@ -1829,6 +1832,16 @@ String? _outboundSettingsProtocol(
   return null;
 }
 
+bool _inboundVlessUserPath(
+  List<Object> path,
+  JsonEditorKind kind,
+  _Shape shape,
+) =>
+    kind == JsonEditorKind.raw &&
+    (_matches(path, ['inbounds', '*', 'settings', 'users', '*']) ||
+        _matches(path, ['inbounds', '*', 'settings', 'clients', '*'])) &&
+    shape.value([...path.sublist(0, 2), 'protocol']) == 'vless';
+
 bool _inboundVlessFlowPath(
   List<Object> path,
   JsonEditorKind kind,
@@ -1838,11 +1851,7 @@ bool _inboundVlessFlowPath(
   if (_matches(path, ['inbounds', '*', 'settings'])) {
     return shape.value([...path.sublist(0, 2), 'protocol']) == 'vless';
   }
-  if (_matches(path, ['inbounds', '*', 'settings', 'users', '*']) ||
-      _matches(path, ['inbounds', '*', 'settings', 'clients', '*'])) {
-    return shape.value([...path.sublist(0, 2), 'protocol']) == 'vless';
-  }
-  return false;
+  return _inboundVlessUserPath(path, kind, shape);
 }
 
 bool _inboundShadowsocksMethodPath(
@@ -2000,7 +2009,14 @@ List<String> _accountFields(
         'socks' || 'mixed' || 'http' => const ['user', 'pass'],
         'masque' => const ['pass', 'level', 'email'],
         'hysteria' => const ['auth', 'level', 'email'],
-        'vless' => const ['id', 'flow', 'level', 'email'],
+        'vless' => const [
+          'id',
+          'flow',
+          'level',
+          'email',
+          'reverse',
+          'testseed',
+        ],
         'vmess' => const ['id', 'level', 'email'],
         'trojan' => const ['password', 'level', 'email'],
         'shadowsocks' => const [

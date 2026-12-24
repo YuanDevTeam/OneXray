@@ -355,7 +355,7 @@ class ConnectionCompiler {
       if (entries.isEmpty ||
           entries.length > maxEntries ||
           entries.map((entry) => entry.id).toSet().length != entries.length) {
-        throw const FormatException('Not enough distinct entry nodes');
+        throw const FormatException('Invalid entry node selection');
       }
       if (settings.finalExitId != finalExit?.id ||
           entries.any((entry) => entry.id == finalExit?.id)) {
