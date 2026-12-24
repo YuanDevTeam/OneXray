@@ -1,7 +1,10 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/errors/failure.dart';
+import 'package:onexray/core/network/client.dart';
 import 'package:onexray/service/advanced/xray/geodata/download.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
@@ -175,6 +178,68 @@ void main() {
       expect(result.validators.etag, isNull);
       expect(result.validators.lastModified, isNull);
       expect(await file.readAsString(), 'fresh-body');
+    },
+  );
+
+  test(
+    'routes downloads through active local proxy and bypasses loopback targets',
+    () async {
+      final dir = await createTempDir();
+      final proxyRequests = <String>[];
+      var directHits = 0;
+
+      final proxyServer = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final directServer = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(() async {
+        await proxyServer.close(force: true);
+        await directServer.close(force: true);
+      });
+
+      proxyServer.listen((request) async {
+        final host = request.headers.value(HttpHeaders.hostHeader) ?? '';
+        proxyRequests.add('$host${request.uri.path}');
+        request.response.write('proxied-geodata');
+        await request.response.close();
+      });
+      directServer.listen((request) async {
+        directHits++;
+        request.response.write('direct-geodata');
+        await request.response.close();
+      });
+
+      final activePort = ValueNotifier<int?>(proxyServer.port);
+      final client = NetClient.forTesting(Dio(), activeProxyPort: activePort);
+      addTearDown(() {
+        client.disposeForTesting();
+        activePort.dispose();
+      });
+
+      final proxiedFile = File(p.join(dir.path, 'geoip.dat'));
+      await downloadGeoDataForTesting(
+        'http://geodata-target.invalid/geoip.dat',
+        proxiedFile,
+        resolveUri: Uri.parse,
+        netClient: client,
+      );
+      expect(await proxiedFile.readAsString(), 'proxied-geodata');
+      expect(proxyRequests, ['geodata-target.invalid/geoip.dat']);
+
+      final directFile = File(p.join(dir.path, 'geosite.dat'));
+      await downloadGeoDataForTesting(
+        _serverUrl(directServer, '/geosite.dat'),
+        directFile,
+        resolveUri: Uri.parse,
+        netClient: client,
+      );
+      expect(await directFile.readAsString(), 'direct-geodata');
+      expect(directHits, 1);
+      expect(proxyRequests, ['geodata-target.invalid/geoip.dat']);
     },
   );
 }

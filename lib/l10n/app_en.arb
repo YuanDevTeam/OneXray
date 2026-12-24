@@ -1429,7 +1429,7 @@
   "@prototypeAutomaticEntryServers": {
     "description": "Approved prototype copy: Automatic entry servers"
   },
-  "prototypeAutomaticEntryServersHint": "Cached successful delays rank first; unmeasured and failed tests remain eligible.",
+  "prototypeAutomaticEntryServersHint": "Cached successful delays rank first; unmeasured and failed tests remain eligible. When fewer nodes are available, all available nodes are used.",
   "@prototypeAutomaticEntryServersHint": {
     "description": "Approved prototype copy: Use the best available servers and distribute new connections when more than one is selected."
   },
@@ -3007,7 +3007,7 @@
       }
     }
   },
-  "connectionRequiredEntries": "{count} entry nodes required",
+  "connectionRequiredEntries": "{count, plural, =1 {1 entry node} other {Up to {count} entry nodes}}",
   "@connectionRequiredEntries": {
     "placeholders": {
       "count": {

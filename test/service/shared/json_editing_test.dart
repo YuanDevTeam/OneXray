@@ -71,16 +71,12 @@ void main() {
   });
 
   test('completes object keys and protocol enums in both node input forms', () {
-    expect(labels('{"pro|"}', JsonEditorKind.outbound), [
-      'protocol',
-      'proxySettings',
-    ]);
+    expect(labels('{"pro|"}', JsonEditorKind.outbound), ['protocol']);
     expect(labels('{"protocol":"vl|"}', JsonEditorKind.outbound), ['vless']);
     expect(labels('{"out|"}', JsonEditorKind.outbound), ['outbounds']);
     expect(labels('{"outbounds":[],"|"}', JsonEditorKind.outbound), isEmpty);
     expect(labels('{"outbounds":[{"pro|"}]}', JsonEditorKind.outbound), [
       'protocol',
-      'proxySettings',
     ]);
     expect(
       labels('{"outbounds":[{"protocol":"vm|"}]}', JsonEditorKind.outbound),
@@ -91,7 +87,14 @@ void main() {
         '{"protocol":"vless","settings":{"vn|"}}',
         JsonEditorKind.outbound,
       ),
-      ['vnext'],
+      isEmpty,
+    );
+    expect(
+      labels(
+        '{"protocol":"vless","settings":{"mu|"}}',
+        JsonEditorKind.outbound,
+      ),
+      ['multiplex'],
     );
   });
 
@@ -458,7 +461,12 @@ void main() {
       (JsonEditorKind.raw, '{"outbounds":[{"streamSettings":{BODY}}]}'),
       (JsonEditorKind.raw, '{"inbounds":[{"streamSettings":{BODY}}]}'),
     ]) {
-      for (final transport in ['masqueSettings', 'xdriveSettings']) {
+      for (final transport in [
+        'masqueSettings',
+        'xdriveSettings',
+        'xhttpSettings',
+        'splithttpSettings',
+      ]) {
         String source(String body) =>
             template.replaceFirst('BODY', '"$transport":{$body}');
         expect(labels(source('"xm|"'), kind), ['xmux']);
@@ -500,7 +508,7 @@ void main() {
       '{"future":{"xdriveSettings":{"ser|"}}}',
       '{"future":{"xdriveSettings":{"service":"goo|"}}}',
       '{"future":{"masqueSettings":{"xmux":{"max|"}}}}',
-      '{"streamSettings":{"xhttpSettings":{"xmux":{"max|"}}}}',
+      '{"streamSettings":{"wsSettings":{"xmux":{"max|"}}}}',
     ]) {
       expect(labels(marked, JsonEditorKind.outbound), isEmpty);
     }
@@ -519,23 +527,24 @@ void main() {
             'BODY',
             '"$transport":{${extra ? '"extra":{$body}' : body}}',
           );
-          expect(labels(source('"uplink|"'), kind), ['uplinkHTTPMethod']);
+          expect(labels(source('"uplink|"'), kind), [
+            'uplinkHTTPMethod',
+            'uplinkDataPlacement',
+            'uplinkDataKey',
+            'uplinkChunkSize',
+          ]);
           expect(labels(source('"uplinkHTTPMethod":"|"'), kind), [
             'POST',
             'PUT',
             'OPTIONS',
+            'GET',
           ]);
           expect(labels(source('"uplinkHTTPMethod":"O|"'), kind), ['OPTIONS']);
           expect(
-            labels(source('"uplinkHTTPMethod":"PUT","uplink|"'), kind),
+            labels(source('"uplinkHTTPMethod":"PUT","uplinkH|"'), kind),
             isEmpty,
           );
-          expect(
-            labels(source('"h2|"'), kind),
-            kind == JsonEditorKind.raw && wrapper.contains('inbounds')
-                ? ['h2Params']
-                : isEmpty,
-          );
+          expect(labels(source('"h2|"'), kind), ['h2Params']);
           expect(labels(source('"h2Params":{"Max|"}'), kind), isEmpty);
           expect(labels(source('"h2Params":{},"h2|"'), kind), isEmpty);
         }
@@ -632,6 +641,7 @@ void main() {
           'headers',
           'body',
           'namesRegex',
+          'nextPagePath',
           'hrefPath',
           'hrefMethod',
         ]);
@@ -936,85 +946,100 @@ void main() {
     });
   });
 
-  test('Freedom final rules get owned fields and native action candidates', () {
-    for (final (kind, wrapper) in [
-      (JsonEditorKind.outbound, '{"protocol":"freedom","settings":{BODY}}'),
-      (
-        JsonEditorKind.outbound,
-        '{"outbounds":[{"protocol":"freedom","settings":{BODY}}]}',
-      ),
-      (
-        JsonEditorKind.raw,
-        '{"outbounds":[{"protocol":"freedom","settings":{BODY}}]}',
-      ),
-      (
-        JsonEditorKind.advancedRouting,
-        '{"outbounds":[{},{"protocol":"freedom","settings":{BODY}}]}',
-      ),
-    ]) {
-      String source(String body) => wrapper.replaceFirst('BODY', body);
-      expect(labels(source('"fi|"'), kind), ['finalRules']);
-      expect(labels(source('"finalRules":[{"|"}]'), kind), [
-        'action',
-        'network',
-        'port',
-        'ip',
-        'delay',
-        'logLevel',
-      ]);
-      expect(labels(source('"finalRules":[{"action":"|"}]'), kind), [
-        'allow',
-        'block',
-      ]);
-      expect(labels(source('"finalRules":[{"network":"|"}]'), kind), [
-        'tcp',
-        'udp',
-        'tcp,udp',
-      ]);
+  test(
+    'Freedom firewall rules get owned fields and native action candidates',
+    () {
+      for (final (kind, wrapper) in [
+        (JsonEditorKind.outbound, '{"protocol":"freedom","settings":{BODY}}'),
+        (
+          JsonEditorKind.outbound,
+          '{"outbounds":[{"protocol":"freedom","settings":{BODY}}]}',
+        ),
+        (
+          JsonEditorKind.raw,
+          '{"outbounds":[{"protocol":"freedom","settings":{BODY}}]}',
+        ),
+        (
+          JsonEditorKind.advancedRouting,
+          '{"outbounds":[{},{"protocol":"freedom","settings":{BODY}}]}',
+        ),
+      ]) {
+        String source(String body) => wrapper.replaceFirst('BODY', body);
+        expect(labels(source('"fi|"'), kind), ['firewall']);
+        for (final listKey in ['firewall', 'finalRules']) {
+          expect(labels(source('"$listKey":[{"|"}]'), kind), [
+            'action',
+            'network',
+            'port',
+            'ip',
+            'delay',
+            'logLevel',
+            'reply',
+          ]);
+          expect(labels(source('"$listKey":[{"action":"|"}]'), kind), [
+            'allow',
+            'block',
+          ]);
+          expect(labels(source('"$listKey":[{"network":"|"}]'), kind), [
+            'tcp',
+            'udp',
+            'tcp,udp',
+          ]);
+          expect(labels(source('"$listKey":[{"reply":{"|"}}]'), kind), [
+            'type',
+            'customResponseData',
+          ]);
+          expect(labels(source('"$listKey":[{"reply":{"type":"|"}}]'), kind), [
+            'none',
+            'http',
+            'custom',
+          ]);
+          expect(
+            labels(source('"$listKey":[{"blockDelay":"|"}]'), kind),
+            isEmpty,
+          );
+          final suggestions = completions(
+            source('"$listKey":[{"ip":["private|"]}]'),
+            kind,
+            domains: ['geosite:PRIVATE'],
+            ips: ['geoip:PRIVATE', 'ext:fixture.dat:PRIVATE'],
+          );
+          expect(
+            suggestions.map((s) => s.label),
+            unorderedEquals(['geoip:PRIVATE', 'ext:fixture.dat:PRIVATE']),
+          );
+        }
+        expect(labels(source('"frag|"'), kind), ['fragment']);
+        expect(labels(source('"noi|"'), kind), ['noises']);
+      }
+      for (final marked in [
+        '{"protocol":"dns","settings":{"firewall":[{"action":"|"}]}}',
+        '{"future":{"protocol":"freedom","settings":{"firewall":[{"action":"|"}]}}}',
+        '{"inbounds":[{"protocol":"freedom","settings":{"firewall":[{"action":"|"}]}}]}',
+      ]) {
+        expect(labels(marked, JsonEditorKind.raw), isEmpty);
+      }
       expect(
-        labels(source('"finalRules":[{"blockDelay":"|"}]'), kind),
+        labels(
+          '{"outbounds":[{},{"protocol":"freedom","settings":{"fi|"}}]}',
+          JsonEditorKind.customRouting,
+        ),
         isEmpty,
       );
-      final suggestions = completions(
-        source('"finalRules":[{"ip":["private|"]}]'),
-        kind,
-        domains: ['geosite:PRIVATE'],
-        ips: ['geoip:PRIVATE', 'ext:fixture.dat:PRIVATE'],
-      );
       expect(
-        suggestions.map((s) => s.label),
-        unorderedEquals(['geoip:PRIVATE', 'ext:fixture.dat:PRIVATE']),
+        completions(
+          '{"protocol":"socks","settings":{"firewall":[{"ip":["private|"]}]}}',
+          JsonEditorKind.outbound,
+          ips: ['geoip:PRIVATE'],
+        ),
+        isEmpty,
       );
-      expect(labels(source('"frag|"'), kind), ['fragment']);
-      expect(labels(source('"noi|"'), kind), ['noises']);
-    }
-    for (final marked in [
-      '{"protocol":"dns","settings":{"finalRules":[{"action":"|"}]}}',
-      '{"future":{"protocol":"freedom","settings":{"finalRules":[{"action":"|"}]}}}',
-      '{"inbounds":[{"protocol":"freedom","settings":{"finalRules":[{"action":"|"}]}}]}',
-    ]) {
-      expect(labels(marked, JsonEditorKind.raw), isEmpty);
-    }
-    expect(
-      labels(
-        '{"outbounds":[{},{"protocol":"freedom","settings":{"fi|"}}]}',
-        JsonEditorKind.customRouting,
-      ),
-      isEmpty,
-    );
-    expect(
-      completions(
-        '{"protocol":"socks","settings":{"finalRules":[{"ip":["private|"]}]}}',
-        JsonEditorKind.outbound,
-        ips: ['geoip:PRIVATE'],
-      ),
-      isEmpty,
-    );
-  });
+    },
+  );
 
-  test('Freedom final rules offer delay and log level for blocks', () {
+  test('Freedom firewall rules offer delay, logLevel and reply for blocks', () {
     String source(String rules) =>
-        '{"outbounds":[{"protocol":"freedom","settings":{"finalRules":[$rules]}}]}';
+        '{"outbounds":[{"protocol":"freedom","settings":{"firewall":[$rules]}}]}';
 
     expect(
       labels(source('{"d|":"100-200","action":"block"}'), JsonEditorKind.raw),
@@ -1039,6 +1064,13 @@ void main() {
       labels(source('{"logLevel":"|","action":"allow"}'), JsonEditorKind.raw),
       isEmpty,
     );
+    expect(
+      labels(
+        source('{"reply":{"type":"|"},"action":"allow"}'),
+        JsonEditorKind.raw,
+      ),
+      isEmpty,
+    );
   });
 
   test('Freedom final rules preserve the legacy blockDelay field', () {
@@ -1052,6 +1084,7 @@ void main() {
       'port',
       'ip',
       'logLevel',
+      'reply',
     ]);
     final marked = source('"action":"block","blockDelay":"50-100","l|":"info"');
     final completion = completions(marked, kind).single;
@@ -1068,17 +1101,36 @@ void main() {
     ]);
   });
 
-  test('direct aliases Freedom final rules in node and Raw editors', () {
+  test('direct aliases Freedom settings and firewall rules in node and Raw editors', () {
     String source(String body) => '{"protocol":"direct","settings":{$body}}';
 
-    expect(labels(source('"fi|"'), JsonEditorKind.outbound), ['finalRules']);
-    final outbound = source(
-      '"finalRules":[{"action":"block","logLevel":"wa|"}]',
+    expect(labels(source('"fi|"'), JsonEditorKind.outbound), ['firewall']);
+    expect(labels(source('"dom|"'), JsonEditorKind.outbound), [
+      'domainStrategy',
+    ]);
+    expect(
+      labels(source('"domainStrategy":"ForceIPv|"'), JsonEditorKind.outbound),
+      ['ForceIPv4', 'ForceIPv6', 'ForceIPv4v6', 'ForceIPv6v4'],
     );
+    expect(
+      labels(
+        '{"outbounds":[{},${source('"targetStrategy":"UseIPv|"')}]}',
+        JsonEditorKind.raw,
+      ),
+      ['UseIPv4', 'UseIPv6', 'UseIPv4v6', 'UseIPv6v4'],
+    );
+    final outbound = source('"firewall":[{"action":"block","logLevel":"wa|"}]');
     expect(labels(outbound, JsonEditorKind.outbound), ['warning']);
     final config = '{"outbounds":[{},$outbound]}';
     expect(labels(config, JsonEditorKind.raw), ['warning']);
     expect(labels(config, JsonEditorKind.advancedRouting), isEmpty);
+    expect(
+      labels(
+        '{"outbounds":[{},${source('"domainStrategy":"|"')}]}',
+        JsonEditorKind.advancedRouting,
+      ),
+      isEmpty,
+    );
     expect(labels(config, JsonEditorKind.customRouting), isEmpty);
     expect(labels('{"inbounds":[$outbound]}', JsonEditorKind.raw), isEmpty);
     expect(labels('{"future":$outbound}', JsonEditorKind.raw), isEmpty);
@@ -1600,6 +1652,21 @@ void main() {
         ['inboundTag'],
       );
       expect(
+        labels('{"routing":{"rules":[{"pr|"}]}}', JsonEditorKind.customRouting),
+        ['protocol'],
+      );
+      expect(
+        labels(
+          '{"routing":{"rules":[{"pr|"}]}}',
+          JsonEditorKind.advancedRouting,
+        ),
+        ['protocol', 'process'],
+      );
+      expect(labels('{"routing":{"rules":[{"pr|"}]}}', JsonEditorKind.raw), [
+        'protocol',
+        'process',
+      ]);
+      expect(
         labels(
           '{"outbounds":[{}, {"protocol":"v|"}]}',
           JsonEditorKind.advancedRouting,
@@ -1740,7 +1807,7 @@ void main() {
     },
   );
 
-  test('account fields follow the protocol and inbound or outbound direction', () {
+  test('account fields follow flat v26 outbound settings and inbound users', () {
     for (final protocol in ['socks', 'http']) {
       for (final field in ['users', 'accounts']) {
         expect(
@@ -1753,32 +1820,134 @@ void main() {
       }
       expect(
         labels(
-          '{"outbounds":[{"protocol":"$protocol","settings":{"servers":[{"users":[{"|"}]}]}}]}',
+          '{"outbounds":[{"protocol":"$protocol","settings":{"us|"}}]}',
           JsonEditorKind.raw,
         ),
-        ['user', 'pass', 'level', 'email'],
+        ['user'],
+      );
+      expect(
+        labels(
+          '{"outbounds":[{"protocol":"$protocol","settings":{"pa|"}}]}',
+          JsonEditorKind.raw,
+        ),
+        ['pass'],
       );
     }
     expect(
-      labels(
-        '{"protocol":"vless","settings":{"vnext":[{"users":[{"|"}]}]}}',
-        JsonEditorKind.outbound,
-      ),
-      ['id', 'encryption', 'flow', 'level', 'email'],
+      labels('{"protocol":"vless","settings":{"|"}}', JsonEditorKind.outbound),
+      [
+        'address',
+        'port',
+        'id',
+        'encryption',
+        'flow',
+        'level',
+        'email',
+        'multiplex',
+        'reverse',
+        'testpre',
+      ],
     );
     expect(
       labels(
-        '{"protocol":"vmess","settings":{"vnext":[{"users":[{"|"}]}]}}',
+        '{"protocol":"vless","settings":{"flow":"xt|"}}',
         JsonEditorKind.outbound,
       ),
-      ['id', 'security', 'level', 'email'],
+      ['xtls-rprx-vision', 'xtls-rprx-vision-udp443'],
     );
     expect(
       labels(
-        '{"settings":{"vnext":[{"users":[{"|"}]}]}}',
+        '{"inbounds":[{"protocol":"vless","settings":{"flow":"xt|"}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['xtls-rprx-vision'],
+    );
+    expect(
+      labels(
+        '{"protocol":"vless","settings":{"encryption":"n|"}}',
         JsonEditorKind.outbound,
       ),
-      isEmpty,
+      ['none'],
+    );
+    expect(
+      labels(
+        '{"protocol":"vless","settings":{"multiplex":{"|"}}}}',
+        JsonEditorKind.outbound,
+      ),
+      [
+        'maxInnerConns',
+        'xudpMaxInnerConns',
+        'xudpProxyUDP443',
+        'maxReuseTimes',
+        'xudpMaxReuseTimes',
+      ],
+    );
+    expect(
+      labels(
+        '{"protocol":"vless","settings":{"multiplex":{"xudpProxyUDP443":"|"}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['reject', 'allow', 'skip'],
+    );
+    expect(
+      labels(
+        '{"protocol":"vless","settings":{"reverse":{"sniffing":{"destOverride":["|"]}}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['http', 'tls', 'quic', 'fakedns'],
+    );
+    expect(
+      labels('{"protocol":"vmess","settings":{"|"}}', JsonEditorKind.outbound),
+      [
+        'address',
+        'port',
+        'id',
+        'security',
+        'experiments',
+        'level',
+        'email',
+        'multiplex',
+      ],
+    );
+    expect(
+      labels(
+        '{"protocol":"vmess","settings":{"security":"a|"}}',
+        JsonEditorKind.outbound,
+      ),
+      ['auto', 'aes-128-gcm'],
+    );
+    expect(
+      labels(
+        '{"protocol":"shadowsocks","settings":{"method":"2022|"}}',
+        JsonEditorKind.outbound,
+      ),
+      [
+        '2022-blake3-aes-128-gcm',
+        '2022-blake3-aes-256-gcm',
+        '2022-blake3-chacha20-poly1305',
+      ],
+    );
+    expect(
+      labels('{"protocol":"trojan","settings":{"|"}}', JsonEditorKind.outbound),
+      ['address', 'port', 'password', 'level', 'email'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"protocol":"vless","settings":{"users":[{"|"}]}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['id', 'flow', 'level', 'email', 'reverse', 'testseed'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"protocol":"shadowsocks","settings":{"users":[{"method":"2022|"}]}}]}',
+        JsonEditorKind.raw,
+      ),
+      [
+        '2022-blake3-aes-128-gcm',
+        '2022-blake3-aes-256-gcm',
+        '2022-blake3-chacha20-poly1305',
+      ],
     );
     expect(labels('{"future":{"users":[{"|"}]}}', JsonEditorKind.raw), isEmpty);
     expect(
@@ -1788,12 +1957,318 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  test('removes obsolete Xray v26 fields and completes new v26.12.22 features', () {
+    // Removed legacy fields must not be suggested.
+    expect(labels('{"tran|"}', JsonEditorKind.raw), isEmpty);
+    expect(labels('{"inbounds":[{"all|"}]}', JsonEditorKind.raw), isEmpty);
+    expect(labels('{"routing":{"domainM|"}}', JsonEditorKind.raw), isEmpty);
+    expect(
+      labels('{"routing":{"rules":[{"domainM|"}]}}', JsonEditorKind.raw),
+      isEmpty,
+    );
+    expect(
+      labels('{"routing":{"rules":[{"ty|"}]}}', JsonEditorKind.raw),
+      isEmpty,
+    );
+    expect(labels('{"mu|"}', JsonEditorKind.outbound), isEmpty);
+    expect(labels('{"proxyS|"}', JsonEditorKind.outbound), isEmpty);
     expect(
       labels(
-        '{"protocol":"vmess","settings":{"vnext":[{"users":[{"security":"a|"}]}]}}',
+        '{"streamSettings":{"sockopt":{"tcpNo|"}}}',
         JsonEditorKind.outbound,
       ),
-      ['auto', 'aes-128-gcm'],
+      isEmpty,
+    );
+    expect(
+      labels(
+        '{"protocol":"trojan","settings":{"ser|"}}',
+        JsonEditorKind.outbound,
+      ),
+      isEmpty,
+    );
+
+    // New v26.12.22 masks, transports, TLS/REALITY, sockopt, TUN & routing fields.
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"tcp":[{"type":"|"}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      [
+        'fragment',
+        'header-custom',
+        'sudoku',
+        'xmc',
+        'proxy-protocol',
+        'filter',
+      ],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"tcp":[{"type":"xmc","settings":{"yggdrasil":{"allow":[{"|"}]}}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['uuid', 'name'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"tcp":[{"type":"xmc","settings":{"paddings":[{"direction":"|"}]}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['c2s', 's2c'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"su|"}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['sudoku'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"sudoku","settings":{"ascii":"|"}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['prefer_entropy', 'prefer_ascii'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"udphop","settings":{"mode":"|"}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['intervalLocal', 'intervalRemote', 'perConnRemote'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"realm","settings":{"tlsConfig":{"ech|"}}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['echConfigList', 'echSockopt'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"realm","settings":{"ipMode":"|"}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['dual', 'v4', 'v6'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"turn","settings":{"servers":[{"|"}]}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['server', 'username', 'password'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"xdns","settings":{"domains":[{"al|"}]}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['alphabet'],
+    );
+    expect(
+      completions(
+        '{"streamSettings":{"finalmask":{"tcp":[{"type":"filter","settings":{"blockedSourceIPs":["cn|"]}}]}}}',
+        JsonEditorKind.outbound,
+        ips: ['geoip:CN'],
+      ).map((c) => c.label),
+      ['geoip:CN'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"xhttpSettings":{"mode":"|"}}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['auto', 'packet-up', 'stream-up', 'stream-one'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"xhttpSettings":{"extra":{"downloadSettings":{"sec|"}}}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['security'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"tlsSettings":{"fingerprint":"ch|"}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['chrome'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"streamSettings":{"tlsSettings":{"ech|"}}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['echConfigList', 'echSockopt', 'echServerKeys'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"sockopt":{"addressPortStrategy":"srv|"}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['srvPortOnly', 'srvAddressOnly', 'srvPortAndAddress'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"protocol":"tun","settings":{"gu|"}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['guid'],
+    );
+    expect(
+      labels(
+        '{"protocol":"wireguard","settings":{"no|"}}',
+        JsonEditorKind.outbound,
+      ),
+      ['noKernelTun'],
+    );
+    expect(
+      labels(
+        '{"protocol":"wireguard","settings":{"peers":[{"pre|"}]}}',
+        JsonEditorKind.outbound,
+      ),
+      ['preSharedKey'],
+    );
+    expect(labels('{"routing":{"rules":[{"web|"}]}}', JsonEditorKind.raw), [
+      'webhook',
+    ]);
+    expect(
+      labels('{"routing":{"rules":[{"webhook":{"|"}}]}}', JsonEditorKind.raw),
+      ['url', 'deduplication', 'headers'],
+    );
+    expect(labels('{"dns":{"use|"}}', JsonEditorKind.advancedRouting), [
+      'useSystemHosts',
+    ]);
+    expect(labels('{"ver|"}', JsonEditorKind.raw), ['version']);
+    expect(labels('{"version":{"|"}}', JsonEditorKind.raw), ['min', 'max']);
+    expect(labels('{"en|"}', JsonEditorKind.raw), ['env']);
+    expect(labels('{"log":{"lo|"}}', JsonEditorKind.raw), ['logLevel']);
+    expect(labels('{"log":{"logLevel":"wa|"}}', JsonEditorKind.raw), [
+      'warning',
+    ]);
+    expect(labels('{"log":{"loglevel":"wa|"}}', JsonEditorKind.raw), [
+      'warning',
+    ]);
+    expect(labels('{"api":{"services":["Sta|"]}}', JsonEditorKind.raw), [
+      'StatsService',
+    ]);
+    expect(labels('{"metrics":{"|"}}', JsonEditorKind.raw), ['tag', 'listen']);
+    expect(labels('{"policy":{"levels":{"0":{"con|"}}}}', JsonEditorKind.raw), [
+      'connIdle',
+    ]);
+    expect(
+      labels(
+        '{"burstObservatory":{"pingConfig":{"ht|"}}}}',
+        JsonEditorKind.raw,
+      ),
+      ['httpMethod'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"kcpSettings":{"|"}}}}',
+        JsonEditorKind.outbound,
+      ),
+      [
+        'mtu',
+        'tti',
+        'uplinkCapacity',
+        'downlinkCapacity',
+        'cwndMultiplier',
+        'maxSendingWindow',
+      ],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"rawSettings":{"header":{"type":"|"}}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['none', 'http'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"streamSettings":{"tlsSettings":{"certificates":[{"usage":"|"}]}}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['encipherment', 'verify', 'issue'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"streamSettings":{"realitySettings":{"limitFallbackUpload":{"|"}}}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['afterBytes', 'bytesPerSec', 'burstBytesPerSec'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"protocol":"vless","settings":{"fallbacks":[{"|"}]}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['name', 'alpn', 'path', 'type', 'dest', 'xver'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"protocol":"vless","settings":{"clients":[{"fl|"}]}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['flow'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"protocol":"vless","settings":{"users":[{"|"}]}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['id', 'flow', 'level', 'email', 'reverse', 'testseed'],
+    );
+    expect(
+      labels(
+        '{"inbounds":[{"protocol":"vless","settings":{"users":[{"reverse":{"|"}}]}}]}',
+        JsonEditorKind.raw,
+      ),
+      ['tag'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"tlsSettings":{"fingerprint":"un|"}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['unsafe'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"realitySettings":{"fingerprint":"un|"}}}',
+        JsonEditorKind.outbound,
+      ),
+      isEmpty,
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"realitySettings":{"fingerprint":"ch|"}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['chrome'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"noise","settings":{"|"}}]}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['reset', 'noise', 'script'],
+    );
+    expect(
+      labels(
+        '{"streamSettings":{"xdriveSettings":{"template":{"list":{"next|"}}}}}',
+        JsonEditorKind.outbound,
+      ),
+      ['nextPagePath'],
+    );
+    expect(
+      labels(
+        '{"protocol":"vmess","settings":{"security":"|"}}',
+        JsonEditorKind.outbound,
+      ),
+      ['auto', 'aes-128-gcm', 'chacha20-poly1305'],
     );
   });
 

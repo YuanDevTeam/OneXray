@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
@@ -84,11 +85,30 @@ final class DesktopProxyHost {
   Map<String, dynamic>? _record;
   String? _recoveryError;
   bool _systemProxyActive = false;
+  final ValueNotifier<int?> _activeProxyPort = ValueNotifier<int?>(null);
   Timer? _settingsMonitor;
   bool _settingsReadQueued = false;
   int _settingsGeneration = 0;
 
   bool get systemProxyActive => _systemProxyActive;
+  int? get activeProxyPort => _activeProxyPort.value;
+  ValueListenable<int?> get activeProxyPortListenable => _activeProxyPort;
+
+  void _setActiveProxyPort(int? port) {
+    final normalized = port != null && port >= 1024 && port <= 65535
+        ? port
+        : null;
+    if (_activeProxyPort.value != normalized) {
+      _activeProxyPort.value = normalized;
+    }
+  }
+
+  int? _activePortFromRecord() {
+    final record = _record;
+    if (record == null || record['phase'] != 'active') return null;
+    final port = record['port'];
+    return port is int && port >= 1024 && port <= 65535 ? port : null;
+  }
 
   Future<T> _serial<T>(Future<T> Function() action) {
     final result = _tail.then((_) => action());
@@ -156,6 +176,7 @@ final class DesktopProxyHost {
               // Core which has since completed a serialized start.
               if (await _core.isRunning()) return;
               notify = true;
+              _setActiveProxyPort(null);
               if (_record != null) await _finishEnded();
             } catch (error) {
               notify = true;
@@ -239,6 +260,7 @@ final class DesktopProxyHost {
         throw StateError('The local proxy Core exited during startup.');
       }
       _systemProxyActive = autoSetSystemProxy;
+      _setActiveProxyPort(port);
       _recoveryError = null;
       if (autoSetSystemProxy) _monitorSettings();
       return _success(VpnStatus.connected);
@@ -265,6 +287,7 @@ final class DesktopProxyHost {
       try {
         await _load();
         await _restoreSettings(); // Never close a listener before owned settings.
+        _setActiveProxyPort(null);
         await _core.stop();
         await _clear();
         return _success(VpnStatus.disconnected);
@@ -277,17 +300,26 @@ final class DesktopProxyHost {
 
   Future<NativeVpnCommandResult> readStatus() => _serial(() async {
     if (!_desktop) return _success(VpnStatus.disconnected);
+    var coreRunning = false;
     try {
       await _load();
-      final running = await _core.isRunning();
-      if (!running && _record != null) await _finishEnded();
+      coreRunning = await _core.isRunning();
+      if (!coreRunning) {
+        _setActiveProxyPort(null);
+        if (_record != null) await _finishEnded();
+      } else {
+        _setActiveProxyPort(_activePortFromRecord());
+      }
       _systemProxyActive =
-          running &&
+          coreRunning &&
           _record?['automatic'] == true &&
           proxyValuesEqual(await _adapter.read(), _record!['expected']);
       if (_recoveryError != null) return _failed(_recoveryError!);
-      return _success(running ? VpnStatus.connected : VpnStatus.disconnected);
+      return _success(
+        coreRunning ? VpnStatus.connected : VpnStatus.disconnected,
+      );
     } catch (error) {
+      if (!coreRunning) _setActiveProxyPort(null);
       _systemProxyActive = false;
       return _failed(failureDetails(error));
     }
@@ -364,6 +396,7 @@ final class DesktopProxyHost {
     _record = null;
     _recoveryError = null;
     _systemProxyActive = false;
+    _setActiveProxyPort(null);
   }
 
   Future<void> _restoreSettings() async {

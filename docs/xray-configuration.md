@@ -21,11 +21,12 @@ App 保留自身名称、资产数量/交换格式、文件链接安全、事务
 
 ## 普通配置编译
 
-自动或来源选择先按路由要求选择 1–3 个活动、可读取的普通接入节点；固定节点及全部使用 VPN 使用一个。
+自动或来源选择先按路由上限选择 1–3 个活动、可读取的普通接入节点；固定节点及全部使用 VPN 使用一个。
+当自动或来源范围内的可用普通节点少于路由设定的入口数量时，自动按全部可用节点（1..N）降级连接，不因数量不足阻断启动。
 已有成功延迟按耗时、ID 优先，全部未测、失败、超时或其它非成功结果统一排后按 ID 选择，不以测速结果限制启动。
-连接前不发起、等待或重试节点测速，独立手动/后台测速不阻塞解析；当前快照足量即进入编译与启动。
-只有候选缺少或结构数量不足时，才在同一范围内按 ID 升序选择首份可读取的活动提供方完整配置。
-空范围允许沿原规则重试全局自动，数量不足不重试全局；固定普通节点的重试不引入提供方。
+连接前不发起、等待或重试节点测速，独立手动/后台测速不阻塞解析；当前快照存在可用普通节点即进入编译与启动。
+只有普通候选为空时，才在同一范围内按 ID 升序选择首份可读取的活动提供方完整配置。
+空范围允许沿原规则重试全局自动；固定普通节点的重试不引入提供方。
 固定资源缺失、来源 mode 不兼容、最终出口缺失/自引用、取消、读取、配置、编译、权限或启动错误直接报告，不绕过前置检查或重试其它提供方。
 完整配置不进入普通节点组合、最终出口或单 outbound 测速，也不与普通节点比较延迟。
 自动或来源意图仍保存在设置中，实际选中的完整配置只进入运行快照，不改成固定选择。
@@ -254,7 +255,10 @@ loopback 的 `settings.inboundTag` 必须与自身 tag 同名，以该标签重�
 额外高级入站由模板显式使用 balancerTag:proxy，不自动纳入兜底。
 App 管理日志、metrics、统计、policy、env、运行 balancer/observatory 范围、出口网卡和 DNS 查询策略。
 额外入站开放 socks/http/tunnel；tunIn 只开放 tag/sniffing，平台部分由 App 生成。
-额外规则开放 inboundTag/localIP/localPort，不开放 process、source/sourceIP/sourcePort、attrs 或 user。
+额外规则开放 inboundTag/localIP/localPort/process，不开放 source/sourceIP/sourcePort、attrs 或 user。
+`process` 交由绑定 Core 做本机进程反查，仅适用于 OneXraySE TUN、Windows EXE（TUN／代理）、Windows MSIX 代理与 Linux 同用户可读进程；
+macOS App Store 版、OneXraySE 沙盒代理、Windows MSIX TUN（经 Vole 转发）以及 iOS／Android 均不生效；
+DNS 无法按进程分流，且 macOS／Linux 进程扫描开销、系统 XPC／Helper 子进程及 FakeDNS 搭配直连的风险由高级用户自行评估。
 辅助出站 streamSettings 开放 sockopt.dialerProxy，Freedom 辅助出站另可配置 finalmask，内部 mask 设置由 Core 校验。
 不因此开放节点的 network/security 或物理接口覆盖；其他当前字段边界由模板解析器维护，不推广到完整 Raw。
 
@@ -405,6 +409,7 @@ LAN 共享保持独立入口。高级模板、Raw 与提供方完整图只适配
 代理的 App 缺省 DNS 与节点域名引导解析独立于 TUN 草稿，使用既有默认 resolver；显式 Raw/提供方 DNS 保留原值。
 WireGuard 在代理运行副本使用 `noKernelTun: true`，防止已有 NET_ADMIN 触发内核 TUN；Raw/完整图显式要求 kernel TUN 时报告不兼容，不改写原文。
 代理只覆盖显式使用入口或遵从系统代理的应用，不承诺全部 UDP、DNS 或任意应用均被接管。
+桌面代理激活期间，App 自身通过 `NetClient` 与 Geodata 下载发起的非 loopback HTTP/HTTPS 请求（含 Windows EXE 更新检查与安装包下载、订阅更新、Geodata 更新）自动经由当前本地代理出口，并按当前路由规则分流；本地 metrics 与首次引导地区探测仍保持直连。
 
 macOS 普通版与 SE 使用同一套 Swift helper 源码，通过私有 socketpair 控制现有 libXray API；Runner 的测速/构造校验使用自身 libXray，不与长驻 Core 同进程重叠。
 TUN 的 `run/start.json` 与代理的 `run/proxy-start.json` 独立保存，互不覆盖；代理结束后保留的系统 VPN profile 仍使用上一次有效 TUN 输入。
@@ -495,26 +500,26 @@ libXray 原始原因完整可复制，不猜字段，不把投影行号当原文
 提示按字段所在模块区分 DNS 查询、路由匹配与拨号策略，支持 Core 的地址族优先次序、Force 策略和 Happy Eyeballs 对象；
 DNS 查询不提示拨号的地址族顺序，保留 UseSystem。XDNS、MASQUE WARP、TLS 和 DNS/嗅探仍按原生结构提示。
 高级模板只提示其可保存的策略/探测字段，不提示运行 selector/fallback/subjectSelector；Raw 保留完整模块提示。
-MASQUE/XDrive 的 XMUX 与出站 mux 分开提示；XDNS resolver 的 TLS/QUIC 与普通 TLS/ECH 复用对应模块提示，限定各自归属。
+MASQUE/XDrive/XHTTP 的 XMUX 与 VLESS/VMess 的 `multiplex` 各自按路径提示；XDNS resolver 的 TLS/QUIC 与普通 TLS/ECH 复用对应模块提示，限定各自归属。
 XDrive template 提示限定在节点/Raw 的原生传输对象，覆盖认证、操作和重试；`hrefPath/hrefMethod` 只提示在操作对象。
 HTTP 方法仅给常用候选，headers/form、URL、JSON 路径、模板变量和未知字段保持自由编辑，保存及分享不投影嵌套 Map。
 XDrive S3 字段只在对应传输对象提示，`pathStyle` 提示键而不插入字符串形式的布尔值，secrets 不生成凭据候选。
 FinalMask 的 TCP Fragment 与 UDP mask 分别按实际路径提示；高级模板只在 Freedom 辅助出站开放相关提示，旧 Freedom 字段仍可编辑。
 sockopt 提示包含 tcpKeepAliveIdle/tcpKeepAliveInterval 与 tcpMptcp。
-Freedom `finalRules` 提示 `action`、`network`、`port` 和 `ip`，阻断规则还提示 `delay` 和 `logLevel`。
+Freedom `firewall`（及兼容旧 `finalRules`）提示 `action`、`network`、`port` 和 `ip`，阻断规则还提示 `delay`、`logLevel` 和 `reply`。
 Core 继续接受阻断规则中已有的 `blockDelay`，并在两个字段都存在时使用该旧值。IP Geodata 候选仅进入对应 `ip` 字段。
 Core v26.10.31 默认关闭系统 TCP listener 的 MPTCP，App 托管 LAN 入站沿用此默认值；
 Raw/提供方显式 `tcpMptcp` 布尔值继续保留，不向运行配置统一注入 false，也不改变出站拨号策略。
 Raw TUN 的 WFP 值提示包含 DNS Client、`all`、`allexceptlan`、`tcp`、`udp`、`icmp` 和端口及地址范围示例。
 自由输入可使用 Core 支持的其它端口、端口范围及 IPv4/IPv6 CIDR，候选仅供编辑时参考。
 XHTTP 的 `xhttpSettings` 与兼容别名 `splithttpSettings` 在真实传输对象及 `extra` 下提示 `uplinkHTTPMethod`，
-提供 POST/PUT/OPTIONS 常用候选，其它方法仍可输入，GET 的模式约束由 Core 检查。默认仍为 POST；
+提供 POST/PUT/OPTIONS/GET 常用候选，其它方法仍可输入，GET 的 `packet-up` 模式约束由 Core 检查。默认仍为 POST；
 OPTIONS 上行修复需要远端服务端升级，单独更新客户端不能修复旧服务端。
 存在 `extra` 时，Core 以其替换配置主体，只从外层继承 host/path/mode；App 保留原图，不合并或搬移内外字段。
-`h2Params` 只在 Raw XHTTP 入站及其 extra 提示键，用于服务端 HTTP/2；不作为普通节点或出站的调优项。
-其内部 JSON、未知子字段保持自由编辑，不维护 Go HTTP2Config 子结构字典；参数在监听启动时解析，
+`h2Params` 在 XHTTP 入站、出站及其 `extra` 中提示键，用于客户端与服务端 HTTP/2 调优。
+其内部 JSON、未知子字段保持自由编辑，不维护 Go HTTP2Config 子结构字典；参数在 HTTP/2 拨号或监听启动时解析，
 `testXray` 构造成功不代表 HTTP/2 参数已启动或生效。
-Lua 不属于 JSON 编辑提示、普通模型或资源管理范围。
+除 `noise.script` 键提示外，Lua 脚本内容本身不属于 JSON 编辑提示、普通模型或资源管理范围。
 
 ## 运行协调与统计
 
@@ -535,6 +540,7 @@ macOS 上即使 TUN 已断开，仍须执行原生停止以禁用按需重连。
 普通 Apple NE、SE 扩展容器、模拟器、Android 原生 saved-start 和桌面 App 启动分别在实际 Core 启动入口处理；
 MSIX 先停止系统会话并确认旧 Core 进程退出，外部宿主自主恢复仍由宿主负责。
 预览、保存、校验、状态刷新和已运行时重复启动不清日志；开始本轮后失败保留本轮日志供诊断。
+启用错误日志时，Apple 与 Android 实际 Core 启动失败会将有界诊断追加写入受管 `run/error.log`（校验非符号链接与普通文件，并限制单条与累计大小），Apple 隧道通过可跨 XPC 安全序列化的 `NSError` 保留启动错误详情。
 清理发生在下一轮启动，单次持续运行期间不进行大小或年龄轮换。
 Apple 隧道扩展在后台串行队列内检查 Core 状态、复核启动代次、清日志并启动；停止先使旧代次失效再排队关闭 Core，
 迟到的准备、启动结果和 SE 等待超时不清日志、不重启已停止的隧道，也不覆盖新一代状态。

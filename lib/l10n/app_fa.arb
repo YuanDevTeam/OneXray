@@ -584,7 +584,7 @@
     "prototypeNoDirectRegions": "بدون منطقهٔ اتصال مستقیم",
     "prototypeMoreRegions": "{name} و {count} مورد دیگر",
     "prototypeAutomaticEntryServers": "انتخاب خودکار سرورهای ورودی",
-    "prototypeAutomaticEntryServersHint": "تأخیرهای موفق ذخیره‌شده اولویت دارند؛ گره‌های آزمایش‌نشده یا دارای خطای آزمایش نیز قابل انتخاب‌اند.",
+    "prototypeAutomaticEntryServersHint": "تأخیرهای موفق ذخیره‌شده اولویت دارند؛ گره‌های آزمایش‌نشده یا دارای خطای آزمایش نیز قابل انتخاب‌اند. اگر تعداد گره‌های در دسترس کمتر باشد، از همهٔ گره‌های در دسترس استفاده می‌شود.",
     "prototypeVpnFinalExit": "خروجی نهایی VPN",
     "prototypeVpnFinalExitHint": "اختیاری. ترافیک VPN از طریق این سرور ثابت به اینترنت می‌رسد.",
     "prototypeNotSet": "تنظیم نشده",
@@ -1008,7 +1008,7 @@
       }
     }
   },
-  "connectionRequiredEntries": "{count} گرهٔ ورودی لازم است",
+  "connectionRequiredEntries": "{count, plural, =1 {1 گرهٔ ورودی} other {حداکثر {count} گرهٔ ورودی}}",
   "@connectionRequiredEntries": {
     "placeholders": {
       "count": {

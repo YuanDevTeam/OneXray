@@ -28,6 +28,7 @@ class VPNManager {
     private(set) var lastCommandError: String?
     private var awaitingStart = false
     private var observedConnecting = false
+    private var disconnectErrorFetch: Task<String?, Never>?
     private var cancellable: Cancellable?
     private var statusObserver: VPNStatusCallback?
     private var stopTask: Task<NativeVpnCommandResult, Never>?
@@ -57,6 +58,10 @@ class VPNManager {
         cancellable = NotificationCenter.default.publisher(for: .NEVPNStatusDidChange)
             .sink(receiveValue: { noti in
                 if let session = noti.object as? NETunnelProviderSession {
+                    if session == self.vpn?.connection,
+                       session.status == .connecting || session.status == .reasserting {
+                        self.observedConnecting = true
+                    }
                     if session == self.vpn?.connection || self.statusWaits.values.contains(where: { $0.session == session }) {
                         self.checkStatusWaits()
                         self.runStatusObserver()
@@ -163,6 +168,7 @@ class VPNManager {
         guard let manager = try await findVpn() else { return }
         try requireProfileMutationAllowed()
         awaitingStart = false
+        disconnectErrorFetch = nil
         vpn = manager
         try await stopProfile(manager)
         runStatusObserver()
@@ -209,6 +215,7 @@ class VPNManager {
                 self.vpn = nil
                 self.awaitingStart = false
                 self.observedConnecting = false
+                self.disconnectErrorFetch = nil
                 self.lastCommandError = nil
                 #if os(iOS)
                 self.activeStartGeneration = nil
@@ -414,27 +421,45 @@ class VPNManager {
         let status = vpn?.connection.status
         if status == .connected {
             awaitingStart = false
+            disconnectErrorFetch = nil
             lastCommandError = nil
         } else if status == .connecting || status == .reasserting {
             observedConnecting = true
-        } else if status == .disconnected, awaitingStart, observedConnecting {
-            awaitingStart = false
-            if let connection = vpn?.connection {
+        } else if status == .disconnected, let connection = vpn?.connection {
+            let fetchTask: Task<String?, Never>?
+            if let existing = disconnectErrorFetch {
+                fetchTask = existing
+            } else if awaitingStart, observedConnecting {
+                awaitingStart = false
+                let created = Task<String?, Never> {
+                    await withCheckedContinuation { continuation in
+                        connection.fetchLastDisconnectError { error in
+                            let message = error?.localizedDescription
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                            continuation.resume(returning: message?.isEmpty == false ? message : nil)
+                        }
+                    }
+                }
+                disconnectErrorFetch = created
+                fetchTask = created
+            } else {
+                fetchTask = nil
+            }
+            if let fetchTask {
                 #if os(iOS)
                 let generation = startAdmission.generation
                 #endif
-                let disconnectError: String? = await withCheckedContinuation { continuation in
-                    connection.fetchLastDisconnectError { error in
-                        continuation.resume(returning: error?.localizedDescription)
-                    }
-                }
+                let disconnectError = await fetchTask.value
                 #if os(iOS)
                 guard startAdmission.isCurrent(generation) else { return vpn?.connection.status }
-                if connection.status == .disconnected { lastCommandError = disconnectError }
-                return connection.status
-                #else
-                lastCommandError = disconnectError
                 #endif
+                if disconnectErrorFetch == fetchTask {
+                    disconnectErrorFetch = nil
+                    if vpn?.connection === connection, connection.status == .disconnected {
+                        lastCommandError = disconnectError
+                    }
+                }
+                return connection.status
             }
         }
         return status
@@ -759,7 +784,9 @@ class VPNManager {
         lastCommandError = nil
         awaitingStart = true
         observedConnecting = false
+        disconnectErrorFetch = nil
         guard let request, request.coreInvokeText?.isEmpty == false else {
+            awaitingStart = false
             lastCommandError = "Missing Xray run configuration."
             return await commandResult(.failed, startGeneration: generation)
         }
@@ -796,8 +823,10 @@ class VPNManager {
                 #endif
                 break
             case .awaitingUserApproval:
+                awaitingStart = false
                 return await commandResult(.waitingForPlatformPermission, startGeneration: generation)
             default:
+                awaitingStart = false
                 return await commandResult(.failed, startGeneration: generation)
             }
             if let vpn = vpn {
@@ -886,6 +915,7 @@ class VPNManager {
         #endif
         lastCommandError = nil
         awaitingStart = false
+        disconnectErrorFetch = nil
         #if targetEnvironment(simulator)
         let state: NativeVpnCommandState
         do {

@@ -81,10 +81,11 @@ class ConnectionResolver {
     Future<void>? cancelled,
   }) async => (await _resolve(settings, custom, cancelled)).entries;
 
-  /// Automatic and source selection prefer sufficient readable ordinary nodes,
-  /// then the first locally readable provider profile by ID within that scope.
-  /// Cached successful delays rank first; all other candidates rank by ID.
-  /// Resolution never starts or waits for a node probe.
+  /// Automatic and source selection prefer readable ordinary nodes (taking up
+  /// to the configured entry count), falling back to the first locally readable
+  /// provider profile by ID within that scope only when no ordinary node is
+  /// available. Cached successful delays rank first; all other candidates rank
+  /// by ID. Resolution never starts or waits for a node probe.
   Future<ResolvedConnectionTarget> resolveTarget(
     ConnectionSettings settings, {
     RoutingConfiguration? custom,
@@ -176,13 +177,6 @@ class ConnectionResolver {
       }
       if (candidates.isEmpty) {
         unavailable(ConnectionResolutionFailure.selectionUnavailable);
-        return;
-      }
-      if (candidates.length < required) {
-        unavailable(
-          ConnectionResolutionFailure.insufficientCandidates,
-          candidates.length,
-        );
         return;
       }
       if (settings.finalExitId != null) {

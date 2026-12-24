@@ -584,7 +584,7 @@
   "prototypeNoDirectRegions": "未選擇直連地區",
   "prototypeMoreRegions": "{name}及其他 {count} 個地區",
   "prototypeAutomaticEntryServers": "自動接入節點",
-  "prototypeAutomaticEntryServersHint": "已有成功延遲優先；未測或測速失敗的節點仍可選擇。",
+  "prototypeAutomaticEntryServersHint": "已有成功延遲優先；未測或測速失敗的節點仍可選擇。可用節點不足時將自動使用全部可用節點。",
   "prototypeVpnFinalExit": "VPN 最終出口",
   "prototypeVpnFinalExitHint": "非必要。VPN 流量會經由這台固定伺服器存取網際網路。",
   "prototypeNotSet": "未設定",
@@ -1008,7 +1008,7 @@
       }
     }
   },
-  "connectionRequiredEntries": "需要 {count} 個接入節點",
+  "connectionRequiredEntries": "{count, plural, =1 {1 個接入節點} other {最多 {count} 個接入節點}}",
   "@connectionRequiredEntries": {
     "placeholders": {
       "count": {

@@ -61,10 +61,21 @@ final class DesktopProxyHost {
             }
             process = child
             processGeneration = token
-            try await child.start(invokeText: invokeText, port: port)
+            do {
+                try await child.start(invokeText: invokeText, port: port)
+            } catch {
+                if token == generation, !(error is CancellationError) {
+                    let xrayJson = (try? LibXrayInvokeRequest.fromText(invokeText))?.payload?.xrayJson
+                    try? recordXrayStartupError(error.localizedDescription, in: run, xrayJson: xrayJson)
+                }
+                throw error
+            }
             guard token == generation else {
                 try? await child.stop()
                 throw CancellationError()
+            }
+            guard child.isRunning else {
+                throw ProxyHelperFailure.closed
             }
             publish(.connected)
             return result()
@@ -142,7 +153,7 @@ final class DesktopProxyHost {
     }
 
     private func didExit(generation token: UInt64) {
-        guard token == processGeneration, process != nil else { return }
+        guard token == processGeneration, process != nil, status != .connecting else { return }
         generation &+= 1
         process = nil
         processGeneration = nil

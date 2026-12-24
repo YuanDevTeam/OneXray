@@ -349,12 +349,13 @@ class ConnectionCompiler {
       }
       config = _fullRuntimeMap(VpnConfigAdapter.adapt(raw), options);
     } else {
-      final required = settings.requiredEntries(
+      final maxEntries = settings.requiredEntries(
         customEntryCount: custom?.entryCount,
       );
-      if (entries.length != required ||
-          entries.map((entry) => entry.id).toSet().length != required) {
-        throw const FormatException('Not enough distinct entry nodes');
+      if (entries.isEmpty ||
+          entries.length > maxEntries ||
+          entries.map((entry) => entry.id).toSet().length != entries.length) {
+        throw const FormatException('Invalid entry node selection');
       }
       if (settings.finalExitId != finalExit?.id ||
           entries.any((entry) => entry.id == finalExit?.id)) {

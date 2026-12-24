@@ -665,4 +665,88 @@ void main() {
       expect(await accepted.future, [5, 1, 0]);
     },
   );
+
+  test('activeProxyPort tracks active manual and automatic sessions and clears on stop', () async {
+    final observed = <int?>[];
+    void listener() => observed.add(host.activeProxyPort);
+    host.activeProxyPortListenable.addListener(listener);
+    addTearDown(() => host.activeProxyPortListenable.removeListener(listener));
+
+    expect(host.activeProxyPort, isNull);
+    expect(
+      (await host.start(
+        _request(port: '10808'),
+        autoSetSystemProxy: false,
+      )).state,
+      NativeVpnCommandState.success,
+    );
+    expect(host.activeProxyPort, 10808);
+    expect((await host.stop()).state, NativeVpnCommandState.success);
+    expect(host.activeProxyPort, isNull);
+
+    expect(
+      (await host.start(
+        _request(port: '10818'),
+        autoSetSystemProxy: true,
+      )).state,
+      NativeVpnCommandState.success,
+    );
+    expect(host.activeProxyPort, 10818);
+    expect((await host.stop()).state, NativeVpnCommandState.success);
+    expect(host.activeProxyPort, isNull);
+    expect(observed, [10808, null, 10818, null]);
+  });
+
+  test('activeProxyPort stays null when startup or rollback fails', () async {
+    adapter.writer = (snapshot) async {
+      if (snapshot['flags'] == 3) {
+        adapter.value = _copy(snapshot);
+        throw StateError('Unable to confirm setting refresh');
+      }
+      throw StateError('Restore is blocked');
+    };
+    final result = await host.start(_request(), autoSetSystemProxy: true);
+    expect(result.state, NativeVpnCommandState.failed);
+    expect(host.activeProxyPort, isNull);
+    await host.readStatus();
+    expect(host.activeProxyPort, isNull);
+  });
+
+  test(
+    'activeProxyPort clears on unexpected exit even if settings restore fails',
+    () async {
+      final notified = Completer<void>();
+      host = DesktopProxyHost.forTesting(
+        core: core,
+        adapter: adapter,
+        store: journal,
+        checkPort: (_) async {},
+        waitReady: (_, _) async {},
+        notify: (_) async {
+          if (!notified.isCompleted) notified.complete();
+        },
+      );
+      await host.start(_request(port: '10828'), autoSetSystemProxy: true);
+      expect(host.activeProxyPort, 10828);
+      adapter.writer = (_) async => throw StateError('Restore denied');
+
+      core.crash();
+      await notified.future;
+      expect(host.activeProxyPort, isNull);
+    },
+  );
+
+  test('activeProxyPort remains set when stop fails before stopping Core and clears once resolved', () async {
+    await host.start(_request(port: '10838'), autoSetSystemProxy: true);
+    expect(host.activeProxyPort, 10838);
+    adapter.value['bypass'] = 'user-added.example';
+
+    expect((await host.stop()).state, NativeVpnCommandState.failed);
+    expect(core.running, isTrue);
+    expect(host.activeProxyPort, 10838);
+
+    adapter.value = _copy(_baseline);
+    expect((await host.stop()).state, NativeVpnCommandState.success);
+    expect(host.activeProxyPort, isNull);
+  });
 }

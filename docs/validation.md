@@ -160,9 +160,9 @@
   桌面不携带来源旧 FD。编辑语义比较使用当前隧道 DNS 设置，与运行补充一致，不改写保存原文。
 - 连接页显示 provider 名称快照与完整路由说明，不伪装成 App 多入口或单节点延迟；
   App Smart/Custom/LAN 偏好保存不影响 provider 会话，平台策略有效变更保持原重连流程。
-- 自动选择覆盖纯普通、纯提供方、混合及活动候选数量不足；提供方按 ID 稳定选取且限定活动缓存和来源范围。
+- 自动选择覆盖纯普通、纯提供方、混合及少于配置槽位时的 `1..N` 降级；提供方按 ID 稳定选取且限定活动缓存和来源范围。
   未测、测速失败和超时均不构成启动门槛，挂起的手动/后台测速不能阻塞准备，不因缺少成功延迟触发 provider/global 回退。
-  成功延迟优先，其他候选排后按 ID 稳定选取；仍保留活动类型、JSON 可读取、数量、最终出口和取消检查。
+  成功延迟优先，其他候选排后按 ID 稳定选取；仍保留活动类型、JSON 可读取、最终出口和取消检查。
   资产读取异常、取消、编译或启动失败不尝试其它完整配置；保存意图与运行 profile 分离，重启仍显示原自动选择。
   删除活动最后一项、仍有提供方可重连、模式切换及非活动缓存分别检查；固定选择和个人 Raw 不获得自动兜底。
 - 备份 panel/mode 往返、旧文件缺省与未知字段容忍；订阅缓存排除，恢复不联网、不自动连接，正常刷新重新获取。
@@ -230,8 +230,8 @@ bootstrap 精确域名规则需先于业务 DNS/FakeDNS，固定独立直连且�
 页面验证帮助、策略选择、停用但保留的开关、保存反馈与 macOS SE 可编辑，长文案及 RTL 沿用共享尺寸检查。
 JSON 提示分别验证 socket、DNS、routing 和高级模板合同，不把顺序或 Force 拨号值加入 DNS 查询策略。
 FinalMask 提示区分 TCP Fragment、UDP mask 和 Freedom owner，未知嵌套对象不串入无关传输字段；
-S3 字段、keepalive 和 finalRules 覆盖位置过滤、重复键、布尔值及 IP Geodata 候选，未知字段与凭据原文仍可保留。
-Freedom `finalRules` 验证阻断动作的 `delay`、`logLevel` 提示与旧 `blockDelay`。Raw TUN 验证 WFP 模式、端口范围及 CIDR 候选。
+S3 字段、keepalive 和 `firewall`（及旧 `finalRules`）覆盖位置过滤、重复键、布尔值及 IP Geodata 候选，未知字段与凭据原文仍可保留。
+Freedom `firewall` / `finalRules` 验证阻断动作的 `delay`、`logLevel`、`reply` 提示与旧 `blockDelay`。Raw TUN 验证 WFP 模式、端口范围及 CIDR 候选。
 原生校验分别覆盖私网/回环/链路本地与 CGNAT/文档/公网地址上的无加密 VLESS/Trojan，
 有效 VLESS 自身加密不被误要求 TLS；混合订阅跳过无效项、全部失败报错，不在 Dart 自动修补安全配置。
 Geodata 验证保持 App 下载/索引与交换 assets 元数据边界，不启用 Core cron，也不把 Core 调度器限额套到 App 下载。
@@ -319,8 +319,8 @@ Pigeon schema 或生成器版本更新时，用 `tool/generate_pigeon.dart` 同�
   Robolectric 调用正式 Receiver、保存配置、Widget 资源、严格应用分流准入回调与 VPN 状态桥；
   状态桥回归使用真实 command/changed 与可控 Binder 重演停止确认后旧事件迟到，
   并区分当前错误/退出、旧绑定回调和外部启动；不替代真实 VPN 与桌面验收。
-- 启动日志清理：Dart FFI 与 `bash tool/test_runtime_env.sh`、Android `RuntimeLogFilesTest` 覆盖两份托管文件、
-  缺失幂等、符号链接/目录拒绝及旁侧文件保留；启动回归检查停止失败、旧 Core 残留和进程查询失败均保留旧日志。
+- 启动日志清理与失败诊断：Dart FFI 与 `bash tool/test_runtime_env.sh`、Android `RuntimeLogFilesTest` 覆盖两份托管文件、
+  缺失幂等、符号链接/目录拒绝、旁侧文件保留，以及开启错误日志时的有界启动失败追加写入和 Apple XPC `NSError` 往返；启动回归检查停止失败、旧 Core 残留和进程查询失败均保留旧日志。
   文件测试不替代各平台真实启动与原生 saved-start 验收。
   同一 Swift 脚本及 `test/core/pigeon/start_request_storage_test.dart` 验证 TUN/代理快照互不覆盖、旧 TUN 输入保留及代理/未知模式拒绝；
   backend 恢复测试还须覆盖保存意图与实际运行不同时的身份、停止对象及元数据缺失保护。它们不替代从系统设置启动真实 NE 的验收。

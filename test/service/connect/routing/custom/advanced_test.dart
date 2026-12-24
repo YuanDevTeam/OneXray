@@ -83,6 +83,7 @@ Map<String, dynamic> template([int entries = 2]) => {
         'domain': ['domain:example.test'],
         'localIP': ['127.0.0.1'],
         'localPort': 12080,
+        'process': ['/Applications/Telegram.app/', 'curl'],
         'outboundTag': 'reject',
       },
     ],
@@ -280,14 +281,7 @@ void main() {
         ),
       );
     }
-    for (final key in [
-      'process',
-      'sourceIP',
-      'source',
-      'sourcePort',
-      'attrs',
-      'user',
-    ]) {
+    for (final key in ['sourceIP', 'source', 'sourcePort', 'attrs', 'user']) {
       final json = template();
       json['routing']['rules'][0][key] = [];
       expect(
