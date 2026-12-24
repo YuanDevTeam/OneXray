@@ -98,4 +98,20 @@ class RuntimeLogFilesTest {
         }
         assertFalse(File(root, "error.log").exists())
     }
+
+    @Test fun boundsStartupErrorMessageAndTotalLogSize() {
+        val enabled = """{"log":{"error":"/run/error.log"}}"""
+        val errorFile = File(root, "error.log")
+        val oversized = "错".repeat(2000)
+
+        RuntimeLogFiles.recordStartupError(root, oversized, enabled)
+        val first = errorFile.readText()
+        assertTrue(first.endsWith("...\n"))
+        assertTrue(first.toByteArray(Charsets.UTF_8).size <= 4096 + 64)
+
+        repeat(30) {
+            RuntimeLogFiles.recordStartupError(root, oversized, enabled)
+        }
+        assertTrue(errorFile.length() <= 65536L)
+    }
 }

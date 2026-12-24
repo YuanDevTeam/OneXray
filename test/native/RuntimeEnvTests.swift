@@ -310,6 +310,25 @@ final class RuntimeEnvTests: XCTestCase {
             )
         }
     }
+
+    func testRecordXrayStartupErrorBoundsMessageAndTotalLogSize() throws {
+        let enabledJson = #"{"log":{"error":"/run/error.log"}}"#
+        try withRuntimeDirectory { root in
+            let errorFile = root.appendingPathComponent("error.log")
+            let oversized = String(repeating: "错", count: 2000)
+            try recordXrayStartupError(oversized, in: root, xrayJson: enabledJson)
+            let written = try String(contentsOf: errorFile, encoding: .utf8)
+            XCTAssertTrue(written.hasSuffix("...\n"))
+            XCTAssertLessThanOrEqual(written.utf8.count, 4096 + 64)
+
+            for _ in 0..<30 {
+                try recordXrayStartupError(oversized, in: root, xrayJson: enabledJson)
+            }
+            let attributes = try FileManager.default.attributesOfItem(atPath: errorFile.path)
+            let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
+            XCTAssertLessThanOrEqual(size, 65536)
+        }
+    }
 }
 
 private final class RuntimeLifecycleEvents: @unchecked Sendable {

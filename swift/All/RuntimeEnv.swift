@@ -128,8 +128,12 @@ func xrayErrorLogEnabled(in xrayJson: String?) -> Bool {
     return !trimmed.isEmpty && trimmed != "none"
 }
 
+private let xrayStartupErrorMaxMessageBytes = 4096
+private let xrayStartupErrorMaxLogBytes: Int64 = 65536
+
 /// Appends a Core startup failure to managed `error.log` when error logging is enabled.
-/// Never follows symbolic links and never creates a log file when logging is disabled.
+/// Never follows symbolic links, never creates a log file when logging is disabled,
+/// bounds individual messages, and stops appending once `error.log` reaches the cap.
 func recordXrayStartupError(
     _ message: String,
     in directory: URL,
@@ -138,6 +142,7 @@ func recordXrayStartupError(
     guard xrayErrorLogEnabled(in: xrayJson) else { return }
     let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return }
+    let bounded = truncateUtf8(trimmed, maxBytes: xrayStartupErrorMaxMessageBytes)
     guard let directoryType = try xrayRuntimeLogFileType(directory) else { return }
     guard directoryType == S_IFDIR else {
         throw XrayRuntimeLogError.invalidDirectory(directory.path)
@@ -162,8 +167,12 @@ func recordXrayStartupError(
     guard (info.st_mode & S_IFMT) == S_IFREG else {
         throw XrayRuntimeLogError.invalidFile(file.path)
     }
-    let line = "\(xrayStartupErrorTimestamp()) [Error] Failed to start Xray: \(trimmed)\n"
+    let line = "\(xrayStartupErrorTimestamp()) [Error] Failed to start Xray: \(bounded)\n"
     let data = Data(line.utf8)
+    guard info.st_size >= 0,
+          Int64(info.st_size) + Int64(data.count) <= xrayStartupErrorMaxLogBytes else {
+        return
+    }
     try data.withUnsafeBytes { rawBuffer in
         guard let base = rawBuffer.baseAddress else { return }
         var offset = 0
@@ -176,6 +185,19 @@ func recordXrayStartupError(
             offset += written
         }
     }
+}
+
+private func truncateUtf8(_ text: String, maxBytes: Int) -> String {
+    guard text.utf8.count > maxBytes else { return text }
+    var result = ""
+    var bytes = 0
+    for scalar in text.unicodeScalars {
+        let scalarBytes = scalar.utf8.count
+        if bytes + scalarBytes > maxBytes { break }
+        result.unicodeScalars.append(scalar)
+        bytes += scalarBytes
+    }
+    return result + "..."
 }
 
 private func xrayStartupErrorTimestamp() -> String {

@@ -41,14 +41,19 @@ internal object RuntimeLogFiles {
         return errorPath.isNotEmpty() && errorPath != "none"
     }
 
+    private const val MAX_STARTUP_ERROR_MESSAGE_BYTES = 4096
+    private const val MAX_ERROR_LOG_BYTES = 65536L
+
     /**
      * Appends a Core startup failure to managed `error.log` when error logging is enabled.
-     * Never follows symbolic links and never creates a log file when logging is disabled.
+     * Never follows symbolic links, never creates a log file when logging is disabled,
+     * bounds individual messages, and stops appending once `error.log` reaches the cap.
      */
     fun recordStartupError(directory: File, message: String, xrayJson: String?) {
         if (!isErrorLogEnabled(xrayJson)) return
         val trimmed = message.trim()
         if (trimmed.isEmpty()) return
+        val bounded = truncateUtf8(trimmed, MAX_STARTUP_ERROR_MESSAGE_BYTES)
         val root = directory.toPath()
         val rootAttributes = attributes(root) ?: return
         if (!rootAttributes.isDirectory) throw IOException("Invalid runtime log directory: $root")
@@ -58,7 +63,10 @@ internal object RuntimeLogFiles {
             throw IOException("Invalid runtime log file: $file")
         }
         val timestamp = SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.US).format(Date())
-        val line = "$timestamp [Error] Failed to start Xray: $trimmed\n"
+        val line = "$timestamp [Error] Failed to start Xray: $bounded\n"
+        val bytes = line.toByteArray(StandardCharsets.UTF_8)
+        val existingSize = fileAttributes?.size() ?: 0L
+        if (existingSize < 0L || existingSize + bytes.size > MAX_ERROR_LOG_BYTES) return
         Files.newOutputStream(
             file,
             StandardOpenOption.CREATE,
@@ -66,8 +74,29 @@ internal object RuntimeLogFiles {
             StandardOpenOption.APPEND,
             LinkOption.NOFOLLOW_LINKS,
         ).use { stream ->
-            stream.write(line.toByteArray(StandardCharsets.UTF_8))
+            stream.write(bytes)
         }
+    }
+
+    private fun truncateUtf8(text: String, maxBytes: Int): String {
+        if (text.toByteArray(StandardCharsets.UTF_8).size <= maxBytes) return text
+        val builder = StringBuilder()
+        var bytes = 0
+        var index = 0
+        while (index < text.length) {
+            val codePoint = text.codePointAt(index)
+            val charBytes = when {
+                codePoint <= 0x7F -> 1
+                codePoint <= 0x7FF -> 2
+                codePoint <= 0xFFFF -> 3
+                else -> 4
+            }
+            if (bytes + charBytes > maxBytes) break
+            builder.appendCodePoint(codePoint)
+            bytes += charBytes
+            index += Character.charCount(codePoint)
+        }
+        return builder.append("...").toString()
     }
 
     private fun attributes(path: Path): BasicFileAttributes? = try {
