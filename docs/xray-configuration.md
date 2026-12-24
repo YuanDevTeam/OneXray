@@ -500,24 +500,24 @@ libXray 原始原因完整可复制，不猜字段，不把投影行号当原文
 提示按字段所在模块区分 DNS 查询、路由匹配与拨号策略，支持 Core 的地址族优先次序、Force 策略和 Happy Eyeballs 对象；
 DNS 查询不提示拨号的地址族顺序，保留 UseSystem。XDNS、MASQUE WARP、TLS 和 DNS/嗅探仍按原生结构提示。
 高级模板只提示其可保存的策略/探测字段，不提示运行 selector/fallback/subjectSelector；Raw 保留完整模块提示。
-MASQUE/XDrive 的 XMUX 与出站 mux 分开提示；XDNS resolver 的 TLS/QUIC 与普通 TLS/ECH 复用对应模块提示，限定各自归属。
+MASQUE/XDrive/XHTTP 的 XMUX 与 VLESS/VMess 的 `multiplex` 各自按路径提示；XDNS resolver 的 TLS/QUIC 与普通 TLS/ECH 复用对应模块提示，限定各自归属。
 XDrive template 提示限定在节点/Raw 的原生传输对象，覆盖认证、操作和重试；`hrefPath/hrefMethod` 只提示在操作对象。
 HTTP 方法仅给常用候选，headers/form、URL、JSON 路径、模板变量和未知字段保持自由编辑，保存及分享不投影嵌套 Map。
 XDrive S3 字段只在对应传输对象提示，`pathStyle` 提示键而不插入字符串形式的布尔值，secrets 不生成凭据候选。
 FinalMask 的 TCP Fragment 与 UDP mask 分别按实际路径提示；高级模板只在 Freedom 辅助出站开放相关提示，旧 Freedom 字段仍可编辑。
 sockopt 提示包含 tcpKeepAliveIdle/tcpKeepAliveInterval 与 tcpMptcp。
-Freedom `finalRules` 提示 `action`、`network`、`port` 和 `ip`，阻断规则还提示 `delay` 和 `logLevel`。
+Freedom `firewall`（及兼容旧 `finalRules`）提示 `action`、`network`、`port` 和 `ip`，阻断规则还提示 `delay`、`logLevel` 和 `reply`。
 Core 继续接受阻断规则中已有的 `blockDelay`，并在两个字段都存在时使用该旧值。IP Geodata 候选仅进入对应 `ip` 字段。
 Core v26.10.31 默认关闭系统 TCP listener 的 MPTCP，App 托管 LAN 入站沿用此默认值；
 Raw/提供方显式 `tcpMptcp` 布尔值继续保留，不向运行配置统一注入 false，也不改变出站拨号策略。
 Raw TUN 的 WFP 值提示包含 DNS Client、`all`、`allexceptlan`、`tcp`、`udp`、`icmp` 和端口及地址范围示例。
 自由输入可使用 Core 支持的其它端口、端口范围及 IPv4/IPv6 CIDR，候选仅供编辑时参考。
 XHTTP 的 `xhttpSettings` 与兼容别名 `splithttpSettings` 在真实传输对象及 `extra` 下提示 `uplinkHTTPMethod`，
-提供 POST/PUT/OPTIONS 常用候选，其它方法仍可输入，GET 的模式约束由 Core 检查。默认仍为 POST；
+提供 POST/PUT/OPTIONS/GET 常用候选，其它方法仍可输入，GET 的 `packet-up` 模式约束由 Core 检查。默认仍为 POST；
 OPTIONS 上行修复需要远端服务端升级，单独更新客户端不能修复旧服务端。
 存在 `extra` 时，Core 以其替换配置主体，只从外层继承 host/path/mode；App 保留原图，不合并或搬移内外字段。
-`h2Params` 只在 Raw XHTTP 入站及其 extra 提示键，用于服务端 HTTP/2；不作为普通节点或出站的调优项。
-其内部 JSON、未知子字段保持自由编辑，不维护 Go HTTP2Config 子结构字典；参数在监听启动时解析，
+`h2Params` 在 XHTTP 入站、出站及其 `extra` 中提示键，用于客户端与服务端 HTTP/2 调优。
+其内部 JSON、未知子字段保持自由编辑，不维护 Go HTTP2Config 子结构字典；参数在 HTTP/2 拨号或监听启动时解析，
 `testXray` 构造成功不代表 HTTP/2 参数已启动或生效。
 Lua 不属于 JSON 编辑提示、普通模型或资源管理范围。
 
@@ -540,6 +540,7 @@ macOS 上即使 TUN 已断开，仍须执行原生停止以禁用按需重连。
 普通 Apple NE、SE 扩展容器、模拟器、Android 原生 saved-start 和桌面 App 启动分别在实际 Core 启动入口处理；
 MSIX 先停止系统会话并确认旧 Core 进程退出，外部宿主自主恢复仍由宿主负责。
 预览、保存、校验、状态刷新和已运行时重复启动不清日志；开始本轮后失败保留本轮日志供诊断。
+启用错误日志时，Apple 与 Android 实际 Core 启动失败会将有界诊断追加写入受管 `run/error.log`（校验非符号链接与普通文件，并限制单条与累计大小），Apple 隧道通过可跨 XPC 安全序列化的 `NSError` 保留启动错误详情。
 清理发生在下一轮启动，单次持续运行期间不进行大小或年龄轮换。
 Apple 隧道扩展在后台串行队列内检查 Core 状态、复核启动代次、清日志并启动；停止先使旧代次失效再排队关闭 Core，
 迟到的准备、启动结果和 SE 等待超时不清日志、不重启已停止的隧道，也不覆盖新一代状态。
