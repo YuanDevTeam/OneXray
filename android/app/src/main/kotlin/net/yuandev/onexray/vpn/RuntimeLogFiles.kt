@@ -14,7 +14,6 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import net.yuandev.onexray.pigeon.JsonTool
 
 /** Called only for an admitted new Core start, after the previous Core has stopped. */
@@ -37,7 +36,9 @@ internal object RuntimeLogFiles {
         val root = runCatching { JsonTool.json.parseToJsonElement(xrayJson) as? JsonObject }
             .getOrNull() ?: return false
         val log = root["log"] as? JsonObject ?: return false
-        val errorPath = (log["error"] as? JsonPrimitive)?.contentOrNull?.trim() ?: return false
+        val errorPrimitive = log["error"] as? JsonPrimitive ?: return false
+        if (!errorPrimitive.isString) return false
+        val errorPath = errorPrimitive.content.trim()
         return errorPath.isNotEmpty() && errorPath != "none"
     }
 
@@ -80,6 +81,8 @@ internal object RuntimeLogFiles {
 
     private fun truncateUtf8(text: String, maxBytes: Int): String {
         if (text.toByteArray(StandardCharsets.UTF_8).size <= maxBytes) return text
+        val suffix = "..."
+        val budget = (maxBytes - suffix.length).coerceAtLeast(0)
         val builder = StringBuilder()
         var bytes = 0
         var index = 0
@@ -91,12 +94,12 @@ internal object RuntimeLogFiles {
                 codePoint <= 0xFFFF -> 3
                 else -> 4
             }
-            if (bytes + charBytes > maxBytes) break
+            if (bytes + charBytes > budget) break
             builder.appendCodePoint(codePoint)
             bytes += charBytes
             index += Character.charCount(codePoint)
         }
-        return builder.append("...").toString()
+        return builder.append(suffix).toString()
     }
 
     private fun attributes(path: Path): BasicFileAttributes? = try {

@@ -555,11 +555,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 let result = LibXrayInvokeResponse.fromText(self.invokeXray(requestText))
                 if !result.isSuccess {
                     YGLog("PacketTunnelProvider startXray \(result.error)")
-                    try? recordXrayStartupError(
-                        result.error,
-                        in: runDirectory,
-                        xrayJson: request.payload?.xrayJson
-                    )
+                    if self.lifecycle.isCurrent(generation) {
+                        try? recordXrayStartupError(
+                            result.error,
+                            in: runDirectory,
+                            xrayJson: request.payload?.xrayJson
+                        )
+                    }
                     throw TunnelError.startXrayFailed(result.error)
                 }
             }) { error in

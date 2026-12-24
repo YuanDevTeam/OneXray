@@ -74,6 +74,9 @@ final class DesktopProxyHost {
                 try? await child.stop()
                 throw CancellationError()
             }
+            guard child.isRunning else {
+                throw ProxyHelperFailure.closed
+            }
             publish(.connected)
             return result()
         } catch {
@@ -150,7 +153,7 @@ final class DesktopProxyHost {
     }
 
     private func didExit(generation token: UInt64) {
-        guard token == processGeneration, process != nil else { return }
+        guard token == processGeneration, process != nil, status != .connecting else { return }
         generation &+= 1
         process = nil
         processGeneration = nil

@@ -59,10 +59,12 @@ class RuntimeLogFilesTest {
 
     @Test fun recordsStartupErrorOnlyWhenLoggingEnabled() {
         val disabled = """{"log":{"error":"none"}}"""
+        val nonString = """{"log":{"error":false}}"""
         val enabled = """{"log":{"error":"/run/error.log"}}"""
         val errorFile = File(root, "error.log")
 
         RuntimeLogFiles.recordStartupError(root, "ignored", disabled)
+        RuntimeLogFiles.recordStartupError(root, "ignored", nonString)
         assertFalse(errorFile.exists())
 
         RuntimeLogFiles.recordStartupError(root, "failed to parse json", enabled)

@@ -168,6 +168,7 @@ class VPNManager {
         guard let manager = try await findVpn() else { return }
         try requireProfileMutationAllowed()
         awaitingStart = false
+        disconnectErrorFetch = nil
         vpn = manager
         try await stopProfile(manager)
         runStatusObserver()
@@ -214,6 +215,7 @@ class VPNManager {
                 self.vpn = nil
                 self.awaitingStart = false
                 self.observedConnecting = false
+                self.disconnectErrorFetch = nil
                 self.lastCommandError = nil
                 #if os(iOS)
                 self.activeStartGeneration = nil
@@ -453,7 +455,7 @@ class VPNManager {
                 #endif
                 if disconnectErrorFetch == fetchTask {
                     disconnectErrorFetch = nil
-                    if connection.status == .disconnected {
+                    if vpn?.connection === connection, connection.status == .disconnected {
                         lastCommandError = disconnectError
                     }
                 }
@@ -784,6 +786,7 @@ class VPNManager {
         observedConnecting = false
         disconnectErrorFetch = nil
         guard let request, request.coreInvokeText?.isEmpty == false else {
+            awaitingStart = false
             lastCommandError = "Missing Xray run configuration."
             return await commandResult(.failed, startGeneration: generation)
         }
@@ -820,8 +823,10 @@ class VPNManager {
                 #endif
                 break
             case .awaitingUserApproval:
+                awaitingStart = false
                 return await commandResult(.waitingForPlatformPermission, startGeneration: generation)
             default:
+                awaitingStart = false
                 return await commandResult(.failed, startGeneration: generation)
             }
             if let vpn = vpn {

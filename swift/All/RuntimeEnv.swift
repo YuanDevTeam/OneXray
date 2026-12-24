@@ -189,15 +189,17 @@ func recordXrayStartupError(
 
 private func truncateUtf8(_ text: String, maxBytes: Int) -> String {
     guard text.utf8.count > maxBytes else { return text }
+    let suffix = "..."
+    let budget = max(0, maxBytes - suffix.utf8.count)
     var result = ""
     var bytes = 0
     for scalar in text.unicodeScalars {
         let scalarBytes = scalar.utf8.count
-        if bytes + scalarBytes > maxBytes { break }
+        if bytes + scalarBytes > budget { break }
         result.unicodeScalars.append(scalar)
         bytes += scalarBytes
     }
-    return result + "..."
+    return result + suffix
 }
 
 private func xrayStartupErrorTimestamp() -> String {
