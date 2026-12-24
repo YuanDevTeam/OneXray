@@ -168,62 +168,55 @@ void main() {
     },
   );
 
-  test(
-    'bad JSON, invalid IDs and duplicates are skipped and fewer candidates still resolve',
-    () async {
-      final resolver = _oneShot([
-        _row(0),
-        _row(-1),
-        _row(1).copyWith(data: const Value('bad base64')),
-        _row(1),
-        _row(2, delay: PingDelayConstants.timeout),
-      ]);
-      expect((await resolver.resolve(ConnectionSettings())).single.id, 2);
-      expect(
-        (await resolver.resolve(
-          ConnectionSettings(smart: SmartRoutingSettings(entryCount: 2)),
-        )).map((e) => e.id),
-        [2],
-      );
-      await expectLater(
-        resolver.resolve(
-          ConnectionSettings(selection: const ServerSelection.source(99)),
-        ),
-        _fails(ConnectionResolutionFailure.selectionUnavailable),
-      );
-      await expectLater(
-        resolver.resolve(ConnectionSettings(trafficMode: TrafficMode.custom)),
-        _fails(ConnectionResolutionFailure.invalidSettings),
-      );
-    },
-  );
+  test('bad JSON, invalid IDs and duplicates are skipped and fewer candidates still resolve', () async {
+    final resolver = _oneShot([
+      _row(0),
+      _row(-1),
+      _row(1).copyWith(data: const Value('bad base64')),
+      _row(1),
+      _row(2, delay: PingDelayConstants.timeout),
+    ]);
+    expect((await resolver.resolve(ConnectionSettings())).single.id, 2);
+    expect(
+      (await resolver.resolve(
+        ConnectionSettings(smart: SmartRoutingSettings(entryCount: 2)),
+      )).map((e) => e.id),
+      [2],
+    );
+    await expectLater(
+      resolver.resolve(
+        ConnectionSettings(selection: const ServerSelection.source(99)),
+      ),
+      _fails(ConnectionResolutionFailure.selectionUnavailable),
+    );
+    await expectLater(
+      resolver.resolve(ConnectionSettings(trafficMode: TrafficMode.custom)),
+      _fails(ConnectionResolutionFailure.invalidSettings),
+    );
+  });
 
-  test(
-    'multi-entry routing gracefully uses fewer available nodes (3 -> 2 and 3 -> 1)',
-    () async {
-      final twoNodes = _oneShot([
-        _row(10, delay: 90),
-        _row(11, delay: 30),
-        _row(99, delay: 5),
-      ]);
-      final withExit = await twoNodes.resolve(
-        ConnectionSettings(
-          finalExitId: 99,
-          smart: SmartRoutingSettings(entryCount: 3),
-        ),
-      );
-      expect(withExit.map((e) => e.id), [11, 10]);
+  test('multi-entry routing gracefully uses fewer available nodes (3 -> 2 and 3 -> 1)', () async {
+    final twoNodes = _oneShot([
+      _row(10, delay: 90),
+      _row(11, delay: 30),
+      _row(99, delay: 5),
+    ]);
+    final withExit = await twoNodes.resolve(
+      ConnectionSettings(
+        finalExitId: 99,
+        smart: SmartRoutingSettings(entryCount: 3),
+      ),
+    );
+    expect(withExit.map((e) => e.id), [11, 10]);
 
-      final custom = RoutingProfileState(name: 'Custom3', entryCount: 3);
-      final singleNode = await _oneShot([
-        _row(21, delay: PingDelayConstants.unknown),
-      ]).resolve(
-        ConnectionSettings(trafficMode: TrafficMode.custom, customId: 1),
-        custom: custom,
-      );
-      expect(singleNode.map((e) => e.id), [21]);
-    },
-  );
+    final custom = RoutingProfileState(name: 'Custom3', entryCount: 3);
+    final singleNode =
+        await _oneShot([_row(21, delay: PingDelayConstants.unknown)]).resolve(
+          ConnectionSettings(trafficMode: TrafficMode.custom, customId: 1),
+          custom: custom,
+        );
+    expect(singleNode.map((e) => e.id), [21]);
+  });
 
   test('first rows are a snapshot; later measurements and row names do not replace it', () async {
     final rows = _Rows([

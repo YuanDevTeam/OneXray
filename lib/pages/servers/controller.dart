@@ -922,9 +922,7 @@ class ServersController extends PageCubit<ServersPageState>
       return;
     }
     emit(
-      state.copyWith(
-        pendingServerActions: {..._pending, allSourcesPendingKey},
-      ),
+      state.copyWith(pendingServerActions: {..._pending, allSourcesPendingKey}),
     );
     try {
       await run(context, () async {
@@ -980,17 +978,18 @@ class ServersController extends PageCubit<ServersPageState>
         emit(state.copyWith(pendingServerActions: {..._pending, updateKey}));
         try {
           await perform(context, () async {
-            final result = await _subscriptionsService.refreshSubscriptionResult(
-              source,
-              confirmOrdinary: (name) async {
-                if (!isPageActive || !context.mounted) return false;
-                final confirmed = await confirmOrdinarySubscription(
-                  context,
-                  name,
+            final result = await _subscriptionsService
+                .refreshSubscriptionResult(
+                  source,
+                  confirmOrdinary: (name) async {
+                    if (!isPageActive || !context.mounted) return false;
+                    final confirmed = await confirmOrdinarySubscription(
+                      context,
+                      name,
+                    );
+                    return isPageActive && confirmed;
+                  },
                 );
-                return isPageActive && confirmed;
-              },
-            );
             if (!context.mounted) return;
             if (failureCancelled(result.error)) return;
             if (result.superseded) return;

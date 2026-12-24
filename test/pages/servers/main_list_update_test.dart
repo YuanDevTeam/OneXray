@@ -76,22 +76,16 @@ void main() {
       ),
     );
     await db.coreConfigDao.insertAssetRow(
-      outboundCompanion({
-        'tag': 'Alpha node',
-        'protocol': 'vless',
-      }).copyWith(subId: Value(firstSourceId)),
+      outboundCompanion({'tag': 'Alpha node', 'protocol': 'vless'})
+          .copyWith(subId: Value(firstSourceId)),
     );
     await db.coreConfigDao.insertAssetRow(
-      outboundCompanion({
-        'tag': 'Beta node',
-        'protocol': 'vless',
-      }).copyWith(subId: Value(secondSourceId)),
+      outboundCompanion({'tag': 'Beta node', 'protocol': 'vless'})
+          .copyWith(subId: Value(secondSourceId)),
     );
     await db.coreConfigDao.insertAssetRow(
-      outboundCompanion({
-        'tag': 'Manual node',
-        'protocol': 'vless',
-      }).copyWith(subId: const Value(0)),
+      outboundCompanion({'tag': 'Manual node', 'protocol': 'vless'})
+          .copyWith(subId: const Value(0)),
     );
     final graph = base64Encode(
       utf8.encode('{"outbounds":[{"tag":"direct","protocol":"freedom"}]}'),
