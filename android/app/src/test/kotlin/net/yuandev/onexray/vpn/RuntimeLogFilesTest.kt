@@ -7,6 +7,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -54,5 +55,47 @@ class RuntimeLogFilesTest {
         Files.createSymbolicLink(linkedRun.toPath(), root.toPath())
         assertThrows(IOException::class.java) { RuntimeLogFiles.clear(linkedRun) }
         assertEquals("old access", access.readText())
+    }
+
+    @Test fun recordsStartupErrorOnlyWhenLoggingEnabled() {
+        val disabled = """{"log":{"error":"none"}}"""
+        val enabled = """{"log":{"error":"/run/error.log"}}"""
+        val errorFile = File(root, "error.log")
+
+        RuntimeLogFiles.recordStartupError(root, "ignored", disabled)
+        assertFalse(errorFile.exists())
+
+        RuntimeLogFiles.recordStartupError(root, "failed to parse json", enabled)
+        assertTrue(errorFile.exists())
+        assertTrue(errorFile.readText().contains("[Error] Failed to start Xray: failed to parse json\n"))
+
+        RuntimeLogFiles.recordStartupError(root, "second error", enabled)
+        val text = errorFile.readText()
+        assertTrue(text.contains("failed to parse json"))
+        assertTrue(text.contains("second error"))
+    }
+
+    @Test fun rejectsSymlinkAndDirectoryWhenRecordingStartupError() {
+        val enabled = """{"log":{"error":"/run/error.log"}}"""
+        val outside = File(root, "outside.log").apply { writeText("outside") }
+        Files.createSymbolicLink(File(root, "error.log").toPath(), outside.toPath())
+        assertThrows(IOException::class.java) {
+            RuntimeLogFiles.recordStartupError(root, "boom", enabled)
+        }
+        assertEquals("outside", outside.readText())
+        check(File(root, "error.log").delete())
+
+        check(File(root, "error.log").mkdir())
+        assertThrows(IOException::class.java) {
+            RuntimeLogFiles.recordStartupError(root, "boom", enabled)
+        }
+        check(File(root, "error.log").delete())
+
+        val linkedRun = File(root, "linked-run")
+        Files.createSymbolicLink(linkedRun.toPath(), root.toPath())
+        assertThrows(IOException::class.java) {
+            RuntimeLogFiles.recordStartupError(linkedRun, "boom", enabled)
+        }
+        assertFalse(File(root, "error.log").exists())
     }
 }

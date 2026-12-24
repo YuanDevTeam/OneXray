@@ -57,6 +57,10 @@ class VPNManager {
         cancellable = NotificationCenter.default.publisher(for: .NEVPNStatusDidChange)
             .sink(receiveValue: { noti in
                 if let session = noti.object as? NETunnelProviderSession {
+                    if session == self.vpn?.connection,
+                       session.status == .connecting || session.status == .reasserting {
+                        self.observedConnecting = true
+                    }
                     if session == self.vpn?.connection || self.statusWaits.values.contains(where: { $0.session == session }) {
                         self.checkStatusWaits()
                         self.runStatusObserver()
@@ -425,7 +429,8 @@ class VPNManager {
                 #endif
                 let disconnectError: String? = await withCheckedContinuation { continuation in
                     connection.fetchLastDisconnectError { error in
-                        continuation.resume(returning: error?.localizedDescription)
+                        let message = error?.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                        continuation.resume(returning: message?.isEmpty == false ? message : nil)
                     }
                 }
                 #if os(iOS)

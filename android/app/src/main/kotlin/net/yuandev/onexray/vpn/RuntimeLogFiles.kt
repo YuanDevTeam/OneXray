@@ -2,11 +2,20 @@ package net.yuandev.onexray.vpn
 
 import java.io.File
 import java.io.IOException
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.BasicFileAttributes
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import net.yuandev.onexray.pigeon.JsonTool
 
 /** Called only for an admitted new Core start, after the previous Core has stopped. */
 internal object RuntimeLogFiles {
@@ -21,6 +30,44 @@ internal object RuntimeLogFiles {
         }
         // Validate both before removing either, without enumerating the directory.
         files.forEach { Files.delete(it) }
+    }
+
+    fun isErrorLogEnabled(xrayJson: String?): Boolean {
+        if (xrayJson.isNullOrBlank()) return false
+        val root = runCatching { JsonTool.json.parseToJsonElement(xrayJson) as? JsonObject }
+            .getOrNull() ?: return false
+        val log = root["log"] as? JsonObject ?: return false
+        val errorPath = (log["error"] as? JsonPrimitive)?.contentOrNull?.trim() ?: return false
+        return errorPath.isNotEmpty() && errorPath != "none"
+    }
+
+    /**
+     * Appends a Core startup failure to managed `error.log` when error logging is enabled.
+     * Never follows symbolic links and never creates a log file when logging is disabled.
+     */
+    fun recordStartupError(directory: File, message: String, xrayJson: String?) {
+        if (!isErrorLogEnabled(xrayJson)) return
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) return
+        val root = directory.toPath()
+        val rootAttributes = attributes(root) ?: return
+        if (!rootAttributes.isDirectory) throw IOException("Invalid runtime log directory: $root")
+        val file = root.resolve("error.log")
+        val fileAttributes = attributes(file)
+        if (fileAttributes != null && !fileAttributes.isRegularFile) {
+            throw IOException("Invalid runtime log file: $file")
+        }
+        val timestamp = SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.US).format(Date())
+        val line = "$timestamp [Error] Failed to start Xray: $trimmed\n"
+        Files.newOutputStream(
+            file,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.WRITE,
+            StandardOpenOption.APPEND,
+            LinkOption.NOFOLLOW_LINKS,
+        ).use { stream ->
+            stream.write(line.toByteArray(StandardCharsets.UTF_8))
+        }
     }
 
     private fun attributes(path: Path): BasicFileAttributes? = try {

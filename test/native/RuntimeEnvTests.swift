@@ -205,6 +205,111 @@ final class RuntimeEnvTests: XCTestCase {
         XCTAssertThrowsError(try xrayRuntimeEnvWithTunFd(["invalid"], fd: 9))
         XCTAssertThrowsError(try xrayRuntimeEnvWithTunFd("invalid", fd: 9))
     }
+
+    func testTunnelTransportErrorSurvivesSecureCodingRoundTrip() throws {
+        enum SampleLocalizedError: LocalizedError {
+            case startFailed(String)
+
+            var errorDescription: String? {
+                switch self {
+                case let .startFailed(message): return message
+                }
+            }
+        }
+        enum SampleCustomError: LocalizedError, CustomNSError {
+            case startFailed(String)
+            static var errorDomain: String { "OneXray.Tunnel" }
+            var errorCode: Int { 7 }
+            var errorDescription: String? {
+                switch self {
+                case let .startFailed(message): return message
+                }
+            }
+            var errorUserInfo: [String: Any] {
+                [NSLocalizedDescriptionKey: errorDescription ?? ""]
+            }
+        }
+
+        let message = "infra/conf/serial: failed to parse json config: vnext is removed"
+        for sample: Error in [
+            SampleLocalizedError.startFailed(message),
+            SampleCustomError.startFailed(message),
+        ] {
+            let bridged = tunnelTransportError(sample)
+            let data = try NSKeyedArchiver.archivedData(
+                withRootObject: bridged,
+                requiringSecureCoding: true
+            )
+            let decoded = try XCTUnwrap(
+                NSKeyedUnarchiver.unarchivedObject(ofClass: NSError.self, from: data)
+            )
+            XCTAssertEqual(decoded.localizedDescription, message)
+            XCTAssertEqual(decoded.userInfo[NSLocalizedDescriptionKey] as? String, message)
+        }
+        let customBridged = tunnelTransportError(SampleCustomError.startFailed(message))
+        XCTAssertEqual(customBridged.domain, "OneXray.Tunnel")
+        XCTAssertEqual(customBridged.code, 7)
+    }
+
+    func testXrayErrorLogEnabledDetection() {
+        XCTAssertTrue(xrayErrorLogEnabled(in: #"{"log":{"error":"/run/error.log"}}"#))
+        XCTAssertFalse(xrayErrorLogEnabled(in: #"{"log":{"error":"none"}}"#))
+        XCTAssertFalse(xrayErrorLogEnabled(in: #"{"log":{"error":""}}"#))
+        XCTAssertFalse(xrayErrorLogEnabled(in: #"{"log":{}}"#))
+        XCTAssertFalse(xrayErrorLogEnabled(in: #"{}"#))
+        XCTAssertFalse(xrayErrorLogEnabled(in: "not-json"))
+        XCTAssertFalse(xrayErrorLogEnabled(in: nil))
+    }
+
+    func testRecordXrayStartupErrorCreatesAndAppendsOnlyWhenEnabled() throws {
+        try withRuntimeDirectory { root in
+            let disabledJson = #"{"log":{"error":"none"}}"#
+            let enabledJson = #"{"log":{"error":"/run/error.log"}}"#
+            try recordXrayStartupError("should not write", in: root, xrayJson: disabledJson)
+            let errorFile = root.appendingPathComponent("error.log")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: errorFile.path))
+
+            try recordXrayStartupError("failed to parse json", in: root, xrayJson: enabledJson)
+            let first = try String(contentsOf: errorFile, encoding: .utf8)
+            XCTAssertTrue(first.contains("[Error] Failed to start Xray: failed to parse json\n"))
+
+            try recordXrayStartupError("second failure", in: root, xrayJson: enabledJson)
+            let second = try String(contentsOf: errorFile, encoding: .utf8)
+            XCTAssertTrue(second.contains("failed to parse json"))
+            XCTAssertTrue(second.contains("second failure"))
+        }
+    }
+
+    func testRecordXrayStartupErrorRejectsSymlinksAndDirectories() throws {
+        let enabledJson = #"{"log":{"error":"/run/error.log"}}"#
+        try withRuntimeDirectory { root in
+            let outside = root.appendingPathComponent("outside.log")
+            try Data("outside".utf8).write(to: outside)
+            let linkedError = root.appendingPathComponent("error.log")
+            try FileManager.default.createSymbolicLink(at: linkedError, withDestinationURL: outside)
+            XCTAssertThrowsError(
+                try recordXrayStartupError("boom", in: root, xrayJson: enabledJson)
+            )
+            XCTAssertEqual(try String(contentsOf: outside, encoding: .utf8), "outside")
+        }
+        try withRuntimeDirectory { root in
+            let dirError = root.appendingPathComponent("error.log")
+            try FileManager.default.createDirectory(at: dirError, withIntermediateDirectories: false)
+            XCTAssertThrowsError(
+                try recordXrayStartupError("boom", in: root, xrayJson: enabledJson)
+            )
+        }
+        try withRuntimeDirectory { root in
+            let linkedRun = root.appendingPathComponent("linked-run")
+            try FileManager.default.createSymbolicLink(at: linkedRun, withDestinationURL: root)
+            XCTAssertThrowsError(
+                try recordXrayStartupError("boom", in: linkedRun, xrayJson: enabledJson)
+            )
+            XCTAssertFalse(
+                FileManager.default.fileExists(atPath: root.appendingPathComponent("error.log").path)
+            )
+        }
+    }
 }
 
 private final class RuntimeLifecycleEvents: @unchecked Sendable {

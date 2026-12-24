@@ -3,7 +3,8 @@ import Foundation
 import LibXray
 import NetworkExtension
 
-enum TunnelError: Error {
+enum TunnelError: LocalizedError, CustomNSError {
+    case invalidExcludedRoute(String)
     case noSocketFd
     case noStartModel
     case noGroupContainer
@@ -11,6 +12,48 @@ enum TunnelError: Error {
     case startXrayTimeout
     case startXrayFailed(String)
     case noRoutingData
+
+    static var errorDomain: String { "OneXray.Tunnel" }
+
+    var errorCode: Int {
+        switch self {
+        case .invalidExcludedRoute: return 1
+        case .noSocketFd: return 2
+        case .noStartModel: return 3
+        case .noGroupContainer: return 4
+        case .noXrayJson: return 5
+        case .startXrayTimeout: return 6
+        case .startXrayFailed: return 7
+        case .noRoutingData: return 8
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case let .invalidExcludedRoute(cidr):
+            return "Invalid excluded route: \(cidr)"
+        case .noSocketFd:
+            return "Unable to locate the tunnel network interface."
+        case .noStartModel:
+            return "Missing VPN start configuration."
+        case .noGroupContainer:
+            return "The App Group data directory is unavailable."
+        case .noXrayJson:
+            return "Missing Xray run configuration."
+        case .startXrayTimeout:
+            return "Timed out waiting for Xray startup signal."
+        case let .startXrayFailed(message):
+            let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "Xray failed to start." : trimmed
+        case .noRoutingData:
+            return "Routing data files are unavailable."
+        }
+    }
+
+    var errorUserInfo: [String: Any] {
+        guard let description = errorDescription else { return [:] }
+        return [NSLocalizedDescriptionKey: description]
+    }
 }
 
 final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
@@ -74,7 +117,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 AppleWidgetPublisher.publishFailure(.vpnService, for: widgetAttempt)
             }
             #endif
-            completionHandler(error)
+            completionHandler(tunnelTransportError(error))
             return
         }
         let generation = Self.stateQueue.sync {
@@ -98,7 +141,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             #if os(iOS)
             publishWidgetStartFailure(error, for: widgetAttempt, generation: generation)
             #endif
-            completionHandler(error)
+            completionHandler(tunnelTransportError(error))
             return
         }
         Task {
@@ -117,7 +160,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 #if os(iOS)
                 publishWidgetStartFailure(error, for: widgetAttempt, generation: generation)
                 #endif
-                completionHandler(error)
+                completionHandler(tunnelTransportError(error))
             }
         }
     }
@@ -284,10 +327,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         var ipv6Routes: [NEIPv6Route] = []
         for cidr in cidrs {
             let parts = cidr.split(separator: "/", omittingEmptySubsequences: false)
-            let invalid = NSError(
-                domain: "OneXray.Tunnel", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Invalid excluded route: \(cidr)"]
-            )
+            let invalid = TunnelError.invalidExcludedRoute(cidr)
             guard parts.count == 2, let prefix = Int(parts[1]), prefix >= 0 else {
                 throw invalid
             }
@@ -509,11 +549,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 try self.lifecycle.check(generation)
                 guard !running else { throw TunnelError.startXrayFailed("Xray is already running") }
                 guard let container = extensionGroupContainerURL() else { throw TunnelError.noGroupContainer }
-                try clearXrayRuntimeLogs(in: container.appending(path: "run"))
+                let runDirectory = container.appending(path: "run")
+                try clearXrayRuntimeLogs(in: runDirectory)
 
                 let result = LibXrayInvokeResponse.fromText(self.invokeXray(requestText))
                 if !result.isSuccess {
                     YGLog("PacketTunnelProvider startXray \(result.error)")
+                    try? recordXrayStartupError(
+                        result.error,
+                        in: runDirectory,
+                        xrayJson: request.payload?.xrayJson
+                    )
                     throw TunnelError.startXrayFailed(result.error)
                 }
             }) { error in

@@ -61,7 +61,15 @@ final class DesktopProxyHost {
             }
             process = child
             processGeneration = token
-            try await child.start(invokeText: invokeText, port: port)
+            do {
+                try await child.start(invokeText: invokeText, port: port)
+            } catch {
+                if !(error is CancellationError) {
+                    let xrayJson = (try? LibXrayInvokeRequest.fromText(invokeText))?.payload?.xrayJson
+                    try? recordXrayStartupError(error.localizedDescription, in: run, xrayJson: xrayJson)
+                }
+                throw error
+            }
             guard token == generation else {
                 try? await child.stop()
                 throw CancellationError()

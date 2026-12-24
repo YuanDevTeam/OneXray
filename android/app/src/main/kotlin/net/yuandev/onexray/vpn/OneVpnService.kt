@@ -530,16 +530,27 @@ class OneVpnService : VpnService() {
                     return@launch
                 }
                 val requestJson = patchRuntimeEnv(coreInvokeText, establishedTunnel.fd)
+                val xrayJson = runCatching {
+                    JsonTool.json.decodeFromString<LibXrayInvokeRequest>(requestJson).payload?.xrayJson
+                }.getOrNull()
+                val runDir = File(filesDir, "run")
                 val result = synchronized(coreLifecycleLock) {
                     if (generation != startGeneration.get() || tunnel !== establishedTunnel) {
                         return@launch
                     }
                     check(!isXrayRunning()) { "The previous Xray instance is still running" }
-                    RuntimeLogFiles.clear(File(filesDir, "run"))
+                    RuntimeLogFiles.clear(runDir)
                     LibXray.setTunFlowAdmission(admission)
                     LibXray.invoke(requestJson)
                 }
-                validateRunXrayResult(result)
+                try {
+                    validateRunXrayResult(result)
+                } catch (e: Exception) {
+                    runCatching {
+                        RuntimeLogFiles.recordStartupError(runDir, e.message ?: e.toString(), xrayJson)
+                    }
+                    throw e
+                }
                 if (generation != startGeneration.get() || tunnel !== establishedTunnel) {
                     XLog.d("OneVpnService: stale runXray result ignored")
                     if (tunnel == null) {
