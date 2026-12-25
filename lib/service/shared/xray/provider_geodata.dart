@@ -33,7 +33,10 @@ final class ProviderGeoDataUrls {
       if (!RegExp(r'^[A-Za-z0-9+/]+={0,2}$').hasMatch(payload)) {
         throw const FormatException();
       }
-      profile = jsonDecode(utf8.decode(base64Decode(payload)));
+      // Remnawave omits the trailing padding, which base64Decode requires.
+      profile = jsonDecode(
+        utf8.decode(base64Decode(base64.normalize(payload))),
+      );
     } on FormatException {
       throw const FormatException('Invalid Happ routing header');
     }

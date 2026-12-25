@@ -31,6 +31,20 @@ void main() {
     expect(result.geoSiteUrl, 'https://provider.test/site.dat');
   });
 
+  test('reads a Happ payload sent without Base64 padding', () {
+    for (final (name, padding) in [('abc', '='), ('ab', '==')]) {
+      final header = _happHeader({
+        'Name': name,
+        'Geoipurl': 'https://provider.test/ip.dat',
+      });
+      expect(header.replaceAll(RegExp('[^=]'), ''), padding);
+      final result = ProviderGeoDataUrls.fromRoutingHeader([
+        header.replaceAll('=', ''),
+      ])!;
+      expect(result.geoIpUrl, 'https://provider.test/ip.dat');
+    }
+  });
+
   test('allows a single asset and ignores unsupported profile transports', () {
     final result = ProviderGeoDataUrls.fromRoutingHeader([
       'incy://autorouting/onadd/https://provider.test/profile',
