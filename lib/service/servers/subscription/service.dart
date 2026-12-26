@@ -722,13 +722,27 @@ class SubscriptionService {
       );
     } catch (error) {
       if (error is DioException) {
-        final denied = _hwidErrorStatus(error.response?.headers);
+        final denied = _hwidErrorStatus(
+          error.response?.headers,
+          allowLimitHeaderAsRejection: true,
+        );
         if (denied != null) return fail(denied);
       }
       return fail(SubscriptionUpdateResult.downloadFailed, error: error);
     }
-    final denied = _hwidErrorStatus(response.headers);
+    final denied = _hwidErrorStatus(
+      response.headers,
+      allowLimitHeaderAsRejection: false,
+    );
     if (denied != null) return fail(denied);
+    // Panels such as 3x-ui send X-Hwid-Limit: true on HTTP 200 responses for
+    // authorized devices whenever all slots are occupied; only treat a bare
+    // x-hwid-limit header as rejection on HTTP 200 when no usable config exists.
+    final hwidLimitHint = _headerEnabled(response.headers, 'x-hwid-limit');
+    final body = response.data ?? '';
+    if (hwidLimitHint && body.trim().isEmpty) {
+      return fail(SubscriptionUpdateResult.hwidRejected);
+    }
     final userInfo = SubscriptionUserInfo.parse(
       response.headers['subscription-userinfo']?.join(';'),
       updatedAt: DateTime.now(),
@@ -738,12 +752,19 @@ class SubscriptionService {
       final reader =
           _configurationReaderOverride ?? SubscriptionConfigurationReader();
       return await reader.readAndSave(
-        response.data ?? '',
+        body,
         input,
         routingHeaders: response.headers['routing'],
         confirmOrdinary: confirmOrdinary,
         save: (result) {
           saving = true;
+          if (result.count == 0 && hwidLimitHint) {
+            return save(
+              const SubscriptionLoadResult(
+                status: SubscriptionUpdateResult.hwidRejected,
+              ),
+            );
+          }
           return save(
             SubscriptionLoadResult(
               status: result.count == 0
@@ -765,15 +786,25 @@ class SubscriptionService {
     } catch (error, stackTrace) {
       if (saving) rethrow;
       if (error is RemnawaveResponseFormatException) {
-        return fail(SubscriptionUpdateResult.remnawaveFormatMismatch);
+        return fail(
+          hwidLimitHint
+              ? SubscriptionUpdateResult.hwidRejected
+              : SubscriptionUpdateResult.remnawaveFormatMismatch,
+        );
       }
       if (error is LibXrayInvokeException) {
-        return fail(_ageErrorStatus(error.message), error: error);
+        final ageStatus = _ageErrorStatus(error.message);
+        if (ageStatus == SubscriptionUpdateResult.invalidContent &&
+            hwidLimitHint) {
+          return fail(SubscriptionUpdateResult.hwidRejected);
+        }
+        return fail(ageStatus, error: error);
       }
       if (!failureCancelled(error)) {
         ygLogger(
           'parse subscription failed (${error.runtimeType})\n$stackTrace',
         );
+        if (hwidLimitHint) return fail(SubscriptionUpdateResult.hwidRejected);
       }
       return fail(SubscriptionUpdateResult.invalidContent, error: error);
     }
@@ -788,18 +819,30 @@ class SubscriptionService {
     return hours != null && hours > 0 ? hours : null;
   }
 
-  static SubscriptionUpdateResult? _hwidErrorStatus(Headers? headers) {
-    bool enabled(String name) =>
-        headers?[name]?.any((value) => value.trim().toLowerCase() == 'true') ??
-        false;
-    if (enabled('x-hwid-not-supported')) {
+  static bool _headerEnabled(Headers? headers, String name) =>
+      headers?[name]?.any((value) => value.trim().toLowerCase() == 'true') ??
+      false;
+
+  static SubscriptionUpdateResult? _hwidErrorStatus(
+    Headers? headers, {
+    required bool allowLimitHeaderAsRejection,
+  }) {
+    if (_headerEnabled(headers, 'x-hwid-not-supported')) {
       return SubscriptionUpdateResult.hwidRequired;
     }
-    if (enabled('x-hwid-max-devices-reached')) {
+    if (_headerEnabled(headers, 'x-hwid-max-devices-reached')) {
       return SubscriptionUpdateResult.hwidLimitReached;
     }
-    // Older providers use this for both missing IDs and device limits.
-    if (enabled('x-hwid-limit')) return SubscriptionUpdateResult.hwidRejected;
+    if (_headerEnabled(headers, 'x-hwid-blocked')) {
+      return SubscriptionUpdateResult.hwidRejected;
+    }
+    // Older providers use bare x-hwid-limit on rejection responses without
+    // more specific headers, whereas 3x-ui also sends it on HTTP 200 when all
+    // slots are occupied by authorized devices.
+    if (allowLimitHeaderAsRejection &&
+        _headerEnabled(headers, 'x-hwid-limit')) {
+      return SubscriptionUpdateResult.hwidRejected;
+    }
     return null;
   }
 

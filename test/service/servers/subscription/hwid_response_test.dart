@@ -7,12 +7,14 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/db/database/database.dart';
+import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/core/network/client.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations_en.dart';
 import 'package:onexray/service/servers/outbound/state_db.dart';
 import 'package:onexray/service/servers/subscription/failure.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
+import 'package:onexray/service/servers/subscription/reader.dart';
 import 'package:onexray/service/servers/subscription/service.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 
@@ -34,6 +36,7 @@ void main() {
         'x-hwid-limit': ['true'],
       },
       SubscriptionUpdateResult.hwidRequired,
+      [200, 403],
     ),
     (
       {
@@ -41,12 +44,22 @@ void main() {
         'x-hwid-limit': ['true'],
       },
       SubscriptionUpdateResult.hwidLimitReached,
+      [200, 403, 404],
+    ),
+    (
+      {
+        'X-Hwid-Active': ['true'],
+        'X-Hwid-Blocked': ['true'],
+      },
+      SubscriptionUpdateResult.hwidRejected,
+      [200, 403, 404],
     ),
     (
       {
         'x-hwid-limit': ['true'],
       },
       SubscriptionUpdateResult.hwidRejected,
+      [403, 404],
     ),
     (
       {
@@ -54,15 +67,12 @@ void main() {
         'x-hwid-limit': ['false'],
       },
       SubscriptionUpdateResult.downloadFailed,
+      [403],
     ),
   ];
 
-  for (final (headers, expected) in cases) {
-    for (final status in [200, 403]) {
-      if (expected == SubscriptionUpdateResult.downloadFailed &&
-          status == 200) {
-        continue;
-      }
+  for (final (headers, expected, statuses) in cases) {
+    for (final status in statuses) {
       test(
         'HTTP $status / $expected is reported before parsing and preserves saved nodes',
         () async {
@@ -267,6 +277,127 @@ void main() {
     },
     skip: !(Platform.isMacOS || Platform.isIOS || Platform.isAndroid),
   );
+
+  test('HTTP 200 with X-Hwid-Active and X-Hwid-Limit succeeds when valid nodes are returned (3x-ui full slots)', () async {
+    final client = Dio()
+      ..httpClientAdapter = _ResponseAdapter((options) {
+        return ResponseBody.fromString(
+          'valid 3x-ui subscription',
+          200,
+          headers: {
+            'X-Hwid-Active': ['true'],
+            'X-Hwid-Limit': ['true'],
+            'Subscription-Userinfo': [
+              'upload=10; download=20; total=100; expire=0',
+            ],
+          },
+        );
+      });
+    addTearDown(client.close);
+    final pings = <int>[];
+    final reader = SubscriptionConfigurationReader(
+      decode: (text, {String? ageSecretKey}) async => text,
+      readNodes: (text) async => [
+        outboundCompanion({'tag': '3x-ui Node', 'protocol': 'vless'}),
+      ],
+    );
+    final service = SubscriptionService.forTesting(
+      database: database,
+      client: NetClient.forTesting(client),
+      configurationReader: reader,
+      schedulePing: pings.add,
+    );
+
+    final inserted = await service.insertSubscription(
+      const SubscriptionInput(
+        name: '3x-ui',
+        url: 'https://panel.example/sub/test',
+        hwidEnabled: true,
+        hwid: 'registered-device-hwid',
+      ),
+    );
+    expect(inserted.success, isTrue);
+    expect(inserted.status, SubscriptionUpdateResult.success);
+    expect(inserted.count, 1);
+
+    final row = (await database.subscriptionDao.searchRow(inserted.subId))!;
+    final refreshed = await service.refreshSubscriptionResult(row);
+    expect(refreshed.success, isTrue);
+    expect(refreshed.status, SubscriptionUpdateResult.success);
+    expect(refreshed.count, 1);
+    expect(pings, [inserted.subId, inserted.subId]);
+  });
+
+  test('HTTP 200 with bare X-Hwid-Limit and empty or unparseable body reports hwidRejected and preserves saved nodes', () async {
+    final id = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Legacy Provider',
+        url: 'https://legacy.example/sub',
+        timestamp: DateTime.utc(2025),
+      ),
+    );
+    final row = (await database.subscriptionDao.searchRow(id))!;
+    final nodeId = await database.coreConfigDao.insertRow(
+      outboundCompanion({'tag': 'Saved node', 'protocol': 'socks'})
+          .copyWith(subId: Value(id)),
+    );
+    var responseBody = '';
+    final client = Dio()
+      ..httpClientAdapter = _ResponseAdapter((options) {
+        return ResponseBody.fromString(
+          responseBody,
+          200,
+          headers: {
+            'x-hwid-limit': ['true'],
+          },
+        );
+      });
+    addTearDown(client.close);
+    var confirmCalls = 0;
+    final reader = SubscriptionConfigurationReader(
+      decode: (text, {String? ageSecretKey}) async => text,
+      readNodes: (text) async => const [],
+    );
+    final service = SubscriptionService.forTesting(
+      database: database,
+      client: NetClient.forTesting(client),
+      configurationReader: reader,
+      schedulePing: (_) {},
+    );
+
+    // Empty HTTP 200 body with bare x-hwid-limit must reject without
+    // prompting Remnawave format conversion.
+    final emptyResult = await service.refreshSubscriptionResult(
+      row.copyWith(panel: SubscriptionPanel.remnawave.name),
+      confirmOrdinary: (_) async {
+        confirmCalls++;
+        return false;
+      },
+    );
+    expect(emptyResult.status, SubscriptionUpdateResult.hwidRejected);
+    expect(emptyResult.success, isFalse);
+    expect(confirmCalls, 0);
+
+    // Unparseable / zero-node body with bare x-hwid-limit also maps to
+    // hwidRejected and keeps existing nodes intact.
+    responseBody = 'Device limit reached';
+    final zeroNodeResult = await service.refreshSubscriptionResult(row);
+    expect(zeroNodeResult.status, SubscriptionUpdateResult.hwidRejected);
+    expect(zeroNodeResult.success, isFalse);
+
+    // Parse exception (e.g., malformed JSON text) with bare x-hwid-limit
+    // also maps to hwidRejected rather than generic invalidContent.
+    responseBody = '{not-valid-json';
+    final parseFailureResult = await service.refreshSubscriptionResult(row);
+    expect(parseFailureResult.status, SubscriptionUpdateResult.hwidRejected);
+    expect(parseFailureResult.success, isFalse);
+    expect(
+      (await database.coreConfigDao.allOutboundRowsWithDataBySubId(id))
+          .single
+          .id,
+      nodeId,
+    );
+  });
 }
 
 class _ResponseAdapter implements HttpClientAdapter {
