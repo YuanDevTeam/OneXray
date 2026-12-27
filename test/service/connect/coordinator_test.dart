@@ -2308,6 +2308,189 @@ void main() {
       expect(stops, 2);
     },
   );
+
+  test('restartIfConnected restarts a connecting session and ignores a disconnected host', () async {
+    final next = _runtime('connecting-restart', entryIds: const [2]);
+    var host = const HostConnection(VpnStatus.connecting);
+    var stops = 0;
+    var starts = 0;
+    final coordinator = await _initialize(
+      ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => host.runtime,
+        inspect: (_, {observedStatus}) async => host,
+        prepare: (_, _) async => next,
+        start: (runtime) async {
+          starts++;
+          return host = HostConnection(VpnStatus.connected, runtime: runtime);
+        },
+        stop: () async {
+          stops++;
+          return host = const HostConnection(VpnStatus.disconnected);
+        },
+      ),
+    );
+
+    await coordinator.restartIfConnected();
+    expect(stops, 1);
+    expect(starts, 1);
+    expect(coordinator.state.value.phase, ConnectionPhase.connected);
+    expect(coordinator.state.value.runtime, same(next));
+
+    host = const HostConnection(VpnStatus.disconnected);
+    await coordinator.restartIfConnected();
+    expect(stops, 1);
+    expect(starts, 1);
+  });
+
+  test('restartIfConnected uses the latest configuration committed ahead of it in the queue', () async {
+    final initial = ConnectionConfiguration(
+      connection: ConnectionSettings(trafficMode: TrafficMode.smart),
+    );
+    final updated = ConnectionConfiguration(
+      connection: ConnectionSettings(trafficMode: TrafficMode.allVpn),
+    );
+    await db.connectionConfigDao.commit(configurationJson: initial.encode());
+    var host = HostConnection(VpnStatus.connected, runtime: _runtime('old'));
+    final writeGate = Completer<void>();
+    final writeEntered = Completer<void>();
+    TrafficMode? preparedMode;
+    final coordinator = await _initialize(
+      ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => host.runtime,
+        inspect: (_, {observedStatus}) async => host,
+        prepare: (configuration, _) async {
+          preparedMode = configuration.connection.trafficMode;
+          return _runtime('restarted', configuration: configuration);
+        },
+        start: (runtime) async =>
+            host = HostConnection(VpnStatus.connected, runtime: runtime),
+        stop: () async => host = const HostConnection(VpnStatus.disconnected),
+      ),
+    );
+
+    final saving = coordinator.apply(
+      updated,
+      affectsRuntime: false,
+      writeAssets: () async {
+        writeEntered.complete();
+        await writeGate.future;
+      },
+    );
+    await writeEntered.future;
+    final restarting = coordinator.restartIfConnected();
+    writeGate.complete();
+    await Future.wait([saving, restarting]);
+
+    expect(preparedMode, TrafficMode.allVpn);
+    expect(
+      (await coordinator.configuration).connection.trafficMode,
+      TrafficMode.allVpn,
+    );
+  });
+
+  test(
+    'refresh with force inspects the host even when the window is hidden',
+    () async {
+      var inspects = 0;
+      var host = const HostConnection(VpnStatus.disconnected);
+      final coordinator = await _initialize(
+        ConnectionCoordinator(
+          database: db,
+          readRuntime: () async => host.runtime,
+          inspect: (_, {observedStatus}) async {
+            inspects++;
+            return host;
+          },
+        ),
+      );
+      final baseline = inspects;
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      host = HostConnection(VpnStatus.connected, runtime: _runtime('tray'));
+
+      await coordinator.refresh();
+      expect(inspects, baseline);
+      expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
+
+      await coordinator.refresh(force: true);
+      expect(inspects, baseline + 1);
+      expect(coordinator.state.value.phase, ConnectionPhase.connected);
+    },
+  );
+
+  test('selecting a new server whose subscription refreshes mid-apply falls back to that source', () async {
+    final subA = await db.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Sub A',
+        url: 'https://example.com/sub-a',
+        timestamp: DateTime(2026),
+      ),
+    );
+    final subB = await db.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Sub B',
+        url: 'https://example.com/sub-b',
+        timestamp: DateTime(2026),
+      ),
+    );
+    Future<int> insertNode(String name, int subId) =>
+        db.coreConfigDao.insertRow(
+          CoreConfigCompanion.insert(
+            name: name,
+            type: CoreConfigType.outbound.name,
+            tags: '',
+            delay: PingDelayConstants.unknown,
+            subId: subId,
+            data: Value(
+              base64Encode(
+                utf8.encode(
+                  '{"outbounds":[{"tag":"$name","protocol":"freedom"}]}',
+                ),
+              ),
+            ),
+          ),
+        );
+    final nodeA = await insertNode('Node A', subA);
+    final nodeB = await insertNode('Node B', subB);
+    await db.connectionConfigDao.commit(
+      configurationJson: ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.server(nodeB),
+        ),
+      ).encode(),
+    );
+    final coordinator = await _initialize(
+      ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => null,
+        inspect: (_, {observedStatus}) async =>
+            const HostConnection(VpnStatus.disconnected),
+      ),
+    );
+
+    await coordinator.apply(
+      ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.server(nodeA),
+        ),
+      ),
+      affectsRuntime: false,
+      writeAssets: () async {
+        // Simulate a concurrent refresh of Sub A deleting nodeA while
+        // stored connection settings still referenced unrelated nodeB.
+        await (db.delete(
+          db.coreConfig,
+        )..where((row) => row.id.equals(nodeA))).go();
+      },
+    );
+
+    final committed = await coordinator.configuration;
+    expect(
+      committed.connection.selection.toJson(),
+      ServerSelection.source(subA).toJson(),
+    );
+  });
 }
 
 Future<ConnectionCoordinator> _initialize(
@@ -2325,19 +2508,22 @@ ConnectionRuntime _runtime(
   PlatformPolicy? policy,
   bool proxy = false,
   ConnectionPlatform? platform,
+  ConnectionConfiguration? configuration,
 }) {
-  final configuration = ConnectionConfiguration(
-    policy:
-        policy ??
-        (proxy ? PlatformPolicy.fromJson({'captureMode': 'proxy'}) : null),
-    connection: ConnectionSettings(
-      selection: entryIds.length == 1
-          ? ServerSelection.server(entryIds.single)
-          : const ServerSelection.automatic(),
-      finalExitId: exitId,
-      smart: SmartRoutingSettings(entryCount: entryIds.length),
-    ),
-  );
+  final effectiveConfiguration =
+      configuration ??
+      ConnectionConfiguration(
+        policy:
+            policy ??
+            (proxy ? PlatformPolicy.fromJson({'captureMode': 'proxy'}) : null),
+        connection: ConnectionSettings(
+          selection: entryIds.length == 1
+              ? ServerSelection.server(entryIds.single)
+              : const ServerSelection.automatic(),
+          finalExitId: exitId,
+          smart: SmartRoutingSettings(entryCount: entryIds.length),
+        ),
+      );
   ResolvedServer server(int id) => ResolvedServer(
     id: id,
     sourceId: 7,
@@ -2346,13 +2532,13 @@ ConnectionRuntime _runtime(
   final entries = entryIds.map(server).toList();
   final finalExit = exitId == null ? null : server(exitId);
   final xrayJson = jsonEncode({
-    if (configuration.policy.lanProxyEnabled)
+    if (effectiveConfiguration.policy.lanProxyEnabled)
       'inbounds': [
         {
           'tag': 'app-lan-proxy',
           'protocol': 'socks',
           'listen': '0.0.0.0',
-          'port': configuration.policy.lanProxyPort,
+          'port': effectiveConfiguration.policy.lanProxyPort,
           'settings': {'auth': 'noauth', 'udp': true},
         },
       ],
@@ -2372,7 +2558,7 @@ ConnectionRuntime _runtime(
     payload: RunXrayRequest(xrayJson).toJson(),
   );
   return ConnectionRuntime.create(
-    configuration: configuration,
+    configuration: effectiveConfiguration,
     compiled: compiled,
     platform:
         platform ??

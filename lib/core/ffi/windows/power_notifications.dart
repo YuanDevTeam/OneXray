@@ -153,6 +153,13 @@ WindowsPowerEvent? parseWindowsPowerSystemProperties(
 Stream<WindowsPowerEvent> windowsPowerNotifications({
   void Function()? onReady,
 }) => Stream.multi((events) {
+  if (!Platform.isWindows) {
+    events.addError(
+      UnsupportedError('Windows power notifications require Windows'),
+    );
+    events.close();
+    return;
+  }
   final stop = CreateEvent(null, true, false, null);
   if (!stop.value.isValid) {
     events.addError(OSError('CreateEvent', stop.error));

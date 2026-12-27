@@ -398,6 +398,104 @@ void main() {
       nodeId,
     );
   });
+
+  test('HTTP 200 with X-Hwid-Limit on Remnawave plain-text rejection skips conversion prompt', () async {
+    final id = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Remnawave Provider',
+        url: 'https://remnawave.example/sub',
+        panel: Value(SubscriptionPanel.remnawave.name),
+        mode: Value(SubscriptionMode.providerManaged.name),
+        timestamp: DateTime.utc(2025),
+      ),
+    );
+    final row = (await database.subscriptionDao.searchRow(id))!;
+    final nodeId = await database.coreConfigDao.insertRow(
+      CoreConfigCompanion.insert(
+        name: 'Saved profile',
+        type: CoreConfigType.Remnawave.name,
+        tags: '',
+        delay: 0,
+        subId: id,
+        data: Value(
+          base64Encode(
+            utf8.encode('{"outbounds":[{"tag":"Saved","protocol":"socks"}]}'),
+          ),
+        ),
+      ),
+    );
+    final client = Dio()
+      ..httpClientAdapter = _ResponseAdapter((options) {
+        return ResponseBody.fromString(
+          'Device limit reached',
+          200,
+          headers: {
+            'x-hwid-limit': ['true'],
+          },
+        );
+      });
+    addTearDown(client.close);
+    var confirmCalls = 0;
+    final reader = SubscriptionConfigurationReader(
+      decode: (text, {String? ageSecretKey}) async => text,
+      readNodes: (_) async => const [],
+    );
+    final service = SubscriptionService.forTesting(
+      database: database,
+      client: NetClient.forTesting(client),
+      configurationReader: reader,
+      schedulePing: (_) {},
+    );
+
+    final result = await service.refreshSubscriptionResult(
+      row,
+      confirmOrdinary: (_) async {
+        confirmCalls++;
+        return true;
+      },
+    );
+    expect(result.status, SubscriptionUpdateResult.hwidRejected);
+    expect(result.success, isFalse);
+    expect(result.error, isNull);
+    expect(confirmCalls, 0);
+    expect(await database.coreConfigDao.searchRow(nodeId), isNotNull);
+  });
+
+  test('HTTP 200 with X-Hwid-Limit preserves non-format errors instead of reporting hwidRejected', () async {
+    final id = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: '3x-ui Provider',
+        url: 'https://panel.example/geodata-fail',
+        timestamp: DateTime.utc(2025),
+      ),
+    );
+    final row = (await database.subscriptionDao.searchRow(id))!;
+    final client = Dio()
+      ..httpClientAdapter = _ResponseAdapter((options) {
+        return ResponseBody.fromString(
+          'valid body',
+          200,
+          headers: {
+            'x-hwid-limit': ['true'],
+          },
+        );
+      });
+    addTearDown(client.close);
+    final failure = const SocketException('geodata download failed');
+    final reader = SubscriptionConfigurationReader(
+      decode: (_, {String? ageSecretKey}) async => throw failure,
+    );
+    final service = SubscriptionService.forTesting(
+      database: database,
+      client: NetClient.forTesting(client),
+      configurationReader: reader,
+      schedulePing: (_) {},
+    );
+
+    final result = await service.refreshSubscriptionResult(row);
+    expect(result.status, SubscriptionUpdateResult.invalidContent);
+    expect(result.error, same(failure));
+  });
 }
 
 class _ResponseAdapter implements HttpClientAdapter {

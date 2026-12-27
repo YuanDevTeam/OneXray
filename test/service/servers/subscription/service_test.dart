@@ -625,7 +625,7 @@ void main() {
     expect(pings, [source.id]);
   });
 
-  test('refresh preserves all references and favorites, but counts only imports', () async {
+  test('refresh replaces all source rows, cleans stale references, and flags active VPN', () async {
     final source = await _source(database);
     final originals = <CoreConfigData>[];
     for (final name in [

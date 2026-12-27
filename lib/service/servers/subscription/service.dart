@@ -806,7 +806,7 @@ class SubscriptionService {
         body,
         input,
         routingHeaders: response.headers['routing'],
-        confirmOrdinary: confirmOrdinary,
+        confirmOrdinary: hwidLimitHint ? null : confirmOrdinary,
         save: (result) {
           saving = true;
           if (result.count == 0 && hwidLimitHint) {
@@ -851,11 +851,21 @@ class SubscriptionService {
         }
         return fail(ageStatus, error: error);
       }
+      if (error is FormatException) {
+        ygLogger(
+          'parse subscription failed (${error.runtimeType})\n$stackTrace',
+        );
+        return fail(
+          hwidLimitHint
+              ? SubscriptionUpdateResult.hwidRejected
+              : SubscriptionUpdateResult.invalidContent,
+          error: hwidLimitHint ? null : error,
+        );
+      }
       if (!failureCancelled(error)) {
         ygLogger(
           'parse subscription failed (${error.runtimeType})\n$stackTrace',
         );
-        if (hwidLimitHint) return fail(SubscriptionUpdateResult.hwidRejected);
       }
       return fail(SubscriptionUpdateResult.invalidContent, error: error);
     }

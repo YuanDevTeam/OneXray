@@ -204,6 +204,44 @@ void main() {
   });
 
   test(
+    'disconnected provider source fallback disables App traffic modes',
+    () async {
+      final sourceId = await db.subscriptionDao.insertRow(
+        SubscriptionCompanion.insert(
+          name: 'Provider source',
+          url: 'https://example.com/provider-disconnected',
+          timestamp: DateTime(2026),
+          mode: Value(SubscriptionMode.providerManaged.name),
+        ),
+      );
+      await db.coreConfigDao.insertAssetRow(
+        _node('Provider profile', source: sourceId).copyWith(
+          type: Value(CoreConfigType.Remnawave.name),
+          delay: Value(PingDelayConstants.unknown),
+          data: Value(
+            base64Encode(
+              utf8.encode(
+                '{"outbounds":[{"tag":"first","protocol":"freedom"}]}',
+              ),
+            ),
+          ),
+        ),
+      );
+      final data = TrayMenuData()
+        ..configuration = ConnectionSettings(
+          selection: ServerSelection.source(sourceId),
+        )
+        ..catalog = ServerCatalog(
+          servers: await db.coreConfigDao.allActiveServerRows(),
+          sources: await db.subscriptionDao.allRows,
+        );
+      final items = data.selectionItems(l, busy: false);
+      expect(_item(items, 'traffic:smart').disabled, isTrue);
+      expect(_item(items, 'traffic:allVpn').disabled, isTrue);
+    },
+  );
+
+  test(
     'tray revalidates provider modes, sources and traffic actions',
     () async {
       final sourceId = await db.subscriptionDao.insertRow(

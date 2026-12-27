@@ -127,7 +127,10 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   Future<void> observeVpnStatus() async {
     final observer = _lifecycle ??= AppLifecycleListener(
       onResume: () {
-        if (_lifecycle != null) unawaited(observeVpnStatus());
+        if (_lifecycle != null) {
+          _uplink.onSleepTrackingLost();
+          unawaited(observeVpnStatus());
+        }
       },
     );
     _subscribe(observer);
@@ -166,6 +169,10 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
       void subscriptionEnded() {
         if (_lifecycle != observer) return;
         _powerSubscription = null;
+        if (_uplink.onSleepTrackingLost()) {
+          unawaited(_check(sampleUplink: true, checkSession: true));
+          _scheduleStatusSettlement();
+        }
         _retryRegistration(observer);
       }
 
@@ -232,9 +239,7 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     _lastConnectedSession = null;
   }
 
-  void _onStatusEvent() {
-    unawaited(_check(checkSession: true));
-    // A RasClient record can precede the new WinRT snapshot.
+  void _scheduleStatusSettlement() {
     _statusSettlement?.cancel();
     _statusSettlement = Timer(
       const Duration(milliseconds: 300),
@@ -242,16 +247,18 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     );
   }
 
+  void _onStatusEvent() {
+    unawaited(_check(checkSession: true));
+    // A RasClient record can precede the new WinRT snapshot.
+    _scheduleStatusSettlement();
+  }
+
   void _onPowerEvent(WindowsPowerEvent event) {
     if (_commandActive || _watchSuspended) return;
     if (_uplink.onPowerEvent(event)) {
       unawaited(_check(sampleUplink: true, checkSession: true));
       // WinRT VPN status can lag briefly behind Kernel-Power wake events.
-      _statusSettlement?.cancel();
-      _statusSettlement = Timer(
-        const Duration(milliseconds: 300),
-        () => unawaited(_check(checkSession: true)),
-      );
+      _scheduleStatusSettlement();
     }
   }
 

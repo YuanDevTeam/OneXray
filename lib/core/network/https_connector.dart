@@ -17,6 +17,8 @@ typedef TlsSocketUpgrader = Future<Socket> Function(
   required String host,
 });
 
+enum _AttemptErrorPriority { lookup, unreachable, tcp, tls }
+
 Future<ConnectionTask<Socket>> _defaultStartTcpConnect(
   InternetAddress address,
   int port,
@@ -163,16 +165,16 @@ final class HttpsFallbackConnector {
 
     Object? bestError;
     StackTrace? bestStack;
-    var bestPriority = -1;
+    _AttemptErrorPriority? bestPriority;
 
     bool finished() => cancelled || result.isCompleted;
 
     void recordError(
       Object error,
       StackTrace stackTrace, {
-      required int priority,
+      required _AttemptErrorPriority priority,
     }) {
-      if (priority > bestPriority) {
+      if (bestPriority == null || priority.index > bestPriority!.index) {
         bestPriority = priority;
         bestError = error;
         bestStack = stackTrace;
@@ -374,7 +376,7 @@ final class HttpsFallbackConnector {
         }
       } catch (error, stackTrace) {
         if (finished()) return;
-        recordError(error, stackTrace, priority: 0);
+        recordError(error, stackTrace, priority: _AttemptErrorPriority.lookup);
         if (type == InternetAddressType.IPv6) {
           ipv6Done = true;
           resolutionTimer?.cancel();
@@ -403,14 +405,17 @@ final class HttpsFallbackConnector {
     return normalized;
   }
 
-  static int _errorPriority(Object error, {required bool reachedTls}) {
+  static _AttemptErrorPriority _errorPriority(
+    Object error, {
+    required bool reachedTls,
+  }) {
     if (reachedTls || error is HandshakeException || error is TlsException) {
-      return 3;
+      return _AttemptErrorPriority.tls;
     }
     if (error is SocketException && _isUnreachableOsError(error.osError)) {
-      return 1;
+      return _AttemptErrorPriority.unreachable;
     }
-    return 2;
+    return _AttemptErrorPriority.tcp;
   }
 
   static bool _isUnreachableOsError(OSError? osError) {

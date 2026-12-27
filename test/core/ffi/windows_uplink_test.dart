@@ -840,6 +840,87 @@ void main() {
     await failed.close();
   });
 
+  _testSession(
+    'a disconnect before sleep followed by same-session wake keeps uplink baseline',
+    (tester, session) async {
+      // Disconnect on 'dock' just before entering sleep.
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+
+      session.advance(const Duration(seconds: 2));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      await tester.pump();
+
+      // Windows resumes and automatically reconnects the same session on 'dock'.
+      session.advance(const Duration(minutes: 5));
+      session.status = 'connected';
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, isEmpty);
+
+      // Switching to a genuinely different uplink afterward still triggers handover.
+      session.key = 'wifi';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession(
+    'dropping the power subscription during sleep clears sleep suppression',
+    (tester, session) async {
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+
+      session.advance(const Duration(minutes: 5));
+      final failed = session.powerEvents;
+      session.powerEvents = StreamController<WindowsPowerEvent>.broadcast(
+        sync: true,
+      );
+      failed.addError(StateError('power log subscription dropped'));
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, [session.token]);
+      await failed.close();
+    },
+  );
+
+  _testSession(
+    'resuming the app clears sleep suppression if exitingSleep was missed',
+    (tester, session) async {
+      final binding = tester.binding;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+
+      session.advance(const Duration(minutes: 5));
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
   test(
     'parseWindowsPowerSystemProperties decodes sleep/wake IDs and FILETIME',
     () {

@@ -49,9 +49,7 @@ Future<void> handleMobileQuickAction(
             results,
           );
           if (message.isNotEmpty) ContextAlert.showToast(context, message);
-          if (results.values.any(
-            (result) => result.success && result.affectedRunningVpn,
-          )) {
+          if (results.values.any((result) => result.shouldPromptRestart)) {
             await promptSubscriptionRefreshRestart(context, coordinator);
           }
         }
@@ -90,7 +88,7 @@ Future<void> applyTrayConfiguration(
   Future<void> Function() validate,
 ) async {
   final coordinator = ConnectionCoordinator.instance;
-  await coordinator.refresh();
+  await coordinator.refresh(force: true);
   if (coordinator.state.value.phase == ConnectionPhase.connected) {
     await AppStartupService().showMainWindow();
   }
@@ -116,7 +114,7 @@ Future<bool> confirmTraySubscriptionFormat(
 
 Future<void> promptTraySubscriptionRefreshRestart(BuildContext context) async {
   final coordinator = ConnectionCoordinator.instance;
-  await coordinator.refresh();
+  await coordinator.refresh(force: true);
   final phase = coordinator.state.value.phase;
   if (phase != ConnectionPhase.connected &&
       phase != ConnectionPhase.connecting) {

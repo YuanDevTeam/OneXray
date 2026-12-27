@@ -106,6 +106,7 @@ final class SubscriptionInsertResult {
   final bool affectedRunningVpn;
 
   bool get success => status == SubscriptionUpdateResult.success && count > 0;
+  bool get shouldPromptRestart => success && affectedRunningVpn;
 }
 
 final class SubscriptionNodeReferences {
@@ -141,6 +142,7 @@ final class SubscriptionRefreshResult {
 
   bool get success =>
       !superseded && status == SubscriptionUpdateResult.success && count > 0;
+  bool get shouldPromptRestart => success && affectedRunningVpn;
 }
 
 /// Warnings after a local mode edit; an unavailable cache never undoes it.

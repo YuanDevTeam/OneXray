@@ -633,7 +633,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
       );
       affectedRunningVpn = results.any(
-        (item) => item.result.success && item.result.affectedRunningVpn,
+        (item) => item.result.shouldPromptRestart,
       );
       final modes = Map<int, SubscriptionMode>.of(
         state.subscriptionImportModes,
@@ -677,6 +677,15 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     if (detection.localText.trim().isNotEmpty) {
       local = await _preview(context, () => service.previewDetected(detection));
     }
+    Future<void> promptRestart() async {
+      if (!affectedRunningVpn || !context.mounted) return;
+      affectedRunningVpn = false;
+      await promptSubscriptionRefreshRestart(
+        context,
+        coordinator ?? ConnectionCoordinator.instance,
+      );
+    }
+
     if (local == null && state.importedSubscriptionCount == 0) return null;
     final result = ServerImportResult(
       count: state.importedSubscriptionNodes + (local?.count ?? 0),
@@ -690,6 +699,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         local == null &&
         !_closingFlow) {
       emit(state.copyWith(committedResult: result));
+      await promptRestart();
       return null;
     }
     final subscriptionsOnly = detection.localText.trim().isEmpty;
@@ -698,6 +708,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
       // Keep failures visible and the original input available for retry.
       // Closing this input still reports subscriptions already imported.
       emit(state.copyWith(committedResult: result));
+      await promptRestart();
       return null;
     }
     final providers = {
@@ -721,12 +732,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         providers,
       );
     }
-    if (affectedRunningVpn && context.mounted) {
-      await promptSubscriptionRefreshRestart(
-        context,
-        coordinator ?? ConnectionCoordinator.instance,
-      );
-    }
+    await promptRestart();
     return result;
   }
 

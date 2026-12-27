@@ -179,6 +179,7 @@ void main() {
       final api = WindowsMsixFfiApi(
         coreProcess: FakeWindowsCoreProcess(),
         statusNotifications: (_) => const Stream.empty(),
+        powerNotifications: () => Stream<WindowsPowerEvent>.multi((_) {}),
         subscribeUplink: (_) => () {},
         readUplink: () async => 'wifi',
         native: WindowsNativeApi.forTest((request) async {

@@ -958,7 +958,7 @@ class ServersController extends PageCubit<ServersPageState>
           ContextAlert.showToast(context, message);
         }
         needsRestart = results.values.any(
-          (result) => result.success && result.affectedRunningVpn,
+          (result) => result.shouldPromptRestart,
         );
       });
     } finally {
@@ -1011,7 +1011,7 @@ class ServersController extends PageCubit<ServersPageState>
                   ?result.geoDataWarning?.message,
                 ].join('\n'),
               );
-              needsRestart = result.affectedRunningVpn;
+              needsRestart = result.shouldPromptRestart;
             } else {
               final reason = subscriptionFailureMessage(
                 l,

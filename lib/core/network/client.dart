@@ -60,7 +60,6 @@ class NetClient {
   HttpClient createHttpClient({
     Duration? connectionTimeout,
     Duration? idleTimeout,
-    HttpsFallbackConnector? httpsConnector,
   }) {
     final client = HttpClient();
     if (connectionTimeout != null) {
@@ -69,7 +68,7 @@ class NetClient {
     if (idleTimeout != null) {
       client.idleTimeout = idleTimeout;
     }
-    client.connectionFactory = (httpsConnector ?? _httpsConnector).connect;
+    client.connectionFactory = _httpsConnector.connect;
     client.findProxy = (uri) =>
         resolveProxy(uri, activeProxyPort: _activeProxyPortListenable?.value);
     return client;

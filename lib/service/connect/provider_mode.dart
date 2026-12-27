@@ -11,10 +11,18 @@ Future<bool> usesProviderConfiguration(
   ConnectionRuntime? runtime,
 }) async {
   if (runtime?.profile != null) return true;
-  if (settings.expert || settings.selection.kind != SelectionKind.server) {
-    return false;
+  if (settings.expert) return false;
+  if (settings.selection.kind == SelectionKind.server) {
+    return (await db.coreConfigDao.searchActiveServerRow(
+          settings.selection.id!,
+        ))?.type ==
+        CoreConfigType.Remnawave.name;
   }
-  return (await db.coreConfigDao.searchActiveServerRow(settings.selection.id!))
-          ?.type ==
-      CoreConfigType.Remnawave.name;
+  if (settings.selection.kind == SelectionKind.source &&
+      settings.selection.id != null &&
+      settings.selection.id! > 0) {
+    final source = await db.subscriptionDao.searchRow(settings.selection.id!);
+    return source?.mode == SubscriptionMode.providerManaged.name;
+  }
+  return false;
 }

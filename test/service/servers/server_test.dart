@@ -1260,6 +1260,82 @@ void main() {
     );
     await expectLater(service.validateFinalExit(broken), throwsFormatException);
   });
+
+  test('deleting a subscription still stops active VPN after refresh replaced its running node', () async {
+    final bus = AppEventBus();
+    addTearDown(bus.close);
+    final sourceId = await db.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Active Sub',
+        url: 'https://example.com/active-sub',
+        timestamp: DateTime(2026),
+      ),
+    );
+    final source = (await db.subscriptionDao.searchRow(sourceId))!;
+    final oldNode = await server(subId: sourceId);
+    final configuration = ConnectionConfiguration(
+      connection: ConnectionSettings(
+        selection: ServerSelection.server(oldNode.id),
+      ),
+    );
+    await db.connectionConfigDao.commit(
+      configurationJson: configuration.encode(),
+    );
+    final runtime = _runtime('active-sub-session', configuration, [
+      ResolvedServer.fromRow(oldNode),
+    ]);
+    var host = HostConnection(VpnStatus.connected, runtime: runtime);
+    var stopped = 0;
+    final coordinator = await initialize(
+      ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => host.runtime,
+        inspect: (_, {observedStatus}) async => host,
+        start: (_) async => throw StateError('No remaining candidate'),
+        stop: () async {
+          stopped++;
+          return host = const HostConnection(VpnStatus.disconnected);
+        },
+      ),
+    );
+    final subscriptions = SubscriptionService.forTesting(
+      database: db,
+      loadRows: (_) async => SubscriptionLoadResult(
+        status: SubscriptionUpdateResult.success,
+        rows: [
+          outboundCompanion({'tag': 'Fresh node', 'protocol': 'freedom'}),
+        ],
+      ),
+      schedulePing: (_) {},
+      readReferences: coordinator.readReferences,
+    );
+    final refresh = await subscriptions.refreshSubscriptionResult(source);
+    expect(refresh.success, isTrue);
+    expect(refresh.affectedRunningVpn, isTrue);
+    expect(await db.coreConfigDao.searchRow(oldNode.id), isNull);
+
+    // User declined the restart prompt, so runtime still holds the old node ID
+    // while its sourceId matches the subscription being deleted.
+    final service = ServerAssetService(
+      database: db,
+      coordinator: coordinator,
+      subscriptions: subscriptions,
+    );
+    final preview = await service.previewRemoval(sourceId: sourceId);
+    expect(preview.ids, isNot(contains(oldNode.id)));
+    expect(preview.ids, hasLength(1));
+    expect(preview.affectsRuntime, isTrue);
+    expect(preview.disconnect, isTrue);
+
+    await service.remove(preview);
+    expect(stopped, 1);
+    expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
+    expect(await db.subscriptionDao.searchRow(sourceId), isNull);
+    expect(
+      await db.coreConfigDao.allOutboundRowsWithDataBySubId(sourceId),
+      isEmpty,
+    );
+  });
 }
 
 ConnectionRuntime _runtime(

@@ -33,7 +33,7 @@ class WindowsVpnUplinkWatch {
   bool _sleeping = false;
   bool _wakeRecovery = false;
   DateTime? _wakeGraceUntil;
-  ({String token, DateTime at})? _recentDisconnect;
+  ({String token, String key, DateTime at})? _recentDisconnect;
   WindowsUplinkChange? _pending;
 
   bool get armed => _baseline != null;
@@ -98,6 +98,18 @@ class WindowsVpnUplinkWatch {
         now.difference(disconnectedAt).abs() <= sleepGraceDuration;
   }
 
+  bool _armFromRecentDisconnect(DateTime occurredAt) {
+    final recent = _recentDisconnect;
+    if (recent != null && _withinSleepGrace(occurredAt, recent.at)) {
+      clear();
+      _baseline = (token: recent.token, key: recent.key);
+      _wakeRecovery = true;
+      return true;
+    }
+    _recentDisconnect = null;
+    return false;
+  }
+
   /// Records a Windows sleep/Modern Standby transition. Returns true when the
   /// host should reconcile VPN status and physical uplinks after waking.
   bool onPowerEvent(WindowsPowerEvent event) {
@@ -110,14 +122,8 @@ class WindowsVpnUplinkWatch {
           _wakeGraceUntil = null;
           return false;
         }
-        final recent = _recentDisconnect;
-        if (recent != null && _withinSleepGrace(event.occurredAt, recent.at)) {
-          clear();
-          _baseline = (token: recent.token, key: '');
+        if (_armFromRecentDisconnect(event.occurredAt)) {
           _sleeping = true;
-          _wakeRecovery = true;
-        } else {
-          _recentDisconnect = null;
         }
         return false;
       case WindowsPowerEventKind.exitingSleep:
@@ -131,17 +137,21 @@ class WindowsVpnUplinkWatch {
           _wakeGraceUntil = _now().toUtc().add(sleepGraceDuration);
           return true;
         }
-        final recent = _recentDisconnect;
-        if (recent != null && _withinSleepGrace(event.occurredAt, recent.at)) {
-          clear();
-          _baseline = (token: recent.token, key: '');
-          _wakeRecovery = true;
+        if (_armFromRecentDisconnect(event.occurredAt)) {
           _wakeGraceUntil = _now().toUtc().add(sleepGraceDuration);
           return true;
         }
-        _recentDisconnect = null;
         return false;
     }
+  }
+
+  /// Clears a latched sleep gate when the System event subscription drops or
+  /// the app visibly resumes, so wake recovery and handovers never stay wedged.
+  bool onSleepTrackingLost() {
+    if (!_sleeping) return false;
+    _sleeping = false;
+    _wakeGraceUntil = _now().toUtc().add(sleepGraceDuration);
+    return true;
   }
 
   WindowsUplinkChange confirm(
@@ -206,8 +216,9 @@ class WindowsVpnUplinkWatch {
         !_lostLink &&
         !_wakeRecovery &&
         _pending == null) {
+      final previousKey = _baseline?.key ?? '';
       clear();
-      _recentDisconnect = (token: token, at: now);
+      _recentDisconnect = (token: token, key: previousKey, at: now);
       return null;
     }
     if (key == null || key.isEmpty) {
@@ -218,6 +229,9 @@ class WindowsVpnUplinkWatch {
     if (state.status == WindowsVpnStatus.connected) {
       _lostLink = false;
       _wakeRecovery = false;
+      if (_baseline != null && _baseline!.key.isEmpty) {
+        _baseline = (token: token, key: key);
+      }
     }
     if (key == _baseline?.key && !_lostLink && !_wakeRecovery) {
       discardCandidate();

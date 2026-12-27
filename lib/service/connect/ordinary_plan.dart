@@ -20,10 +20,19 @@ class OrdinaryPlanService {
   final AppDatabase db;
   OrdinaryPlanService(this.db);
 
-  Future<bool> _provider(ServerSelection selection) async =>
-      selection.kind == SelectionKind.server &&
-      (await db.coreConfigDao.searchRow(selection.id!))?.type ==
+  Future<bool> _provider(ServerSelection selection) async {
+    if (selection.kind == SelectionKind.server) {
+      return (await db.coreConfigDao.searchRow(selection.id!))?.type ==
           CoreConfigType.Remnawave.name;
+    }
+    if (selection.kind == SelectionKind.source &&
+        selection.id != null &&
+        selection.id! > 0) {
+      final source = await db.subscriptionDao.searchRow(selection.id!);
+      return source?.mode == SubscriptionMode.providerManaged.name;
+    }
+    return false;
+  }
 
   Future<bool> _ordinary(ServerSelection selection, {int? finalExitId}) async {
     if (selection.kind == SelectionKind.automatic) return true;

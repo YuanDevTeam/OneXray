@@ -525,7 +525,7 @@ final class TrayService {
         );
         await _notice(subscriptionRefreshMessage(l, results));
         needsRestart = results.values.any(
-          (result) => result.success && result.affectedRunningVpn,
+          (result) => result.shouldPromptRestart,
         );
       } else if (key.startsWith('updateSubscription:')) {
         final id = int.tryParse(key.substring('updateSubscription:'.length));
@@ -540,7 +540,7 @@ final class TrayService {
           confirmOrdinary: onSubscriptionFormatConfirmation,
         );
         await _notice(subscriptionRefreshMessage(l, {source: result}));
-        needsRestart = result.success && result.affectedRunningVpn;
+        needsRestart = result.shouldPromptRestart;
       } else if (key == 'updateGeodata') {
         final result = await GeoDataService().updateAll();
         await _notice(

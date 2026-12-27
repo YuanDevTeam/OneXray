@@ -7,6 +7,7 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/ordinary_plan.dart';
+import 'package:onexray/service/connect/provider_mode.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/connect/settings.dart';
@@ -256,6 +257,80 @@ void main() {
     );
     expect(fresh.connection.rememberedOrdinarySelection, isNull);
   });
+
+  test(
+    'provider source fallback preserves and restores ordinary selection memory',
+    () async {
+      final service = OrdinaryPlanService(db);
+      final ordinarySource = await db.subscriptionDao.insertRow(
+        SubscriptionCompanion.insert(
+          name: 'Ordinary',
+          url: 'https://example.com/ordinary',
+          timestamp: DateTime(2026),
+          mode: const Value('appManaged'),
+        ),
+      );
+      expect(
+        await usesProviderConfiguration(
+          db,
+          ConnectionSettings(selection: ServerSelection.source(source)),
+        ),
+        isTrue,
+      );
+      expect(
+        await usesProviderConfiguration(
+          db,
+          ConnectionSettings(selection: ServerSelection.source(ordinarySource)),
+        ),
+        isFalse,
+      );
+
+      final normal = ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.server(ordinary),
+          trafficMode: TrafficMode.allVpn,
+        ),
+      );
+      final fromOrdinary = await service.retain(
+        normal,
+        ConnectionConfiguration(
+          connection: ConnectionSettings(
+            selection: ServerSelection.source(source),
+            trafficMode: TrafficMode.allVpn,
+          ),
+        ),
+      );
+      expect(
+        fromOrdinary.connection.rememberedOrdinarySelection?.toJson(),
+        ServerSelection.server(ordinary).toJson(),
+      );
+
+      final afterProviderRefresh = await service.retain(
+        ConnectionConfiguration(
+          connection: ConnectionSettings(
+            selection: ServerSelection.server(provider),
+            rememberedOrdinarySelection: ServerSelection.server(ordinary),
+          ),
+        ),
+        ConnectionConfiguration(
+          connection: ConnectionSettings(
+            selection: ServerSelection.source(source),
+          ),
+        ),
+      );
+      expect(
+        afterProviderRefresh.connection.rememberedOrdinarySelection?.toJson(),
+        ServerSelection.server(ordinary).toJson(),
+      );
+
+      final restored = await service.restore(afterProviderRefresh);
+      expect(restored.requiresSelection, isFalse);
+      expect(
+        restored.configuration.connection.selection.toJson(),
+        ServerSelection.server(ordinary).toJson(),
+      );
+    },
+  );
 }
 
 ConnectionCoordinator _coordinator(AppDatabase db) => ConnectionCoordinator(
