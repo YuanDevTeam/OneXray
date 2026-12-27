@@ -7,6 +7,7 @@ import 'package:onexray/core/ffi/windows/ffi_api.dart';
 import 'package:onexray/core/ffi/windows/core_process.dart';
 import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
+import 'package:onexray/core/ffi/windows/power_notifications.dart';
 import 'package:onexray/core/ffi/windows/uplink_notifications.dart';
 import 'package:onexray/core/ffi/windows/uplink_watch.dart';
 import 'package:onexray/core/ffi/windows/vpn_status_notifications.dart';
@@ -28,6 +29,8 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     void Function(WindowsUplinkChange)? uplinkChanged,
     this._subscribeUplink = listenWindowsUplinkChanges,
     this._statusNotifications = windowsVpnStatusNotifications,
+    this._powerNotifications = windowsPowerNotifications,
+    this.now,
     this.confirmInterval = const Duration(milliseconds: 200),
     this.startTimeout = const Duration(seconds: 30),
     this.stopTimeout = const Duration(seconds: 15),
@@ -53,9 +56,12 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
   final void Function(WindowsUplinkChange) _uplinkChanged;
   final VoidCallback Function(VoidCallback) _subscribeUplink;
   final Stream<void> Function(String) _statusNotifications;
-  late final _uplink = WindowsVpnUplinkWatch(_requestUplinkSample);
+  final Stream<WindowsPowerEvent> Function() _powerNotifications;
+  final DateTime Function()? now;
+  late final _uplink = WindowsVpnUplinkWatch(_requestUplinkSample, now: now);
   VoidCallback? _unsubscribeUplink;
   StreamSubscription<void>? _statusSubscription;
+  StreamSubscription<WindowsPowerEvent>? _powerSubscription;
   AppLifecycleListener? _lifecycle;
   Timer? _eventWindow, _statusSettlement, _registrationRetry, _readRetry;
   WindowsVpnProfileState? _checkedProfile;
@@ -156,6 +162,30 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
         _retryRegistration(observer);
       }
     }
+    if (_powerSubscription == null) {
+      void subscriptionEnded() {
+        if (_lifecycle != observer) return;
+        _powerSubscription = null;
+        _retryRegistration(observer);
+      }
+
+      try {
+        _powerSubscription = _powerNotifications().listen(
+          (event) {
+            if (_lifecycle == observer) _onPowerEvent(event);
+          },
+          onError: (Object error) {
+            ygLogger('Windows power notifications unavailable: $error');
+            subscriptionEnded();
+          },
+          onDone: subscriptionEnded,
+          cancelOnError: true,
+        );
+      } catch (error) {
+        ygLogger('Windows power notifications unavailable: $error');
+        _retryRegistration(observer);
+      }
+    }
     if (_unsubscribeUplink == null) {
       try {
         _unsubscribeUplink = _subscribeUplink(() {
@@ -193,6 +223,8 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
     _lifecycle = null;
     unawaited(_statusSubscription?.cancel());
     _statusSubscription = null;
+    unawaited(_powerSubscription?.cancel());
+    _powerSubscription = null;
     _unsubscribeUplink?.call();
     _unsubscribeUplink = null;
     _watchSuspended = false;
@@ -208,6 +240,19 @@ class WindowsMsixFfiApi extends WindowsFfiApi {
       const Duration(milliseconds: 300),
       () => unawaited(_check(checkSession: true)),
     );
+  }
+
+  void _onPowerEvent(WindowsPowerEvent event) {
+    if (_commandActive || _watchSuspended) return;
+    if (_uplink.onPowerEvent(event)) {
+      unawaited(_check(sampleUplink: true, checkSession: true));
+      // WinRT VPN status can lag briefly behind Kernel-Power wake events.
+      _statusSettlement?.cancel();
+      _statusSettlement = Timer(
+        const Duration(milliseconds: 300),
+        () => unawaited(_check(checkSession: true)),
+      );
+    }
   }
 
   void _onUplinkEvent() {

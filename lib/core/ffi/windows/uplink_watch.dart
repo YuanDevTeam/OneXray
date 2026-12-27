@@ -1,22 +1,39 @@
 import 'dart:async';
 
 import 'package:onexray/core/ffi/windows/model.dart';
+import 'package:onexray/core/ffi/windows/power_notifications.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 
 typedef WindowsVpnUplinkBaseline = ({String token, String key});
 
+DateTime _utcNow() => DateTime.now().toUtc();
+
 /// Tracks only a confirmed provider session. Two identical samples debounce a
 /// handover. Vole may stop the old session before the new route is ready.
 class WindowsVpnUplinkWatch {
-  WindowsVpnUplinkWatch(this._requestSample);
+  WindowsVpnUplinkWatch(
+    this._requestSample, {
+    DateTime Function()? now,
+    this.confirmDuration = const Duration(milliseconds: 300),
+    this.wakeConfirmDuration = const Duration(seconds: 1),
+    this.sleepGraceDuration = const Duration(seconds: 5),
+  }) : _now = now ?? _utcNow;
 
   final void Function() _requestSample;
+  final DateTime Function() _now;
+  final Duration confirmDuration;
+  final Duration wakeConfirmDuration;
+  final Duration sleepGraceDuration;
   Timer? _confirmation;
   WindowsVpnUplinkBaseline? _baseline;
   String? _candidate;
   bool _sessionLive = false;
   bool _lostLink = false;
+  bool _sleeping = false;
+  bool _wakeRecovery = false;
+  DateTime? _wakeGraceUntil;
+  ({String token, DateTime at})? _recentDisconnect;
   WindowsUplinkChange? _pending;
 
   bool get armed => _baseline != null;
@@ -38,6 +55,10 @@ class WindowsVpnUplinkWatch {
     _baseline = null;
     _sessionLive = false;
     _lostLink = false;
+    _sleeping = false;
+    _wakeRecovery = false;
+    _wakeGraceUntil = null;
+    _recentDisconnect = null;
   }
 
   /// Cancel every pending change and retain only a live provider's baseline.
@@ -70,6 +91,59 @@ class WindowsVpnUplinkWatch {
     if (_pending?.canRestart(token, status) == false) _cancelPending();
   }
 
+  bool _withinSleepGrace(DateTime occurredAt, DateTime disconnectedAt) {
+    final now = _now().toUtc();
+    final eventUtc = occurredAt.toUtc();
+    return eventUtc.difference(disconnectedAt).abs() <= sleepGraceDuration ||
+        now.difference(disconnectedAt).abs() <= sleepGraceDuration;
+  }
+
+  /// Records a Windows sleep/Modern Standby transition. Returns true when the
+  /// host should reconcile VPN status and physical uplinks after waking.
+  bool onPowerEvent(WindowsPowerEvent event) {
+    switch (event.kind) {
+      case WindowsPowerEventKind.enteringSleep:
+        if (armed) {
+          _cancelPending();
+          discardCandidate();
+          _sleeping = true;
+          _wakeGraceUntil = null;
+          return false;
+        }
+        final recent = _recentDisconnect;
+        if (recent != null && _withinSleepGrace(event.occurredAt, recent.at)) {
+          clear();
+          _baseline = (token: recent.token, key: '');
+          _sleeping = true;
+          _wakeRecovery = true;
+        } else {
+          _recentDisconnect = null;
+        }
+        return false;
+      case WindowsPowerEventKind.exitingSleep:
+        if (_sleeping) {
+          _sleeping = false;
+          _wakeGraceUntil = _now().toUtc().add(sleepGraceDuration);
+          return true;
+        }
+        if (armed) {
+          if (_pending != null) return false;
+          _wakeGraceUntil = _now().toUtc().add(sleepGraceDuration);
+          return true;
+        }
+        final recent = _recentDisconnect;
+        if (recent != null && _withinSleepGrace(event.occurredAt, recent.at)) {
+          clear();
+          _baseline = (token: recent.token, key: '');
+          _wakeRecovery = true;
+          _wakeGraceUntil = _now().toUtc().add(sleepGraceDuration);
+          return true;
+        }
+        _recentDisconnect = null;
+        return false;
+    }
+  }
+
   WindowsUplinkChange confirm(
     String token,
     String key, {
@@ -97,33 +171,65 @@ class WindowsVpnUplinkWatch {
       }
       return null;
     }
+    if (_sleeping) {
+      if (key == '') {
+        _cancelPending();
+        _lostLink = true;
+      }
+      if (state.status == WindowsVpnStatus.disconnected) {
+        _wakeRecovery = true;
+      }
+      discardCandidate();
+      return null;
+    }
+    final now = _now().toUtc();
+    final inWakeGrace =
+        _wakeGraceUntil != null && !now.isAfter(_wakeGraceUntil!);
+    if (!inWakeGrace) _wakeGraceUntil = null;
     // Windows keeps the saved profile token after a Settings disconnect.
-    // Only an observed empty route can arm recovery for a stopped provider.
+    // Only an observed empty route or sleep transition can arm recovery for
+    // a stopped provider.
     if (key == '') {
       _cancelPending();
       _lostLink = true;
     }
-    if (state.status == WindowsVpnStatus.connecting ||
-        (state.status == WindowsVpnStatus.disconnected &&
-            !_lostLink &&
-            _pending == null)) {
+    if (state.status == WindowsVpnStatus.disconnected &&
+        inWakeGrace &&
+        _pending == null) {
+      _wakeRecovery = true;
+    }
+    if (state.status == WindowsVpnStatus.connecting) {
       clear();
+      return null;
+    }
+    if (state.status == WindowsVpnStatus.disconnected &&
+        !_lostLink &&
+        !_wakeRecovery &&
+        _pending == null) {
+      clear();
+      _recentDisconnect = (token: token, at: now);
       return null;
     }
     if (key == null || key.isEmpty) {
       discardCandidate();
       return null;
     }
-    // A live provider on a restored route has survived this outage.
-    if (state.status == WindowsVpnStatus.connected) _lostLink = false;
-    if (key == _baseline?.key && !_lostLink) {
+    // A live provider on a restored route has survived this outage or sleep.
+    if (state.status == WindowsVpnStatus.connected) {
+      _lostLink = false;
+      _wakeRecovery = false;
+    }
+    if (key == _baseline?.key && !_lostLink && !_wakeRecovery) {
       discardCandidate();
       return null;
     }
     if (_candidate != key) {
       _confirmation?.cancel();
       _candidate = key;
-      _confirmation = Timer(const Duration(milliseconds: 300), _requestSample);
+      _confirmation = Timer(
+        _wakeRecovery ? wakeConfirmDuration : confirmDuration,
+        _requestSample,
+      );
       return null;
     }
     if (confirming != key || state.status == WindowsVpnStatus.disconnecting) {

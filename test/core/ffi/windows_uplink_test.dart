@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
@@ -9,6 +10,7 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
+import 'package:onexray/core/ffi/windows/power_notifications.dart';
 import 'package:onexray/core/ffi/windows/uplink_notifications.dart';
 import 'package:onexray/core/ffi/windows/vpn_status_notifications.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
@@ -21,6 +23,7 @@ import '../../support/fake_windows_core_process.dart';
 
 const _window = Duration(milliseconds: 200);
 const _confirm = Duration(milliseconds: 300);
+const _wakeConfirm = Duration(seconds: 1);
 
 void main() {
   _testSession(
@@ -593,6 +596,290 @@ void main() {
     await failed.close();
   });
 
+  _testSession(
+    'Modern Standby sleep disconnect recovers after wake even when route stays up',
+    (tester, session) async {
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      await tester.pump();
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      expect(session.restarts, isEmpty);
+
+      session.advance(const Duration(minutes: 30));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(_confirm);
+      expect(session.restarts, isEmpty);
+      await tester.pump(_wakeConfirm - _confirm - const Duration(milliseconds: 1));
+      expect(session.restarts, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(session.restarts, [session.token]);
+      expect(
+        session.changes.single.canRestart(session.token, VpnStatus.disconnected),
+        isTrue,
+      );
+
+      // A follow-up Power-Troubleshooter wake record must not duplicate it.
+      session.advance(const Duration(milliseconds: 200));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession(
+    'sleep disconnect arriving before enteringSleep still recovers after long DAM freeze',
+    (tester, session) async {
+      final sleepStartedAt = session.now;
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+      expect(session.restarts, isEmpty);
+
+      // Process was frozen by DAM for 3 hours before Kernel-Power 506/507 were drained.
+      session.advance(const Duration(hours: 3));
+      session.powerEvents.add(
+        WindowsPowerEvent(
+          WindowsPowerEventKind.enteringSleep,
+          sleepStartedAt.add(const Duration(milliseconds: 50)),
+        ),
+      );
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession(
+    'wake-burst race where disconnect arrives just before power events still recovers',
+    (tester, session) async {
+      final sleepStartedAt = session.now;
+      session.advance(const Duration(hours: 2));
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+      expect(session.restarts, isEmpty);
+
+      session.advance(const Duration(milliseconds: 30));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, sleepStartedAt),
+      );
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession(
+    'disconnect shortly after wake recovers, while later Settings disconnect does not',
+    (tester, session) async {
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      session.advance(const Duration(minutes: 10));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      expect(session.restarts, isEmpty);
+
+      // Delayed teardown (e.g. provider FailClosedStop) within 5s wake grace.
+      session.advance(const Duration(seconds: 2));
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, [session.token]);
+
+      // After reconnecting and waiting past wake grace, Settings disconnect stays off.
+      session.status = 'connected';
+      await session.api.observeVpnStatus();
+      session.advance(const Duration(seconds: 10));
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession(
+    'VPN surviving sleep does not reconnect and old Settings disconnect is never resurrected',
+    (tester, session) async {
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      session.advance(const Duration(minutes: 1));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, isEmpty);
+
+      // Manual Windows Settings disconnect well before a later sleep.
+      session.advance(const Duration(seconds: 10));
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+
+      session.advance(const Duration(minutes: 1));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      session.advance(const Duration(hours: 1));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, isEmpty);
+    },
+  );
+
+  _testSession(
+    're-entering sleep pauses wake confirmation and explicit stop cancels wake recovery',
+    (tester, session) async {
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      session.status = 'disconnected';
+      session.statusEvents.add(null);
+      await tester.pump();
+
+      session.advance(const Duration(minutes: 5));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(session.restarts, isEmpty);
+
+      // Back to sleep before 1s wake settle finishes.
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      await tester.pump(const Duration(seconds: 2));
+      expect(session.restarts, isEmpty);
+
+      // Explicit in-app stop/cancel clears sleep recovery completely.
+      session.api.cancelUplinkRecovery();
+      session.advance(const Duration(minutes: 5));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, isEmpty);
+    },
+  );
+
+  _testSession(
+    'wake with no physical route waits for link return and confirms after 1s',
+    (tester, session) async {
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.enteringSleep, session.now),
+      );
+      session.status = 'disconnected';
+      session.key = '';
+      session.statusEvents.add(null);
+      await tester.pump();
+
+      session.advance(const Duration(minutes: 10));
+      session.powerEvents.add(
+        WindowsPowerEvent(WindowsPowerEventKind.exitingSleep, session.now),
+      );
+      await tester.pump();
+      await tester.pump(_wakeConfirm);
+      expect(session.restarts, isEmpty);
+
+      session.advance(const Duration(seconds: 10));
+      session.key = 'wifi';
+      session.signal!();
+      await tester.pump(_window);
+      await tester.pump(_confirm);
+      expect(session.restarts, isEmpty);
+      await tester.pump(_wakeConfirm - _confirm);
+      expect(session.restarts, [session.token]);
+    },
+  );
+
+  _testSession('a power subscription error retries while the tray is idle', (
+    tester,
+    session,
+  ) async {
+    final failed = session.powerEvents;
+    session.powerEvents =
+        StreamController<WindowsPowerEvent>.broadcast(sync: true);
+    failed.addError(StateError('system log temporarily unavailable'));
+    await tester.pump();
+    expect(failed.hasListener, isFalse);
+    await tester.pump(const Duration(seconds: 10));
+    expect(session.powerEvents.hasListener, isTrue);
+    await failed.close();
+  });
+
+  test('parseWindowsPowerSystemProperties decodes sleep/wake IDs and FILETIME', () {
+    const fileTimeTicks = 134428114269515849; // 2026-12-27T02:17:06.9515849Z
+    Uint8List buildBuffer(int eventId, {int? fileTime, int idType = 6}) {
+      final bytes = Uint8List(18 * 16);
+      final data = ByteData.sublistView(bytes);
+      data.setUint16(2 * 16, eventId, Endian.little);
+      data.setUint32(2 * 16 + 12, idType, Endian.little);
+      if (fileTime != null) {
+        data.setUint64(8 * 16, fileTime, Endian.little);
+        data.setUint32(8 * 16 + 12, 17, Endian.little);
+      }
+      return bytes;
+    }
+
+    for (final id in [42, 506]) {
+      final parsed = parseWindowsPowerSystemProperties(
+        buildBuffer(id, fileTime: fileTimeTicks),
+        18,
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.kind, WindowsPowerEventKind.enteringSleep);
+      expect(parsed.occurredAt, DateTime.utc(2026, 12, 27, 2, 17, 6, 951, 584));
+    }
+    for (final id in [107, 507, 1]) {
+      final parsed = parseWindowsPowerSystemProperties(
+        buildBuffer(id, fileTime: fileTimeTicks),
+        18,
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.kind, WindowsPowerEventKind.exitingSleep);
+    }
+    expect(parseWindowsPowerSystemProperties(buildBuffer(999), 18), isNull);
+    expect(
+      parseWindowsPowerSystemProperties(buildBuffer(506, idType: 8), 18),
+      isNull,
+    );
+    expect(parseWindowsPowerSystemProperties(Uint8List(32), 18), isNull);
+    final fallback = DateTime.utc(2026, 12, 27, 3, 0, 0);
+    final withoutTime = parseWindowsPowerSystemProperties(
+      buildBuffer(507),
+      18,
+      fallbackNow: () => fallback,
+    );
+    expect(withoutTime!.occurredAt, fallback);
+  });
+
   test('Windows IP Helper subscriptions can be opened and disposed twice', () {
     for (var i = 0; i < 2; i++) {
       final stop = listenWindowsUplinkChanges(() {});
@@ -609,6 +896,24 @@ void main() {
         // also waits for cancellation to wake and release the worker.
         await windowsVpnStatusNotifications(profile).first
             .timeout(const Duration(seconds: 10));
+      }
+    },
+    skip: !Platform.isWindows,
+  );
+
+  test(
+    'Windows registers and cancels the real System power event watch',
+    () async {
+      final ready = Completer<void>();
+      final sub = windowsPowerNotifications(
+        onReady: () {
+          if (!ready.isCompleted) ready.complete();
+        },
+      ).listen((_) {});
+      try {
+        await ready.future.timeout(const Duration(seconds: 10));
+      } finally {
+        await sub.cancel();
       }
     },
     skip: !Platform.isWindows,
@@ -725,6 +1030,7 @@ void _testSession(
     } finally {
       session.api.disposeVpnStatus();
       await session.statusEvents.close();
+      await session.powerEvents.close();
     }
   });
 }
@@ -733,6 +1039,7 @@ class _Session {
   var status = 'connected';
   var key = 'dock';
   var token = 'vole-session-v2:${'a' * 64}';
+  var now = DateTime.utc(2026, 12, 27, 2, 0, 0);
   var statusReads = 0;
   var samples = 0;
   var stops = 0;
@@ -742,12 +1049,17 @@ class _Session {
   final errors = <Object>[];
   final notified = <VpnStatus>[];
   var statusEvents = StreamController<void>.broadcast(sync: true);
+  var powerEvents = StreamController<WindowsPowerEvent>.broadcast(sync: true);
   VoidCallback? signal;
   Completer<String>? nextRead;
   Completer<void>? nextStatus;
   Completer<void>? stopReply;
   bool registrationUnavailable;
   late final WindowsMsixFfiApi api;
+
+  void advance(Duration delta) {
+    now = now.add(delta);
+  }
 
   Future<void> rejectStop(WidgetTester tester, VoidCallback duringStop) async {
     final gate = stopReply = Completer<void>();
@@ -763,6 +1075,8 @@ class _Session {
     api = WindowsMsixFfiApi(
       coreProcess: FakeWindowsCoreProcess(),
       statusNotifications: (_) => statusEvents.stream,
+      powerNotifications: () => powerEvents.stream,
+      now: () => now,
       subscribeUplink: (callback) {
         if (registrationUnavailable) {
           throw StateError('registration unavailable');
