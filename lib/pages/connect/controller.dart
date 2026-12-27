@@ -278,9 +278,15 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
             .firstOrNull
       : null;
 
+  bool get selectedProviderSource =>
+      !configuration.connection.expert &&
+      catalog.isProviderSourceSelection(configuration.connection.selection);
+
   RuntimeProfile? get runningProfile => connectionView.runtime?.profile;
   bool get providerConfiguration =>
-      runningProfile != null || selectedProvider != null;
+      runningProfile != null ||
+      selectedProvider != null ||
+      selectedProviderSource;
 
   CoreConfigData? get selectedFinalExit {
     final id = configuration.connection.configuredFinalExitId;
@@ -307,7 +313,9 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
   }
 
   String selectionKindLabel(AppLocalizations l) =>
-      configuration.connection.expert || selectedProvider != null
+      configuration.connection.expert ||
+          selectedProvider != null ||
+          selectedProviderSource
       ? l.serverCompleteConfigurationsTab
       : configuration.connection.selection.kind == SelectionKind.server
       ? l.serverSelectionFixedNode
@@ -349,7 +357,9 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
   String? selectionDetail(AppLocalizations l10n) {
     final settings = configuration.connection;
     if (settings.expert) return l10n.xrayRawPageTitle;
-    if (selectedProvider != null) return l10n.providerConfigurationTitle;
+    if (selectedProvider != null || selectedProviderSource) {
+      return l10n.providerConfigurationTitle;
+    }
     final count = candidateCount(settings.selection);
     if (settings.selection.kind == SelectionKind.automatic &&
         count == 0 &&

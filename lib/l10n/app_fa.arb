@@ -1087,5 +1087,9 @@
   "xrayRecordDnsHint": "گزارش‌ها ممکن است شامل دامنه‌های بازدیدشده باشند.",
   "importPreviewIncomplete": "واردسازی کامل نشد",
   "importPreviewResultSummary": "واردشده: {completed}؛ ناموفق: {failed}.",
-  "connectionStartupProbeFailed": "بررسی گره موفق نبود. اتصال VPN برقرار می‌ماند."
+  "connectionStartupProbeFailed": "بررسی گره موفق نبود. اتصال VPN برقرار می‌ماند.",
+  "subscriptionRefreshRestartTitle": "راه‌اندازی مجدد VPN؟",
+  "subscriptionRefreshRestartMessage": "اشتراک به‌روزرسانی‌شده شامل گره‌هایی است که در اتصال VPN فعلی استفاده می‌شوند. آیا اکنون VPN را برای اعمال پیکربندی‌های جدید راه‌اندازی مجدد می‌کنید؟",
+  "subscriptionRefreshRestartConfirm": "راه‌اندازی مجدد VPN",
+  "subscriptionRefreshRestartLater": "فعلاً نه"
 }

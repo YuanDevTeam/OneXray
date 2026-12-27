@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/ffi/windows/msix_ffi_api.dart';
 import 'package:onexray/core/ffi/windows/model.dart';
 import 'package:onexray/core/ffi/windows/native_api.dart';
+import 'package:onexray/core/ffi/windows/power_notifications.dart';
 import 'package:onexray/core/model/tun_json.dart';
 import 'package:onexray/core/pigeon/flutter_api.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
@@ -41,6 +42,7 @@ void main() {
       uplinkChanged: restart.add,
       notify: (_) async {},
       statusNotifications: (_) => const Stream.empty(),
+      powerNotifications: () => Stream<WindowsPowerEvent>.multi((_) {}),
       subscribeUplink: (_) => () {},
     );
     addTearDown(api.disposeVpnStatus);
@@ -118,6 +120,7 @@ void main() {
           expectSync(profile, WindowsNativeApi.profileName);
           return signals.stream;
         },
+        powerNotifications: () => Stream<WindowsPowerEvent>.multi((_) {}),
         subscribeUplink: (_) => () {},
       );
       addTearDown(api.disposeVpnStatus);
@@ -176,6 +179,7 @@ void main() {
       final api = WindowsMsixFfiApi(
         coreProcess: FakeWindowsCoreProcess(),
         statusNotifications: (_) => const Stream.empty(),
+        powerNotifications: () => Stream<WindowsPowerEvent>.multi((_) {}),
         subscribeUplink: (_) => () {},
         readUplink: () async => 'wifi',
         native: WindowsNativeApi.forTest((request) async {
@@ -200,6 +204,7 @@ void main() {
     final api = WindowsMsixFfiApi(
       coreProcess: FakeWindowsCoreProcess(),
       statusNotifications: (_) => const Stream.empty(),
+      powerNotifications: () => Stream<WindowsPowerEvent>.multi((_) {}),
       subscribeUplink: (_) => () {},
       native: WindowsNativeApi.forTest((text) async {
         if (jsonDecode(text)['method'] == 'stopVpn') {
@@ -427,6 +432,7 @@ void main() {
       final api = WindowsMsixFfiApi(
         coreProcess: core,
         statusNotifications: (_) => signals.stream,
+        powerNotifications: () => Stream<WindowsPowerEvent>.multi((_) {}),
         subscribeUplink: (callback) {
           triggerUplink = callback;
           return () {};

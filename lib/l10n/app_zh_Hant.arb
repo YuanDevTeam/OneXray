@@ -1087,5 +1087,9 @@
   "xrayRecordDnsHint": "日誌可能包含造訪的網域。",
   "importPreviewIncomplete": "匯入未完成",
   "importPreviewResultSummary": "已匯入 {completed} 項，失敗 {failed} 項。",
-  "connectionStartupProbeFailed": "本次節點探測未成功，VPN 仍保持連線。"
+  "connectionStartupProbeFailed": "本次節點探測未成功，VPN 仍保持連線。",
+  "subscriptionRefreshRestartTitle": "重新啟動 VPN？",
+  "subscriptionRefreshRestartMessage": "已更新的訂閱包含目前 VPN 正在使用的節點。是否立即重新啟動 VPN 以套用最新設定？",
+  "subscriptionRefreshRestartConfirm": "重新啟動 VPN",
+  "subscriptionRefreshRestartLater": "暫不重啟"
 }

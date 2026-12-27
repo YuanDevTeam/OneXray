@@ -5,6 +5,7 @@ import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/network/constants.dart';
+import 'package:onexray/core/network/https_connector.dart';
 import 'package:onexray/core/network/model.dart';
 import 'package:onexray/core/proxy/host.dart';
 import 'package:onexray/core/tools/logger.dart';
@@ -22,24 +23,31 @@ class NetClient {
           receiveTimeout: const Duration(seconds: 60),
         ),
       ),
-      _activeProxyPortListenable =
-          DesktopProxyHost().activeProxyPortListenable {
+      _activeProxyPortListenable = DesktopProxyHost().activeProxyPortListenable,
+      _httpsConnector = const HttpsFallbackConnector() {
     _attachProxyAdapter(_activeProxyPortListenable!);
   }
 
   @visibleForTesting
-  NetClient.forTesting(Dio client, {ValueListenable<int?>? activeProxyPort})
-    : _downloadClient = client,
-      _activeProxyPortListenable = activeProxyPort,
-      _initFuture = Future.value() {
+  NetClient.forTesting(
+    Dio client, {
+    ValueListenable<int?>? activeProxyPort,
+    HttpsFallbackConnector? httpsConnector,
+  }) : _downloadClient = client,
+       _activeProxyPortListenable = activeProxyPort,
+       _httpsConnector = httpsConnector ?? const HttpsFallbackConnector(),
+       _initFuture = Future.value() {
     if (activeProxyPort != null) {
       _attachProxyAdapter(activeProxyPort);
+    } else if (httpsConnector != null) {
+      _downloadClient.httpClientAdapter = _buildHttpClientAdapter();
     }
   }
 
   //========================
   final Dio _downloadClient;
   final ValueListenable<int?>? _activeProxyPortListenable;
+  final HttpsFallbackConnector _httpsConnector;
 
   Future<void>? _initFuture;
 
@@ -47,7 +55,8 @@ class NetClient {
       _downloadClient.options.headers['User-Agent']?.toString() ?? '';
 
   /// Creates an [HttpClient] that automatically routes non-loopback requests
-  /// through the active desktop local proxy when Proxy mode is running.
+  /// through the active desktop local proxy when Proxy mode is running, and
+  /// applies dual-stack TCP + TLS fallback for direct HTTPS hostnames.
   HttpClient createHttpClient({
     Duration? connectionTimeout,
     Duration? idleTimeout,
@@ -59,6 +68,7 @@ class NetClient {
     if (idleTimeout != null) {
       client.idleTimeout = idleTimeout;
     }
+    client.connectionFactory = _httpsConnector.connect;
     client.findProxy = (uri) =>
         resolveProxy(uri, activeProxyPort: _activeProxyPortListenable?.value);
     return client;

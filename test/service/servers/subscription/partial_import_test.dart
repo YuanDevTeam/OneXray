@@ -9,6 +9,8 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/core/network/client.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
+import 'package:onexray/service/connect/runtime.dart';
+import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
 import 'package:onexray/service/servers/subscription/reader.dart';
 import 'package:onexray/service/servers/subscription/service.dart';
@@ -275,7 +277,7 @@ void main() {
       );
     addTearDown(client.close);
     final checkedFiles = <String>[];
-    int? protectedProfileId;
+    int? runningProfileId;
     service = SubscriptionService.forTesting(
       database: database,
       client: NetClient.forTesting(client),
@@ -301,7 +303,7 @@ void main() {
       ),
       schedulePing: pings.add,
       readReferences: () =>
-          SubscriptionNodeReferences(fixedId: protectedProfileId),
+          SubscriptionNodeReferences(runningIds: {?runningProfileId}),
     );
 
     final saved = _geoProfile('Saved', 'included');
@@ -350,17 +352,33 @@ void main() {
     expect(await database.subscriptionDao.searchRow(source.id), source);
     expect(await database.select(database.coreConfig).get(), oldRows);
 
-    protectedProfileId = profile.id;
+    await database.connectionConfigDao.commit(
+      configurationJson: ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.server(profile.id),
+        ),
+      ).encode(),
+    );
+    runningProfileId = profile.id;
     response = [_geoProfile('Replacement', 'different')];
     final retried = await service.refreshSubscriptionResult(source);
     expect(retried.success, isTrue);
+    expect(retried.affectedRunningVpn, isTrue);
     final current = await database.select(database.coreConfig).get();
-    expect(current.singleWhere((row) => row.id == profile.id), profile);
+    expect(current.where((row) => row.id == profile.id), isEmpty);
     final replacement = current.singleWhere((row) => row.name == 'Replacement');
     expect(
       ProviderGeoDataBinding.decode(replacement.providerGeoData)?.geoSiteFile,
       failedFile,
     );
+    final savedConfig = ConnectionConfiguration.fromJson(
+      jsonDecode((await database.connectionConfigDao.read()).configurationJson)
+          as Map<String, dynamic>,
+    );
+    expect(savedConfig.connection.selection.kind, SelectionKind.source);
+    expect(savedConfig.connection.selection.id, source.id);
+    // Published old provider GeoData file stays on disk so an active session
+    // continues working until the user chooses to restart VPN.
     expect(await File(p.join(datDir.path, oldFile)).readAsString(), 'INCLUDED');
     expect(
       await File(p.join(datDir.path, failedFile)).readAsString(),

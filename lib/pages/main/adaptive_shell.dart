@@ -122,6 +122,8 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
           applyTrayConfiguration(context, values, label, validate);
       TrayService().onSubscriptionFormatConfirmation = (name) =>
           confirmTraySubscriptionFormat(context, name);
+      TrayService().onSubscriptionRefreshRestart = () =>
+          promptTraySubscriptionRefreshRestart(context);
       ShortCutService().attach(
         (action) => handleMobileQuickAction(context, action),
       );
@@ -145,6 +147,7 @@ class _AdaptiveMainShellState extends State<AdaptiveMainShell> {
     ShortCutService().detach();
     TrayService().onConfigurationChange = null;
     TrayService().onSubscriptionFormatConfirmation = null;
+    TrayService().onSubscriptionRefreshRestart = null;
     super.dispose();
   }
 

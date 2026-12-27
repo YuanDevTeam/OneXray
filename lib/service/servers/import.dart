@@ -266,6 +266,7 @@ class ServerImportService {
         count: result.count,
         error: result.error,
         geoDataWarning: result.geoDataWarning,
+        affectedRunningVpn: result.affectedRunningVpn,
       );
     }
     String? secretKey;

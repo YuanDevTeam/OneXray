@@ -12,6 +12,17 @@ final class RemnawaveResponseFormatException extends FormatException {
     : super('Remnawave did not return JSON');
 }
 
+/// Thrown when a decoded subscription body itself contains no usable nodes or
+/// structurally valid Xray configuration objects (as opposed to GeoData or
+/// Xray Core validation errors on an otherwise valid payload).
+final class SubscriptionEmptyContentException extends FormatException {
+  const SubscriptionEmptyContentException(
+    super.message, [
+    super.source,
+    super.offset,
+  ]);
+}
+
 final class SubscriptionInput {
   const SubscriptionInput({
     required this.name,
@@ -95,6 +106,7 @@ final class SubscriptionInsertResult {
     this.count = 0,
     this.error,
     this.geoDataWarning,
+    this.affectedRunningVpn = false,
   });
 
   final SubscriptionUpdateResult status;
@@ -102,26 +114,24 @@ final class SubscriptionInsertResult {
   final int count;
   final Object? error;
   final FormatException? geoDataWarning;
+  final bool affectedRunningVpn;
 
   bool get success => status == SubscriptionUpdateResult.success && count > 0;
+  bool get shouldPromptRestart => success && affectedRunningVpn;
 }
 
 final class SubscriptionNodeReferences {
   const SubscriptionNodeReferences({
     this.runningIds = const {},
-    this.fixedId,
-    this.finalExitId,
+    this.runningSourceIds = const {},
   });
 
   final Set<int> runningIds;
-  final int? fixedId;
-  final int? finalExitId;
+  final Set<int> runningSourceIds;
 
-  Set<int> get protectedIds => {
-    ...runningIds.where((id) => id > 0),
-    if (fixedId != null && fixedId! > 0) fixedId!,
-    if (finalExitId != null && finalExitId! > 0) finalExitId!,
-  };
+  bool affectsRunning({required int sourceId, required Set<int> deletedIds}) =>
+      (sourceId > 0 && runningSourceIds.contains(sourceId)) ||
+      deletedIds.any(runningIds.contains);
 }
 
 final class SubscriptionRefreshResult {
@@ -131,6 +141,7 @@ final class SubscriptionRefreshResult {
     this.superseded = false,
     this.error,
     this.geoDataWarning,
+    this.affectedRunningVpn = false,
   });
 
   final SubscriptionUpdateResult status;
@@ -138,9 +149,11 @@ final class SubscriptionRefreshResult {
   final bool superseded;
   final Object? error;
   final FormatException? geoDataWarning;
+  final bool affectedRunningVpn;
 
   bool get success =>
       !superseded && status == SubscriptionUpdateResult.success && count > 0;
+  bool get shouldPromptRestart => success && affectedRunningVpn;
 }
 
 /// Warnings after a local mode edit; an unavailable cache never undoes it.

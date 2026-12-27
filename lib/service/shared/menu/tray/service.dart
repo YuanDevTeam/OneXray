@@ -41,6 +41,7 @@ final class TrayService {
   TrayService._internal()
     : _databaseOverride = null,
       _coordinatorOverride = null,
+      _subscriptionsOverride = null,
       _platform = NativeTrayPlatform(),
       _connect = (() => ConnectionCoordinator.instance.connect()),
       _notify = ((message) => NotificationService().pushNotification(message)),
@@ -53,17 +54,22 @@ final class TrayService {
     required this._showMainWindow,
     AppDatabase? database,
     ConnectionCoordinator? coordinator,
+    SubscriptionService? subscriptions,
     TrayPlatform? platform,
   }) : _databaseOverride = database,
        _coordinatorOverride = coordinator,
+       _subscriptionsOverride = subscriptions,
        _platform = platform ?? NativeTrayPlatform();
 
   final AppDatabase? _databaseOverride;
   final ConnectionCoordinator? _coordinatorOverride;
+  final SubscriptionService? _subscriptionsOverride;
   final TrayPlatform _platform;
   AppDatabase get _db => _databaseOverride ?? AppDatabase();
   ConnectionCoordinator get _coordinator =>
       _coordinatorOverride ?? ConnectionCoordinator.instance;
+  SubscriptionService get _subscriptions =>
+      _subscriptionsOverride ?? SubscriptionService();
 
   Future<void> Function(
     Map<String, dynamic> values,
@@ -72,6 +78,7 @@ final class TrayService {
   )?
   onConfigurationChange;
   SubscriptionFormatConfirmation? onSubscriptionFormatConfirmation;
+  Future<void> Function()? onSubscriptionRefreshRestart;
   TrayMenuData _data = TrayMenuData();
   final _listeners = <StreamSubscription<dynamic>>[];
   final _pendingUpdates = <String>{};
@@ -147,6 +154,7 @@ final class TrayService {
     _listeners.clear();
     onConfigurationChange = null;
     onSubscriptionFormatConfirmation = null;
+    onSubscriptionRefreshRestart = null;
     _lastPhase = null;
     _lastCanDisconnect = null;
     _trayIcon = null;
@@ -509,15 +517,15 @@ final class TrayService {
     if (!_pendingUpdates.add(key)) return;
     _requestRefresh();
     final l = appLocalizationsNoContext();
+    var needsRestart = false;
     try {
       if (key == 'updateSubscriptions') {
-        await _notice(
-          subscriptionRefreshMessage(
-            l,
-            await SubscriptionService().refreshAll(
-              confirmOrdinary: onSubscriptionFormatConfirmation,
-            ),
-          ),
+        final results = await _subscriptions.refreshAll(
+          confirmOrdinary: onSubscriptionFormatConfirmation,
+        );
+        await _notice(subscriptionRefreshMessage(l, results));
+        needsRestart = results.values.any(
+          (result) => result.shouldPromptRestart,
         );
       } else if (key.startsWith('updateSubscription:')) {
         final id = int.tryParse(key.substring('updateSubscription:'.length));
@@ -527,14 +535,12 @@ final class TrayService {
         if (source == null) {
           throw const AppFailure(FailureCategory.conflict, 'notFound');
         }
-        await _notice(
-          subscriptionRefreshMessage(l, {
-            source: await SubscriptionService().refreshSubscriptionResult(
-              source,
-              confirmOrdinary: onSubscriptionFormatConfirmation,
-            ),
-          }),
+        final result = await _subscriptions.refreshSubscriptionResult(
+          source,
+          confirmOrdinary: onSubscriptionFormatConfirmation,
         );
+        await _notice(subscriptionRefreshMessage(l, {source: result}));
+        needsRestart = result.shouldPromptRestart;
       } else if (key == 'updateGeodata') {
         final result = await GeoDataService().updateAll();
         await _notice(
@@ -568,6 +574,9 @@ final class TrayService {
     } finally {
       _pendingUpdates.remove(key);
       _requestRefresh();
+    }
+    if (needsRestart) {
+      await onSubscriptionRefreshRestart?.call();
     }
   }
 

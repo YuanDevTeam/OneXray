@@ -1295,18 +1295,39 @@ void main() {
       },
     );
 
-    test('reports the provider before allocation so refresh keeps its original row', () async {
-      final protectedIds = <int>{};
+    test('reports the provider before allocation and retains source identity in runtime metadata', () async {
+      final resolvedIds = <int>{};
+      var checkedBeforeAllocation = false;
+      final preparation = ConnectionPreparation(
+        db: db,
+        resolver: _unavailableResolver(),
+        getFreePorts: (count, {excludePorts}) async {
+          expect(resolvedIds, {profile.id});
+          checkedBeforeAllocation = true;
+          return [18002, 18003];
+        },
+        requireDependencies: (_) async {},
+      );
+      final runtime = await preparation.prepare(
+        _providerInput(profile.id),
+        onResolved: resolvedIds.addAll,
+      );
+
+      expect(checkedBeforeAllocation, isTrue);
+      expect(runtime.profile?.id, profile.id);
+      expect(runtime.profile?.sourceId, source.id);
+      expect(runtime.sourceIds, {source.id});
+    });
+
+    test('aborts preparation when a concurrent subscription refresh replaces the selected provider', () async {
+      final resolvedIds = <int>{};
       var refreshed = false;
       final preparation = ConnectionPreparation(
         db: db,
         resolver: _unavailableResolver(),
         getFreePorts: (count, {excludePorts}) async {
-          expect(protectedIds, {profile.id});
-          await db.subscriptionDao.deleteConfigs(
-            source.id,
-            protectedIds: protectedIds,
-          );
+          expect(resolvedIds, {profile.id});
+          await db.subscriptionDao.deleteConfigs(source.id);
           await db.coreConfigDao.insertRow(
             CoreConfigCompanion.insert(
               name: 'New provider profile',
@@ -1322,15 +1343,17 @@ void main() {
         },
         requireDependencies: (_) async {},
       );
-      final runtime = await preparation.prepare(
-        _providerInput(profile.id),
-        onResolved: protectedIds.addAll,
-      );
 
+      await expectLater(
+        preparation.prepare(
+          _providerInput(profile.id),
+          onResolved: resolvedIds.addAll,
+        ),
+        throwsFormatException,
+      );
       expect(refreshed, isTrue);
-      expect(runtime.profile?.id, profile.id);
-      expect(await db.coreConfigDao.searchRow(profile.id), profile);
-      expect(await db.coreConfigDao.allActiveServerRows(), hasLength(2));
+      expect(await db.coreConfigDao.searchRow(profile.id), isNull);
+      expect(await db.coreConfigDao.allActiveServerRows(), hasLength(1));
     });
 
     for (final healthyAlternative in [false, true]) {

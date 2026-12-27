@@ -270,6 +270,65 @@ void main() {
     },
   );
 
+  testWidgets(
+    'disconnected provider source fallback renders provider labels instead of ordinary candidates',
+    (tester) async {
+      final coordinator = _Coordinator();
+      final db = coordinator.db;
+      final sourceId = await db.subscriptionDao.insertRow(
+        SubscriptionCompanion.insert(
+          name: 'Provider source',
+          url: 'https://example.com/provider-fallback',
+          timestamp: DateTime(2026),
+          mode: Value(SubscriptionMode.providerManaged.name),
+        ),
+      );
+      await db.coreConfigDao.insertAssetRow(
+        CoreConfigCompanion.insert(
+          name: 'Provider profile',
+          type: CoreConfigType.Remnawave.name,
+          tags: '',
+          delay: PingDelayConstants.unknown,
+          subId: sourceId,
+          data: Value(
+            base64Encode(utf8.encode('{"outbounds":[{"protocol":"freedom"}]}')),
+          ),
+        ),
+      );
+      final config = ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.source(sourceId),
+          smart: SmartRoutingSettings(entryCount: 3),
+        ),
+      );
+      coordinator.saved = config;
+      coordinator.state.value = const ConnectionView();
+      final controller =
+          ConnectController(database: db, coordinator: coordinator)
+            ..configuration = config
+            ..servers = await db.coreConfigDao.allActiveServerRows()
+            ..sources = await db.subscriptionDao.allRows;
+      addTearDown(controller.close);
+      addTearDown(coordinator.dispose);
+      addTearDown(db.close);
+      await tester.pumpWidget(_testApp(const Scaffold(body: SizedBox())));
+      final l = AppLocalizations.of(tester.element(find.byType(Scaffold)))!;
+
+      expect(controller.selectedProvider, isNull);
+      expect(controller.selectedProviderSource, isTrue);
+      expect(controller.providerConfiguration, isTrue);
+      expect(controller.selectionTitle(l), 'Provider source');
+      expect(
+        controller.selectionKindLabel(l),
+        l.serverCompleteConfigurationsTab,
+      );
+      expect(controller.selectionDetail(l), l.providerConfigurationTitle);
+      expect(controller.homeMethodTitle(l), l.providerConfigurationTitle);
+      expect(controller.methodDescription(l), l.providerRoutingNotice);
+      expect(controller.selectionHealth(l), isNull);
+    },
+  );
+
   test('updated failure counts rebuild the connection status', () {
     final before = ConnectPageState(
       connectionView: const ConnectionView(

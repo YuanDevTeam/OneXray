@@ -11,10 +11,12 @@ import 'package:onexray/core/tools/platform.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/connect/provider_picker.dart';
 import 'package:onexray/pages/shared/alert.dart';
+import 'package:onexray/pages/shared/connection_action.dart';
 import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/pages/main/navigation.dart';
 import 'package:onexray/pages/servers/import/page.dart';
 import 'package:onexray/pages/servers/subscription/format_confirmation.dart';
+import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/servers/import.dart';
 import 'package:onexray/service/shared/failure.dart';
 import 'package:onexray/service/servers/subscription/failure.dart';
@@ -209,6 +211,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
   final Future<SubscriptionModeAvailability> Function(int) _modeAvailability;
   final Future<void> Function(BuildContext, {int? sourceId})
   _chooseProviderConfiguration;
+  final ConnectionCoordinator? coordinator;
   ServerImportController({
     ServerImportService? service,
     this.subscriptionId,
@@ -218,6 +221,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     SubscriptionInsertOperation? insertSubscription,
     Future<SubscriptionModeAvailability> Function(int)? modeAvailability,
     Future<void> Function(BuildContext, {int? sourceId})? chooseConfiguration,
+    this.coordinator,
   }) : service = service ?? ServerImportService(),
        _loadSubscription =
            loadSubscription ?? AppDatabase().subscriptionDao.searchRow,
@@ -617,6 +621,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     emit(
       state.copyWith(busy: true, error: null, subscriptionImports: const []),
     );
+    var affectedRunningVpn = false;
     try {
       // Back only reopens the local draft; successful subscriptions are not
       // downloaded and inserted again when Detect is pressed a second time.
@@ -626,6 +631,9 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
       final results = await service.importSubscriptions(
         pending,
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
+      );
+      affectedRunningVpn = results.any(
+        (item) => item.result.shouldPromptRestart,
       );
       final modes = Map<int, SubscriptionMode>.of(
         state.subscriptionImportModes,
@@ -669,48 +677,62 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     if (detection.localText.trim().isNotEmpty) {
       local = await _preview(context, () => service.previewDetected(detection));
     }
-    if (local == null && state.importedSubscriptionCount == 0) return null;
-    final result = ServerImportResult(
-      count: state.importedSubscriptionNodes + (local?.count ?? 0),
-      rawCount: local?.rawCount ?? 0,
-      customCount: local?.customCount ?? 0,
-      geoDataCount: local?.geoDataCount ?? 0,
-      subscriptionCount: state.importedSubscriptionCount,
-      failedGeoData: local?.failedGeoData ?? const [],
-    );
-    if (detection.localText.trim().isNotEmpty &&
-        local == null &&
-        !_closingFlow) {
-      emit(state.copyWith(committedResult: result));
-      return null;
-    }
-    final subscriptionsOnly = detection.localText.trim().isEmpty;
-    if (subscriptionsOnly &&
-        state.subscriptionImports.any((item) => !item.result.success)) {
-      // Keep failures visible and the original input available for retry.
-      // Closing this input still reports subscriptions already imported.
-      emit(state.copyWith(committedResult: result));
-      return null;
-    }
-    final providers = {
-      for (final item in state.subscriptionImports)
-        if (state.hasProviderConfigurations(item)) item.result.subId: item.name,
-    };
-    if (context.mounted &&
-        (subscriptionsOnly ||
-            providers.isNotEmpty && local?.writeFailureCount == 0)) {
-      final l = AppLocalizations.of(context)!;
-      _showSubscriptionSuccess(
-        context,
-        state.importedSubscriptionCount == 1
-            ? state.subscriptionImportSummary(
-                l,
-                state.subscriptionImports.firstWhere(
-                  (item) => item.result.success,
+    Future<ServerImportResult?> finish() async {
+      if (local == null && state.importedSubscriptionCount == 0) return null;
+      final result = ServerImportResult(
+        count: state.importedSubscriptionNodes + (local?.count ?? 0),
+        rawCount: local?.rawCount ?? 0,
+        customCount: local?.customCount ?? 0,
+        geoDataCount: local?.geoDataCount ?? 0,
+        subscriptionCount: state.importedSubscriptionCount,
+        failedGeoData: local?.failedGeoData ?? const [],
+      );
+      if (detection.localText.trim().isNotEmpty &&
+          local == null &&
+          !_closingFlow) {
+        emit(state.copyWith(committedResult: result));
+        return null;
+      }
+      final subscriptionsOnly = detection.localText.trim().isEmpty;
+      if (subscriptionsOnly &&
+          state.subscriptionImports.any((item) => !item.result.success)) {
+        // Keep failures visible and the original input available for retry.
+        // Closing this input still reports subscriptions already imported.
+        emit(state.copyWith(committedResult: result));
+        return null;
+      }
+      final providers = {
+        for (final item in state.subscriptionImports)
+          if (state.hasProviderConfigurations(item))
+            item.result.subId: item.name,
+      };
+      if (context.mounted &&
+          (subscriptionsOnly ||
+              providers.isNotEmpty && local?.writeFailureCount == 0)) {
+        final l = AppLocalizations.of(context)!;
+        _showSubscriptionSuccess(
+          context,
+          state.importedSubscriptionCount == 1
+              ? state.subscriptionImportSummary(
+                  l,
+                  state.subscriptionImports.firstWhere(
+                    (item) => item.result.success,
+                  ),
+                )
+              : l.prototypeSubscriptionsImported(
+                  state.importedSubscriptionCount,
                 ),
-              )
-            : l.prototypeSubscriptionsImported(state.importedSubscriptionCount),
-        providers,
+          providers,
+        );
+      }
+      return result;
+    }
+
+    final result = await finish();
+    if (affectedRunningVpn && context.mounted) {
+      await promptSubscriptionRefreshRestart(
+        context,
+        coordinator ?? ConnectionCoordinator.instance,
       );
     }
     return result;

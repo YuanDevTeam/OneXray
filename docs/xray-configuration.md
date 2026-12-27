@@ -325,8 +325,8 @@ Raw 管理资源路径、Geodata、日志、metrics、stats/policy、IPv6 DNS �
 `IPIfNonMatch`、默认首出站和 provider 已有兜底仍遵循 Core 语义；App 不把 balancer 存在当作默认出口。
 按需新增的 DNS 规则只接管 TUN 的 TCP/UDP 53；其它流量保持 provider 业务规则，不补通用 proxy/direct/DoT 或 TUN catch-all。
 
-编译结果和 start metadata 保存 profile ID/source ID/name/type，准备、待启动和运行引用都保护完整配置原行。
-更新和 mode 切换不热替换运行；连接页仍使用启动时名称快照。App 路由控件停用并解释偏好保留，
+编译结果和 start metadata 保存 profile ID/source ID/name/type 及节点 source ID，用于运行态还原与识别订阅更新是否影响当前会话。
+更新和 mode 切换不热替换运行（刷新命中运行中订阅时由用户确认是否重启）；连接页仍使用启动时名称快照。App 路由控件停用并解释偏好保留，
 Smart/Custom 保存只更新未应用偏好，不为提供方会话重连；平台隧道等有效设置仍沿原确认重连规则。
 提供方内部 balancer/observatory 由 Core 执行，不显示为 App 手动延迟或普通自动链路观察。
 
@@ -439,9 +439,11 @@ MSIX 的 Flutter 主进程在前台和托盘订阅 Windows 的 IPv4/IPv6 路由�
 
 若 Flutter 观察到所有物理出口消失，且原 VPN 已断开，恢复后的出口连续两次读数一致时，App 会重新启动原配置。同一网卡恢复也适用。若 VPN 在出口恢复时仍保持连接，这次断网记录随即失效。应用内主动停止或会话更换也会撤销待执行的重连。
 
+Flutter 同时订阅 Windows System 日志中的电源睡眠/新型待机事件（`Microsoft-Windows-Kernel-Power` `42`、`107`、`506`、`507` 与 `Microsoft-Windows-Power-Troubleshooter` `1`），直接读取事件 ID 与内核时间戳。系统进入睡眠或新型待机期间，已连接会话保留恢复基线且不在睡眠中发起重连；即使物理路由始终保持在线（如 Modern Standby S0 网络连接状态），或 `RasClient` 断开事件先于/晚于睡眠记录到达（按 5 秒宽限窗口结合内核时间戳与当前时间关联，并覆盖唤醒后 5 秒内的迟到断开），唤醒后只要原会话已断开且物理出口连续两次读数稳定一致（唤醒恢复确认间隔为 1 秒），App 即通过连接协调器重新启动原配置。若 VPN 在唤醒后仍保持连接、或用户在睡眠前超过宽限窗口已在 Windows 设置中断开、或应用内主动停止/切换会话，则不重连。
+
 主动断开、维护停机或启动新连接时，若停止旧 VPN 失败，App 会核对系统状态与保存的会话。停止前的状态查询失败也会触发复查。确认原会话仍在线后，App 用停止前的出口指纹检查命令期间的换网。已撤销的重连请求保持失效。若用户再次取消，前一次失败的停止操作无法恢复监听。
 
-Flutter 订阅 Windows Application 日志中与当前 profile 名匹配的 RasClient 拨号、连接成功、失败和终止事件。订阅就绪、收到事件或回到前台时，Flutter 向 Vole 读取该包的系统 VPN 状态与快照 token。收到通知后还会在 300 毫秒后复查一次，覆盖日志先于 WinRT 状态更新的情况。状态和物理出口稳定时没有周期性查询。订阅失败会在 10 秒后重试注册，回到前台时也会重试。VPN 状态或快照变化时会重新检查物理出口。
+Flutter 订阅 Windows Application 日志中与当前 profile 名匹配的 RasClient 拨号、连接成功、失败和终止事件。订阅就绪、收到事件或回到前台时，Flutter 向 Vole 读取该包的系统 VPN 状态与快照 token。收到状态或唤醒通知后还会在 300 毫秒后复查一次，覆盖日志先于 WinRT 状态更新的情况。状态和物理出口稳定时没有周期性查询。状态、电源或出口任一订阅失败均在 10 秒后重试注册，回到前台时也会重试。VPN 状态或快照变化时会重新检查物理出口。
 
 Flutter 完全退出后由 Windows 管理 VPN 生命周期，系统下次启动该配置时 Core 会重新选卡。升级前已保存的系统 VPN 配置若包含旧版网卡参数，从 OneXray 连接一次即可重新发布，之后可直接从 Windows 设置连接。App 发现仍在运行的旧版固定网卡会话时也会重新发布。
 
@@ -524,11 +526,11 @@ OPTIONS 上行修复需要远端服务端升级，单独更新客户端不能修
 ## 运行协调与统计
 
 `ConnectionCoordinator` 串行停止并确认旧运行，再准备/启动/确认新运行，最后提交设置。
-TUN 启动请求使用 `run/start.json`，桌面代理快照使用 `run/proxy-start.json`；各自的 coreInvokeText 为实际输入，metadataJson 仅还原运行描述、资产保护和起始时间。
+TUN 启动请求使用 `run/start.json`，桌面代理快照使用 `run/proxy-start.json`；各自的 coreInvokeText 为实际输入，metadataJson 仅还原运行描述、运行引用和起始时间。
 状态检查与停止以实际活跃的 backend 为准，并从对应文件恢复身份；保存偏好或另一模式的旧快照不能冒充正在运行的会话。
 显式停止须分别确认两个受管 backend 均已断开，覆盖从系统设置额外启动保留 VPN 的情况；任一端停止失败仍保留重试机会。
 macOS 上即使 TUN 已断开，仍须执行原生停止以禁用按需重连。
-旧 metadata 缺 profile 仍能恢复；提供方 profile 字段与 nodeIds 保护完整配置，不因 entries 为空而丢失身份。
+旧 metadata 缺 profile 或节点 sourceId 仍能恢复；提供方 profile 字段与 nodeIds/sourceIds 标识运行中的配置与来源，不因 entries 为空而丢失身份。
 不另存 App 计划、快照或跨进程提交日志。文件队列在连接命令取得执行权后进入；只读状态/metrics 不入队。
 停止失败不继续准备；启停已开始后的失败尽力停止本次运行并进入 failed，不恢复旧连接/输入。
 不能确认停止时仍以原生状态为准，缺少 metrics 或描述不等于断开。

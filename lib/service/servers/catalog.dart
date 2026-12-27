@@ -4,6 +4,7 @@ import 'package:onexray/core/db/database/constants.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/service/connect/compiler.dart';
+import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/servers/outbound/map.dart';
 import 'package:onexray/service/servers/outbound/state_db.dart';
 import 'package:onexray/service/servers/sort.dart';
@@ -186,6 +187,28 @@ class ServerCatalog {
       display(row).readable;
 
   bool selectable(CoreConfigData row) => _active(row) && display(row).readable;
+
+  bool isProviderSource(int? id) =>
+      id != null &&
+      id > 0 &&
+      sourcesById[id]?.mode == SubscriptionMode.providerManaged.name;
+
+  bool isProviderSourceSelection(ServerSelection selection) =>
+      selection.kind == SelectionKind.source && isProviderSource(selection.id);
+
+  bool isProviderSelection(
+    ServerSelection selection, {
+    bool requireSelectable = true,
+  }) => switch (selection.kind) {
+    SelectionKind.server => servers.any(
+      (row) =>
+          row.id == selection.id &&
+          row.type == CoreConfigType.Remnawave.name &&
+          (!requireSelectable || selectable(row)),
+    ),
+    SelectionKind.source => isProviderSource(selection.id),
+    SelectionKind.automatic => false,
+  };
 
   static Stream<ServerCatalog> watch(AppDatabase db, {AppEventBus? eventBus}) =>
       Stream.multi((sink) {

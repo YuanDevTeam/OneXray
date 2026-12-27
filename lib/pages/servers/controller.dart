@@ -924,6 +924,7 @@ class ServersController extends PageCubit<ServersPageState>
     emit(
       state.copyWith(pendingServerActions: {..._pending, allSourcesPendingKey}),
     );
+    var needsRestart = false;
     try {
       await run(context, () async {
         final results = await _subscriptionsService.refreshAll(
@@ -956,6 +957,9 @@ class ServersController extends PageCubit<ServersPageState>
         if (message.isNotEmpty) {
           ContextAlert.showToast(context, message);
         }
+        needsRestart = results.values.any(
+          (result) => result.shouldPromptRestart,
+        );
       });
     } finally {
       emit(
@@ -963,6 +967,9 @@ class ServersController extends PageCubit<ServersPageState>
           pendingServerActions: {..._pending}..remove(allSourcesPendingKey),
         ),
       );
+    }
+    if (needsRestart && context.mounted) {
+      await promptSubscriptionRefreshRestart(context, coordinator);
     }
   }
 
@@ -976,6 +983,7 @@ class ServersController extends PageCubit<ServersPageState>
       case SourceAction.update:
         final updateKey = 'source-update:${source.id}';
         emit(state.copyWith(pendingServerActions: {..._pending, updateKey}));
+        var needsRestart = false;
         try {
           await perform(context, () async {
             final result = await _subscriptionsService
@@ -1003,6 +1011,7 @@ class ServersController extends PageCubit<ServersPageState>
                   ?result.geoDataWarning?.message,
                 ].join('\n'),
               );
+              needsRestart = result.shouldPromptRestart;
             } else {
               final reason = subscriptionFailureMessage(
                 l,
@@ -1032,6 +1041,9 @@ class ServersController extends PageCubit<ServersPageState>
               pendingServerActions: {..._pending}..remove(updateKey),
             ),
           );
+        }
+        if (needsRestart && context.mounted) {
+          await promptSubscriptionRefreshRestart(context, coordinator);
         }
       case SourceAction.edit:
         await context.pushScoped(

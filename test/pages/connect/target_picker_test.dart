@@ -605,6 +605,30 @@ void main() {
   );
 
   testWidgets(
+    'provider source fallback opens configurations tab and shows Restore ordinary plan',
+    (tester) async {
+      final settings = ConnectionSettings(
+        selection: const ServerSelection.source(11),
+      );
+      await open(tester, settings);
+      final configurations = find.widgetWithText(
+        ChoiceChip,
+        l.serverCompleteConfigurationsTab,
+      );
+      expect(tester.widget<ChoiceChip>(configurations).selected, isTrue);
+      expect(find.text('Provider source'), findsOneWidget);
+
+      await tab(tester, l.serverSelectionAutomaticScope);
+      expect(find.text(l.connectionRestoreOrdinary), findsOneWidget);
+      await tester.tap(find.text(l.connectionRestoreOrdinary));
+      await tester.pumpAndSettle();
+      expect(choice?.restore, isTrue);
+      expect(choice?.selection, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'normal-height target picker keeps actions fixed while its one content surface scrolls',
     (tester) async {
       final many = ServerCatalog(

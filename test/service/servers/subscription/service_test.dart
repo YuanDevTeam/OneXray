@@ -625,86 +625,119 @@ void main() {
     expect(pings, [source.id]);
   });
 
-  test(
-    'refresh preserves all references and favorites, but counts only imports',
-    () async {
-      final source = await _source(database);
-      final originals = <CoreConfigData>[];
-      for (final name in [
-        'Run A',
-        'Run B',
-        'Fixed',
-        'Exit',
-        'Favorite',
-        'Replace',
-      ]) {
-        final id = await database.coreConfigDao.insertRow(
-          _node(
-            name,
-            subId: source.id,
-          ).copyWith(favorite: Value(name == 'Favorite')),
-        );
-        originals.add((await database.coreConfigDao.searchRow(id))!);
-      }
-      var references = SubscriptionNodeReferences(
-        runningIds: {originals[0].id, originals[1].id},
-        fixedId: originals[2].id,
-        finalExitId: originals[3].id,
+  test('refresh replaces all source rows, cleans stale references, and flags active VPN', () async {
+    final source = await _source(database);
+    final originals = <CoreConfigData>[];
+    for (final name in [
+      'Run A',
+      'Run B',
+      'Fixed',
+      'Exit',
+      'Favorite',
+      'Replace',
+    ]) {
+      final id = await database.coreConfigDao.insertRow(
+        _node(
+          name,
+          subId: source.id,
+        ).copyWith(favorite: Value(name == 'Favorite')),
       );
-      final service = _service(
-        database,
-        (_) async => SubscriptionLoadResult(
-          status: SubscriptionUpdateResult.success,
-          rows: [_node('Run A'), _node('New')],
+      originals.add((await database.coreConfigDao.searchRow(id))!);
+    }
+    final otherSource = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Other',
+        url: 'https://example.com/other',
+        timestamp: DateTime.utc(2024),
+      ),
+    );
+    final otherFavId = await database.coreConfigDao.insertRow(
+      _node(
+        'Other fav',
+        subId: otherSource,
+      ).copyWith(favorite: const Value(true)),
+    );
+    final manualFavId = await database.coreConfigDao.insertRow(
+      _node('Manual fav', subId: 0).copyWith(favorite: const Value(true)),
+    );
+    await database.connectionConfigDao.commit(
+      configurationJson: ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.server(originals[2].id),
+          rememberedOrdinarySelection: ServerSelection.server(originals[2].id),
+          finalExitId: originals[3].id,
         ),
-        readReferences: () => references,
-      );
+      ).encode(),
+    );
+    var references = SubscriptionNodeReferences(
+      runningIds: {originals[0].id, originals[1].id},
+      runningSourceIds: {source.id},
+    );
+    final service = _service(
+      database,
+      (_) async => SubscriptionLoadResult(
+        status: SubscriptionUpdateResult.success,
+        rows: [_node('Run A'), _node('New')],
+      ),
+      readReferences: () => references,
+    );
 
-      final result = await service.refreshSubscriptionResult(source);
-      expect(result.success, isTrue);
-      expect(result.count, 2);
-      for (final row in originals.take(5)) {
-        expect(await database.coreConfigDao.searchRow(row.id), row);
-      }
-      expect(await database.coreConfigDao.searchRow(originals.last.id), isNull);
-      expect(
-        await database.coreConfigDao.allOutboundRowsWithDataBySubId(source.id),
-        hasLength(7),
-      );
-      final updated = (await database.subscriptionDao.searchRow(source.id))!;
-      expect(updated.timestamp.isAfter(source.timestamp), isTrue);
-      expect(updated.ageSecretKey, source.ageSecretKey);
-      expect(updated.agePublicKey, source.agePublicKey);
+    final result = await service.refreshSubscriptionResult(source);
+    expect(result.success, isTrue);
+    expect(result.count, 2);
+    expect(result.affectedRunningVpn, isTrue);
+    for (final row in originals) {
+      expect(await database.coreConfigDao.searchRow(row.id), isNull);
+    }
+    expect(
+      await database.coreConfigDao.allOutboundRowsWithDataBySubId(source.id),
+      hasLength(2),
+    );
+    // Unrelated subscriptions and manual favorites remain untouched.
+    expect(await database.coreConfigDao.searchRow(otherFavId), isNotNull);
+    expect(await database.coreConfigDao.searchRow(manualFavId), isNotNull);
 
-      // Disconnecting does not remove fixed, final-exit or favorite references.
-      references = SubscriptionNodeReferences(
-        fixedId: originals[2].id,
-        finalExitId: originals[3].id,
-      );
-      expect(
-        (await service.refreshSubscriptionResult(updated)).success,
-        isTrue,
-      );
-      expect(await database.coreConfigDao.searchRow(originals[0].id), isNull);
-      expect(await database.coreConfigDao.searchRow(originals[1].id), isNull);
-      for (final row in originals.skip(2).take(3)) {
-        expect(await database.coreConfigDao.searchRow(row.id), row);
-      }
+    final savedConfig = ConnectionConfiguration.fromJson(
+      jsonDecode((await database.connectionConfigDao.read()).configurationJson)
+          as Map<String, dynamic>,
+    );
+    expect(savedConfig.connection.selection.kind, SelectionKind.source);
+    expect(savedConfig.connection.selection.id, source.id);
+    expect(
+      savedConfig.connection.rememberedOrdinarySelection?.kind,
+      SelectionKind.source,
+    );
+    expect(savedConfig.connection.rememberedOrdinarySelection?.id, source.id);
+    expect(savedConfig.connection.configuredFinalExitId, isNull);
 
-      references = const SubscriptionNodeReferences();
-      await database.coreConfigDao.updateRow(
-        originals[4].copyWith(favorite: false),
-      );
-      await service.refreshSubscriptionResult(updated);
-      for (final row in originals) {
-        expect(await database.coreConfigDao.searchRow(row.id), isNull);
-      }
-      expect(
-        await database.coreConfigDao.allOutboundRowsWithDataBySubId(source.id),
-        hasLength(2),
-      );
-    },
-  );
+    final updated = (await database.subscriptionDao.searchRow(source.id))!;
+    expect(updated.timestamp.isAfter(source.timestamp), isTrue);
+    expect(updated.ageSecretKey, source.ageSecretKey);
+    expect(updated.agePublicKey, source.agePublicKey);
+
+    // A second refresh while the user kept the old VPN running still detects
+    // the active subscription via runningSourceIds and creates no duplicates.
+    final second = await service.refreshSubscriptionResult(updated);
+    expect(second.success, isTrue);
+    expect(second.affectedRunningVpn, isTrue);
+    expect(
+      await database.coreConfigDao.allOutboundRowsWithDataBySubId(source.id),
+      hasLength(2),
+    );
+
+    // Once disconnected or running another subscription, refresh reports false.
+    references = SubscriptionNodeReferences(
+      runningIds: {otherFavId},
+      runningSourceIds: {otherSource},
+    );
+    final third = await service.refreshSubscriptionResult(updated);
+    expect(third.success, isTrue);
+    expect(third.affectedRunningVpn, isFalse);
+    expect(
+      await database.coreConfigDao.allOutboundRowsWithDataBySubId(source.id),
+      hasLength(2),
+    );
+  });
 
   test(
     'empty or failed results leave nodes and source metadata intact',
@@ -1002,7 +1035,7 @@ void main() {
     );
   }
 
-  test('provider refresh preserves old references and favorites alongside every new cache', () async {
+  test('provider refresh replaces all old rows without duplicates and clears references', () async {
     final source = (await _source(database)).copyWith(mode: 'providerManaged');
     await database.subscriptionDao.updateRow(source);
     final old = <CoreConfigData>[];
@@ -1018,10 +1051,18 @@ void main() {
     final exitId = await database.coreConfigDao.insertRow(
       _node('Old exit', subId: source.id),
     );
+    await database.connectionConfigDao.commit(
+      configurationJson: ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.server(old[1].id),
+          rememberedOrdinarySelection: ServerSelection.server(exitId),
+          finalExitId: exitId,
+        ),
+      ).encode(),
+    );
     var references = SubscriptionNodeReferences(
       runningIds: {old[0].id},
-      fixedId: old[1].id,
-      finalExitId: exitId,
+      runningSourceIds: {source.id},
     );
     final pings = <int>[];
     final service = _service(
@@ -1043,23 +1084,30 @@ void main() {
     final result = await service.refreshSubscriptionResult(source);
     expect(result.success, isTrue);
     expect(result.count, 2);
-    for (final row in old.take(3)) {
-      expect(await database.coreConfigDao.searchRow(row.id), row);
-    }
-    expect(await database.coreConfigDao.searchRow(old.last.id), isNull);
-    expect(await database.coreConfigDao.searchRow(exitId), isNotNull);
-    final rows = await database.select(database.coreConfig).get();
-    expect(rows, hasLength(9));
-    expect(rows.where((row) => row.name == 'Same'), hasLength(2));
-    expect(pings, isEmpty);
-
-    references = const SubscriptionNodeReferences();
-    await database.coreConfigDao.updateRow(old[2].copyWith(favorite: false));
-    expect((await service.refreshSubscriptionResult(source)).count, 2);
+    expect(result.affectedRunningVpn, isTrue);
     for (final row in old) {
       expect(await database.coreConfigDao.searchRow(row.id), isNull);
     }
     expect(await database.coreConfigDao.searchRow(exitId), isNull);
+    final rows = await database.select(database.coreConfig).get();
+    expect(rows, hasLength(5));
+    expect(rows.where((row) => row.name == 'Same'), hasLength(1));
+    expect(pings, isEmpty);
+
+    final savedConfig = ConnectionConfiguration.fromJson(
+      jsonDecode((await database.connectionConfigDao.read()).configurationJson)
+          as Map<String, dynamic>,
+    );
+    expect(savedConfig.connection.selection.kind, SelectionKind.source);
+    expect(savedConfig.connection.selection.id, source.id);
+    // Provider mode does not restore source(id) as an ordinary remembered plan.
+    expect(savedConfig.connection.rememberedOrdinarySelection, isNull);
+    expect(savedConfig.connection.configuredFinalExitId, isNull);
+
+    references = const SubscriptionNodeReferences();
+    final second = await service.refreshSubscriptionResult(source);
+    expect(second.count, 2);
+    expect(second.affectedRunningVpn, isFalse);
     expect(await database.select(database.coreConfig).get(), hasLength(5));
   });
 

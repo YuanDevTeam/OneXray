@@ -67,7 +67,21 @@ class SubscriptionDao extends DatabaseAccessor<AppDatabase>
     return result;
   });
 
-  Future<int> deleteConfigs(int subId, {required Set<int> protectedIds}) async {
+  Future<Set<int>> configIds(int subId) async {
+    final query = selectOnly(coreConfig)
+      ..addColumns([coreConfig.id])
+      ..where(coreConfig.subId.equals(subId))
+      ..where(
+        coreConfig.type.isIn([
+          CoreConfigType.outbound.name,
+          CoreConfigType.Remnawave.name,
+        ]),
+      );
+    final rows = await query.get();
+    return {for (final row in rows) ?row.read(coreConfig.id)};
+  }
+
+  Future<int> deleteConfigs(int subId) {
     final query = delete(coreConfig)
       ..where((table) => table.subId.equals(subId))
       ..where(
@@ -75,11 +89,7 @@ class SubscriptionDao extends DatabaseAccessor<AppDatabase>
           CoreConfigType.outbound.name,
           CoreConfigType.Remnawave.name,
         ]),
-      )
-      ..where((table) => table.favorite.equals(false));
-    if (protectedIds.isNotEmpty) {
-      query.where((table) => table.id.isNotIn(protectedIds));
-    }
+      );
     return query.go();
   }
 

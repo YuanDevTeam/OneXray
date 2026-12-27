@@ -13,6 +13,7 @@ import 'package:onexray/core/network/model.dart';
 import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/core/tools/logger.dart';
 import 'package:onexray/service/advanced/xray/data_update/state.dart';
+import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/shared/db/config_writer.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
@@ -104,7 +105,7 @@ class SubscriptionService {
       _client = NetClient(),
       _pingOverride = null,
       _now = DateTime.now {
-    referenceReader = _storedReferences;
+    referenceReader = _noRunningReferences;
   }
 
   @visibleForTesting
@@ -122,7 +123,7 @@ class SubscriptionService {
        _client = client ?? NetClient(),
        _pingOverride = schedulePing,
        _now = now ?? DateTime.now {
-    referenceReader = readReferences ?? _storedReferences;
+    referenceReader = readReferences ?? _noRunningReferences;
   }
 
   final AppDatabase? _databaseOverride;
@@ -143,9 +144,8 @@ class SubscriptionService {
 
   void resumeAfterDataClear() => _downloads.resume();
 
-  /// The database protects persisted selections before connection initialization.
-  /// The coordinator replaces this reader to also protect live/prepared nodes.
-  /// Favorites are checked in the same database transaction as replacement.
+  /// Reads live running node and source IDs from the connection coordinator so
+  /// refreshes can report whether the active VPN session uses updated nodes.
   late SubscriptionReferenceReader referenceReader;
 
   AppDatabase get _database => _databaseOverride ?? AppDatabase();
@@ -153,20 +153,8 @@ class SubscriptionService {
   /// An app-generated identity for one subscription, never a hardware ID.
   static String createHwid() => const Uuid().v4();
 
-  Future<SubscriptionNodeReferences> _storedReferences() async {
-    final value = jsonDecode(
-      (await _database.connectionConfigDao.read()).configurationJson,
-    ) as Map<String, dynamic>;
-    final settings = ConnectionSettings.fromJson(
-      value['connection'] as Map<String, dynamic>? ?? {},
-    );
-    return SubscriptionNodeReferences(
-      fixedId: settings.selection.kind == SelectionKind.server
-          ? settings.selection.id
-          : null,
-      finalExitId: settings.configuredFinalExitId,
-    );
-  }
+  static SubscriptionNodeReferences _noRunningReferences() =>
+      const SubscriptionNodeReferences();
 
   void _schedulePing(int subId) {
     final schedule = _pingOverride;
@@ -608,8 +596,15 @@ class SubscriptionService {
     SubscriptionLoadResult loaded,
     int generation, {
     DateTime? updatedAt,
-  }) {
+  }) async {
     final db = _database;
+    _ensureCurrent(expected.id, generation);
+    var references = const SubscriptionNodeReferences();
+    try {
+      references = await referenceReader();
+    } catch (error) {
+      ygLogger('Unable to read running VPN references during refresh: $error');
+    }
     return db.transaction(() async {
       _ensureCurrent(expected.id, generation);
       final current = await db.subscriptionDao.searchRow(expected.id);
@@ -621,16 +616,19 @@ class SubscriptionService {
       if (!_sameSource(current, expected)) {
         throw const _SupersededSubscriptionUpdate();
       }
-      final references = await referenceReader();
+      final deletedIds = await db.subscriptionDao.configIds(current.id);
       _ensureCurrent(expected.id, generation);
-      await db.subscriptionDao.deleteConfigs(
-        current.id,
-        protectedIds: references.protectedIds,
-      );
+      await db.subscriptionDao.deleteConfigs(current.id);
       await ConfigWriter.writeRowsBatchInTransaction(
         db,
         loaded.rows,
         current.id,
+      );
+      await _clearDeletedReferencesInTransaction(
+        db,
+        sourceId: current.id,
+        mode: loaded.mode,
+        deletedIds: deletedIds,
       );
       final updated = current.copyWith(
         panel: loaded.convertedToOrdinary
@@ -654,8 +652,61 @@ class SubscriptionService {
         status: SubscriptionUpdateResult.success,
         count: loaded.count,
         geoDataWarning: loaded.geoDataWarning,
+        affectedRunningVpn: references.affectsRunning(
+          sourceId: current.id,
+          deletedIds: deletedIds,
+        ),
       );
     });
+  }
+
+  static Future<void> _clearDeletedReferencesInTransaction(
+    AppDatabase db, {
+    required int sourceId,
+    required SubscriptionMode mode,
+    required Set<int> deletedIds,
+  }) async {
+    if (deletedIds.isEmpty) return;
+    final row = await db.connectionConfigDao.read();
+    final raw = jsonDecode(row.configurationJson);
+    if (raw is! Map<String, dynamic>) return;
+    final current = ConnectionConfiguration.fromJson(raw);
+    final connection = current.connection;
+    var changed = false;
+
+    var nextSelection = connection.selection;
+    if (nextSelection.kind == SelectionKind.server &&
+        deletedIds.contains(nextSelection.id)) {
+      nextSelection = ServerSelection.source(sourceId);
+      changed = true;
+    }
+
+    var nextRemembered = connection.rememberedOrdinarySelection;
+    if (nextRemembered?.kind == SelectionKind.server &&
+        deletedIds.contains(nextRemembered!.id)) {
+      nextRemembered = mode == SubscriptionMode.appManaged
+          ? ServerSelection.source(sourceId)
+          : null;
+      changed = true;
+    }
+
+    var nextFinalExitId = connection.configuredFinalExitId;
+    if (nextFinalExitId != null && deletedIds.contains(nextFinalExitId)) {
+      nextFinalExitId = null;
+      changed = true;
+    }
+
+    if (!changed) return;
+    final next = ConnectionConfiguration(
+      policy: current.policy,
+      connection: ConnectionSettings.fromJson({
+        ...connection.toJson(),
+        'selection': nextSelection.toJson(),
+        'rememberedOrdinarySelection': nextRemembered?.toJson(),
+        'finalExitId': nextFinalExitId,
+      }),
+    );
+    await db.connectionConfigDao.commit(configurationJson: next.encode());
   }
 
   static bool _sameSource(
@@ -722,13 +773,27 @@ class SubscriptionService {
       );
     } catch (error) {
       if (error is DioException) {
-        final denied = _hwidErrorStatus(error.response?.headers);
+        final denied = _hwidErrorStatus(
+          error.response?.headers,
+          allowLimitHeaderAsRejection: true,
+        );
         if (denied != null) return fail(denied);
       }
       return fail(SubscriptionUpdateResult.downloadFailed, error: error);
     }
-    final denied = _hwidErrorStatus(response.headers);
+    final denied = _hwidErrorStatus(
+      response.headers,
+      allowLimitHeaderAsRejection: false,
+    );
     if (denied != null) return fail(denied);
+    // Panels such as 3x-ui send X-Hwid-Limit: true on HTTP 200 responses for
+    // authorized devices whenever all slots are occupied; only treat a bare
+    // x-hwid-limit header as rejection on HTTP 200 when no usable config exists.
+    final hwidLimitHint = _headerEnabled(response.headers, 'x-hwid-limit');
+    final body = response.data ?? '';
+    if (hwidLimitHint && body.trim().isEmpty) {
+      return fail(SubscriptionUpdateResult.hwidRejected);
+    }
     final userInfo = SubscriptionUserInfo.parse(
       response.headers['subscription-userinfo']?.join(';'),
       updatedAt: DateTime.now(),
@@ -738,12 +803,19 @@ class SubscriptionService {
       final reader =
           _configurationReaderOverride ?? SubscriptionConfigurationReader();
       return await reader.readAndSave(
-        response.data ?? '',
+        body,
         input,
         routingHeaders: response.headers['routing'],
-        confirmOrdinary: confirmOrdinary,
+        confirmOrdinary: hwidLimitHint ? null : confirmOrdinary,
         save: (result) {
           saving = true;
+          if (result.count == 0 && hwidLimitHint) {
+            return save(
+              const SubscriptionLoadResult(
+                status: SubscriptionUpdateResult.hwidRejected,
+              ),
+            );
+          }
           return save(
             SubscriptionLoadResult(
               status: result.count == 0
@@ -765,10 +837,30 @@ class SubscriptionService {
     } catch (error, stackTrace) {
       if (saving) rethrow;
       if (error is RemnawaveResponseFormatException) {
-        return fail(SubscriptionUpdateResult.remnawaveFormatMismatch);
+        return fail(
+          hwidLimitHint
+              ? SubscriptionUpdateResult.hwidRejected
+              : SubscriptionUpdateResult.remnawaveFormatMismatch,
+        );
       }
       if (error is LibXrayInvokeException) {
-        return fail(_ageErrorStatus(error.message), error: error);
+        final ageStatus = _ageErrorStatus(error.message);
+        if (ageStatus == SubscriptionUpdateResult.invalidContent &&
+            hwidLimitHint) {
+          return fail(SubscriptionUpdateResult.hwidRejected);
+        }
+        return fail(ageStatus, error: error);
+      }
+      if (error is SubscriptionEmptyContentException) {
+        ygLogger(
+          'parse subscription failed (${error.runtimeType})\n$stackTrace',
+        );
+        return fail(
+          hwidLimitHint
+              ? SubscriptionUpdateResult.hwidRejected
+              : SubscriptionUpdateResult.invalidContent,
+          error: hwidLimitHint ? null : error,
+        );
       }
       if (!failureCancelled(error)) {
         ygLogger(
@@ -788,18 +880,30 @@ class SubscriptionService {
     return hours != null && hours > 0 ? hours : null;
   }
 
-  static SubscriptionUpdateResult? _hwidErrorStatus(Headers? headers) {
-    bool enabled(String name) =>
-        headers?[name]?.any((value) => value.trim().toLowerCase() == 'true') ??
-        false;
-    if (enabled('x-hwid-not-supported')) {
+  static bool _headerEnabled(Headers? headers, String name) =>
+      headers?[name]?.any((value) => value.trim().toLowerCase() == 'true') ??
+      false;
+
+  static SubscriptionUpdateResult? _hwidErrorStatus(
+    Headers? headers, {
+    required bool allowLimitHeaderAsRejection,
+  }) {
+    if (_headerEnabled(headers, 'x-hwid-not-supported')) {
       return SubscriptionUpdateResult.hwidRequired;
     }
-    if (enabled('x-hwid-max-devices-reached')) {
+    if (_headerEnabled(headers, 'x-hwid-max-devices-reached')) {
       return SubscriptionUpdateResult.hwidLimitReached;
     }
-    // Older providers use this for both missing IDs and device limits.
-    if (enabled('x-hwid-limit')) return SubscriptionUpdateResult.hwidRejected;
+    if (_headerEnabled(headers, 'x-hwid-blocked')) {
+      return SubscriptionUpdateResult.hwidRejected;
+    }
+    // Older providers use bare x-hwid-limit on rejection responses without
+    // more specific headers, whereas 3x-ui also sends it on HTTP 200 when all
+    // slots are occupied by authorized devices.
+    if (allowLimitHeaderAsRejection &&
+        _headerEnabled(headers, 'x-hwid-limit')) {
+      return SubscriptionUpdateResult.hwidRejected;
+    }
     return null;
   }
 

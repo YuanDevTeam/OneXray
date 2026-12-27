@@ -9,6 +9,8 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/network/client.dart';
+import 'package:onexray/service/connect/runtime.dart';
+import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
 import 'package:onexray/service/servers/subscription/reader.dart';
 import 'package:onexray/service/servers/subscription/service.dart';
@@ -103,7 +105,14 @@ void main() {
     final selected = oldRows.singleWhere(
       (row) => row.type == CoreConfigType.Remnawave.name,
     );
-    h.protectedId = selected.id;
+    await h.database.connectionConfigDao.commit(
+      configurationJson: ConnectionConfiguration(
+        connection: ConnectionSettings(
+          selection: ServerSelection.server(selected.id),
+        ),
+      ).encode(),
+    );
+    h.runningId = selected.id;
     h.plain = true;
 
     final background = await h.service.refreshSubscriptionResult(source);
@@ -134,17 +143,25 @@ void main() {
     );
     expect(accepted.success, isTrue);
     expect(accepted.count, 1);
+    expect(accepted.affectedRunningVpn, isTrue);
     expect(h.requests.length - requestsBefore, 1);
     _expectOrdinary((await h.database.subscriptionDao.searchRow(source.id))!);
     final rows = await h.rows();
     expect(
-      rows.singleWhere((row) => row.type == CoreConfigType.Remnawave.name),
-      selected,
+      rows.where((row) => row.type == CoreConfigType.Remnawave.name),
+      isEmpty,
     );
     expect(
       rows.where((row) => row.type == CoreConfigType.outbound.name),
       hasLength(1),
     );
+    final savedConfig = ConnectionConfiguration.fromJson(
+      jsonDecode(
+        (await h.database.connectionConfigDao.read()).configurationJson,
+      ) as Map<String, dynamic>,
+    );
+    expect(savedConfig.connection.selection.kind, SelectionKind.source);
+    expect(savedConfig.connection.selection.id, source.id);
     expect(h.pings, [source.id]);
   });
 
@@ -285,7 +302,7 @@ class _Harness {
   );
   bool plain = true;
   bool failNodes = false;
-  int? protectedId;
+  int? runningId;
   Future<void> Function()? beforeResponse;
   late final SubscriptionService service;
 
@@ -325,7 +342,8 @@ class _Harness {
         withFiles: (action) => action(),
       ),
       schedulePing: pings.add,
-      readReferences: () => SubscriptionNodeReferences(fixedId: protectedId),
+      readReferences: () =>
+          SubscriptionNodeReferences(runningIds: {?runningId}),
     );
   }
 

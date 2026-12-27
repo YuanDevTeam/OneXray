@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/native.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +11,10 @@ import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/model/geo_data_type.dart';
+import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
+import 'package:onexray/service/connect/coordinator.dart';
+import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/settings/language/locale.dart';
 import 'package:onexray/pages/servers/import/controller.dart';
 import 'package:onexray/pages/servers/import/page.dart';
@@ -1981,6 +1985,144 @@ void main() {
         find.textContaining(l.subscriptionModeNeedsReselection),
         findsOneWidget,
       );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'partial batch subscription failure still prompts VPN restart once and skips duplicate on retry',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final coordinator = ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => null,
+        inspect: (_, {observedStatus}) async =>
+            const HostConnection(VpnStatus.connected),
+        disposeStatus: () {},
+      );
+      addTearDown(coordinator.dispose);
+      await coordinator.initialize(observe: false, registerReferences: false);
+
+      var secondAttempts = 0;
+      final controller = ServerImportController(
+        coordinator: coordinator,
+        service: ServerImportService(
+          subscribe: (link) async {
+            if (link.name == 'Active') {
+              return const SubscriptionInsertResult(
+                status: SubscriptionUpdateResult.success,
+                subId: 1,
+                count: 2,
+                affectedRunningVpn: true,
+              );
+            }
+            secondAttempts++;
+            if (secondAttempts == 1) {
+              return const SubscriptionInsertResult(
+                status: SubscriptionUpdateResult.downloadFailed,
+              );
+            }
+            return const SubscriptionInsertResult(
+              status: SubscriptionUpdateResult.success,
+              subId: 2,
+              count: 1,
+            );
+          },
+        ),
+        loadSubscription: (_) async => null,
+      );
+      addTearDown(controller.close);
+      controller.text.text = 'https://example.test/active#Active\nhttps://example.test/other#Other';
+      await tester.pumpWidget(_wizard(controller, (_) {}));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Paste route'));
+      await tester.pumpAndSettle();
+      final l = AppLocalizations.of(
+        tester.element(find.byType(ServerImportFormPage)),
+      )!;
+
+      // First attempt: Active refreshes running VPN, Other fails (early return).
+      await _tapVisible(
+        tester,
+        find.widgetWithText(FilledButton, 'Import links'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsOneWidget);
+      await tester.tap(find.text(l.subscriptionRefreshRestartLater));
+      await tester.pumpAndSettle();
+      // Form remains open so the user can retry Other.
+      expect(find.byType(ServerImportFormPage), findsOneWidget);
+
+      // Retry succeeds for Other and must not show the restart prompt again.
+      await _tapVisible(
+        tester,
+        find.widgetWithText(FilledButton, 'Import links'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsNothing);
+      expect(find.byType(ServerImportFormPage), findsNothing);
+      expect(secondAttempts, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'mixed import with cancelled local preview still prompts VPN restart',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final coordinator = ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => null,
+        inspect: (_, {observedStatus}) async =>
+            const HostConnection(VpnStatus.connected),
+        disposeStatus: () {},
+      );
+      addTearDown(coordinator.dispose);
+      await coordinator.initialize(observe: false, registerReferences: false);
+
+      final controller = ServerImportController(
+        coordinator: coordinator,
+        service: _ConfigurationImportService(
+          subscribe: (_) async => const SubscriptionInsertResult(
+            status: SubscriptionUpdateResult.success,
+            subId: 7,
+            count: 2,
+            affectedRunningVpn: true,
+          ),
+        ),
+        loadSubscription: (_) async => null,
+      );
+      addTearDown(controller.close);
+      controller.text.text =
+          'https://provider.example/list#Provider\n${_rawLink()}';
+      await tester.pumpWidget(_wizard(controller, (_) {}));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Paste route'));
+      await tester.pumpAndSettle();
+      final l = AppLocalizations.of(
+        tester.element(find.byType(ServerImportFormPage)),
+      )!;
+
+      await _tapVisible(
+        tester,
+        find.widgetWithText(FilledButton, 'Import links'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ServerImportPreviewPage), findsOneWidget);
+
+      // Going back from preview leaves local == null (early return branch).
+      controller.closePage(
+        tester.element(find.byType(ServerImportPreviewPage)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsOneWidget);
+      await tester.tap(find.text(l.subscriptionRefreshRestartLater));
+      await tester.pumpAndSettle();
+      expect(find.byType(ServerImportFormPage), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
