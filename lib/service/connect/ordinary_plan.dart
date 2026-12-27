@@ -1,6 +1,7 @@
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/service/connect/compiler.dart';
+import 'package:onexray/service/connect/provider_mode.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
 
@@ -25,11 +26,8 @@ class OrdinaryPlanService {
       return (await db.coreConfigDao.searchRow(selection.id!))?.type ==
           CoreConfigType.Remnawave.name;
     }
-    if (selection.kind == SelectionKind.source &&
-        selection.id != null &&
-        selection.id! > 0) {
-      final source = await db.subscriptionDao.searchRow(selection.id!);
-      return source?.mode == SubscriptionMode.providerManaged.name;
+    if (selection.kind == SelectionKind.source) {
+      return isProviderSource(db, selection.id);
     }
     return false;
   }

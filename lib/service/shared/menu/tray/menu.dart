@@ -70,18 +70,7 @@ class TrayMenuData {
     final selected = configuration.selection;
     final provider =
         runningProfile != null ||
-        (!configuration.expert &&
-            ((selected.kind == SelectionKind.server &&
-                    catalog.servers.any(
-                      (row) =>
-                          row.id == selected.id &&
-                          row.type == CoreConfigType.Remnawave.name &&
-                          catalog.selectable(row),
-                    )) ||
-                (selected.kind == SelectionKind.source &&
-                    selected.id != null &&
-                    catalog.sourcesById[selected.id!]?.mode ==
-                        SubscriptionMode.providerManaged.name)));
+        (!configuration.expert && catalog.isProviderSelection(selected));
     final trafficEnabled = !configuration.expert && !provider;
     TrayMenuEntry choice(
       String key,

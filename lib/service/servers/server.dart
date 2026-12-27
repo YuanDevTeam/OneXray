@@ -391,8 +391,7 @@ class ServerAssetService {
     final active =
         coordinator.state.value.phase == ConnectionPhase.connected &&
         runtime != null &&
-        (runtime.nodeIds.any(removed.contains) ||
-            (sourceId != null && runtime.sourceIds.contains(sourceId)));
+        runtime.references(nodeIds: removed, sourceId: sourceId);
     return ServerRemoval(
       ids: Set.unmodifiable(removed),
       sourceId: sourceId,
@@ -440,9 +439,10 @@ class ServerAssetService {
         final runtime = coordinator.state.value.runtime;
         if (!preview.affectsRuntime &&
             runtime != null &&
-            (runtime.nodeIds.any(preview.ids.contains) ||
-                (preview.sourceId != null &&
-                    runtime.sourceIds.contains(preview.sourceId!)))) {
+            runtime.references(
+              nodeIds: preview.ids,
+              sourceId: preview.sourceId,
+            )) {
           throw const FormatException('Server became active before deletion');
         }
         if (preview.sourceId case final id?) {

@@ -86,14 +86,14 @@ class _ConnectionTargetPickerState extends State<ConnectionTargetPicker> {
       return _TargetTab.configurations;
     }
     final selection = widget.settings.selection;
+    if (widget.catalog.isProviderSelection(
+      selection,
+      requireSelectable: false,
+    )) {
+      return _TargetTab.configurations;
+    }
     if (selection.kind == SelectionKind.server) {
-      return widget.catalog.servers.any(
-            (row) =>
-                row.id == selection.id &&
-                row.type == CoreConfigType.Remnawave.name,
-          )
-          ? _TargetTab.configurations
-          : _TargetTab.fixed;
+      return _TargetTab.fixed;
     }
     if (selection.kind == SelectionKind.automatic &&
         widget.candidateCount!(selection) == 0 &&
@@ -465,10 +465,9 @@ class _ConnectionTargetPickerState extends State<ConnectionTargetPicker> {
                       ),
                       if (tab == _TargetTab.automatic &&
                           (settings.expert ||
-                              widget.catalog.servers.any(
-                                (r) =>
-                                    r.type == CoreConfigType.Remnawave.name &&
-                                    selected(ServerSelection.server(r.id)),
+                              widget.catalog.isProviderSelection(
+                                settings.selection,
+                                requireSelectable: false,
                               )))
                         SliverToBoxAdapter(
                           child: Padding(

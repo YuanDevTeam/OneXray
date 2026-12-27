@@ -1,6 +1,12 @@
+import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:onexray/core/db/database/database.dart';
+import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
+import 'package:onexray/pages/shared/connection_action.dart';
+import 'package:onexray/service/connect/coordinator.dart';
+import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/settings/language/locale.dart';
 import 'package:onexray/pages/connect/dialogs.dart';
 import 'package:onexray/pages/theme/color.dart';
@@ -160,4 +166,72 @@ void main() {
       expect(find.byType(ConnectDialog), findsNothing);
     });
   }
+
+  testWidgets(
+    'promptSubscriptionRefreshRestart refreshes stale status, handles live failed VPN, and prevents stacked dialogs',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      var host = const HostConnection(VpnStatus.disconnected);
+      final coordinator = ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => host.runtime,
+        inspect: (_, {observedStatus}) async => host,
+        disposeStatus: () {},
+      );
+      addTearDown(coordinator.dispose);
+      await coordinator.initialize(observe: false, registerReferences: false);
+      expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
+
+      late BuildContext pageContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.material(Brightness.light),
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalePolicy.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                pageContext = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      final l = AppLocalizations.of(pageContext)!;
+
+      // External VPN start leaves cached phase disconnected; force refresh detects it.
+      host = const HostConnection(VpnStatus.connected);
+      final first = promptSubscriptionRefreshRestart(pageContext, coordinator);
+      final duplicate = promptSubscriptionRefreshRestart(
+        pageContext,
+        coordinator,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsOneWidget);
+      await tester.tap(find.text(l.subscriptionRefreshRestartLater));
+      await tester.pumpAndSettle();
+      await Future.wait([first, duplicate]);
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsNothing);
+
+      // Failed stop with VPN still alive remains restartable.
+      coordinator.state.value = const ConnectionView(
+        phase: ConnectionPhase.failed,
+        issue: 'stopFailed',
+      );
+      final failedPrompt = promptSubscriptionRefreshRestart(
+        pageContext,
+        coordinator,
+        refreshStatus: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsOneWidget);
+      await tester.tap(find.text(l.subscriptionRefreshRestartLater));
+      await tester.pumpAndSettle();
+      await failedPrompt;
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

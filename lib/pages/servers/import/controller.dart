@@ -677,62 +677,64 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     if (detection.localText.trim().isNotEmpty) {
       local = await _preview(context, () => service.previewDetected(detection));
     }
-    Future<void> promptRestart() async {
-      if (!affectedRunningVpn || !context.mounted) return;
-      affectedRunningVpn = false;
+    Future<ServerImportResult?> finish() async {
+      if (local == null && state.importedSubscriptionCount == 0) return null;
+      final result = ServerImportResult(
+        count: state.importedSubscriptionNodes + (local?.count ?? 0),
+        rawCount: local?.rawCount ?? 0,
+        customCount: local?.customCount ?? 0,
+        geoDataCount: local?.geoDataCount ?? 0,
+        subscriptionCount: state.importedSubscriptionCount,
+        failedGeoData: local?.failedGeoData ?? const [],
+      );
+      if (detection.localText.trim().isNotEmpty &&
+          local == null &&
+          !_closingFlow) {
+        emit(state.copyWith(committedResult: result));
+        return null;
+      }
+      final subscriptionsOnly = detection.localText.trim().isEmpty;
+      if (subscriptionsOnly &&
+          state.subscriptionImports.any((item) => !item.result.success)) {
+        // Keep failures visible and the original input available for retry.
+        // Closing this input still reports subscriptions already imported.
+        emit(state.copyWith(committedResult: result));
+        return null;
+      }
+      final providers = {
+        for (final item in state.subscriptionImports)
+          if (state.hasProviderConfigurations(item))
+            item.result.subId: item.name,
+      };
+      if (context.mounted &&
+          (subscriptionsOnly ||
+              providers.isNotEmpty && local?.writeFailureCount == 0)) {
+        final l = AppLocalizations.of(context)!;
+        _showSubscriptionSuccess(
+          context,
+          state.importedSubscriptionCount == 1
+              ? state.subscriptionImportSummary(
+                  l,
+                  state.subscriptionImports.firstWhere(
+                    (item) => item.result.success,
+                  ),
+                )
+              : l.prototypeSubscriptionsImported(
+                  state.importedSubscriptionCount,
+                ),
+          providers,
+        );
+      }
+      return result;
+    }
+
+    final result = await finish();
+    if (affectedRunningVpn && context.mounted) {
       await promptSubscriptionRefreshRestart(
         context,
         coordinator ?? ConnectionCoordinator.instance,
       );
     }
-
-    if (local == null && state.importedSubscriptionCount == 0) return null;
-    final result = ServerImportResult(
-      count: state.importedSubscriptionNodes + (local?.count ?? 0),
-      rawCount: local?.rawCount ?? 0,
-      customCount: local?.customCount ?? 0,
-      geoDataCount: local?.geoDataCount ?? 0,
-      subscriptionCount: state.importedSubscriptionCount,
-      failedGeoData: local?.failedGeoData ?? const [],
-    );
-    if (detection.localText.trim().isNotEmpty &&
-        local == null &&
-        !_closingFlow) {
-      emit(state.copyWith(committedResult: result));
-      await promptRestart();
-      return null;
-    }
-    final subscriptionsOnly = detection.localText.trim().isEmpty;
-    if (subscriptionsOnly &&
-        state.subscriptionImports.any((item) => !item.result.success)) {
-      // Keep failures visible and the original input available for retry.
-      // Closing this input still reports subscriptions already imported.
-      emit(state.copyWith(committedResult: result));
-      await promptRestart();
-      return null;
-    }
-    final providers = {
-      for (final item in state.subscriptionImports)
-        if (state.hasProviderConfigurations(item)) item.result.subId: item.name,
-    };
-    if (context.mounted &&
-        (subscriptionsOnly ||
-            providers.isNotEmpty && local?.writeFailureCount == 0)) {
-      final l = AppLocalizations.of(context)!;
-      _showSubscriptionSuccess(
-        context,
-        state.importedSubscriptionCount == 1
-            ? state.subscriptionImportSummary(
-                l,
-                state.subscriptionImports.firstWhere(
-                  (item) => item.result.success,
-                ),
-              )
-            : l.prototypeSubscriptionsImported(state.importedSubscriptionCount),
-        providers,
-      );
-    }
-    await promptRestart();
     return result;
   }
 

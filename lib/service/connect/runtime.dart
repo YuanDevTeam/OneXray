@@ -357,4 +357,7 @@ class ConnectionRuntime {
     if (finalExit?.sourceId != null) finalExit!.sourceId!,
     if (profile != null) profile!.sourceId,
   };
+  bool references({Set<int> nodeIds = const {}, int? sourceId}) =>
+      this.nodeIds.any(nodeIds.contains) ||
+      (sourceId != null && sourceIds.contains(sourceId));
 }

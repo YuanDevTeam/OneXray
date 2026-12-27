@@ -69,6 +69,8 @@ class ConnectionView {
       phase == ConnectionPhase.connected ||
       (phase == ConnectionPhase.failed &&
           (runtime != null || issue == 'stopFailed'));
+  bool get isActiveForRestart =>
+      phase == ConnectionPhase.connecting || canDisconnect;
   bool get failed =>
       phase == ConnectionPhase.failed ||
       (issue != null && !const {'cancelled', 'selectionReset'}.contains(issue));
@@ -583,7 +585,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   /// persisted configuration read inside the serial command queue.
   /// If the VPN is already disconnected, this leaves it disconnected.
   Future<void> restartIfConnected() => _apply(
-    ConnectionConfiguration(),
+    null,
     affectsRuntime: true,
     allowReconnect: true,
     restartActive: true,
@@ -634,7 +636,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   );
 
   Future<void> _apply(
-    ConnectionConfiguration next, {
+    ConnectionConfiguration? requested, {
     bool connect = false,
     bool disconnect = false,
     bool affectsRuntime = true,
@@ -660,12 +662,15 @@ class ConnectionCoordinator with WidgetsBindingObserver {
           stored.encode() != expectedConfiguration) {
         throw const ConnectionHostException('configurationChanged');
       }
+      late ConnectionConfiguration next;
       if (windowsUplinkChange != null) {
         if (stored.policy.usesProxy(ConnectionPlatform.windows)) return;
         // A harmless edit may have committed while the handover was queued.
         next = stored;
       } else if (restartActive) {
         next = stored;
+      } else {
+        next = requested!;
       }
       next = await OrdinaryPlanService(db).retain(stored, next);
       final existingReferencedSources = await _existingReferencedServerSources(

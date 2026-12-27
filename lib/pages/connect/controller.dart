@@ -278,16 +278,9 @@ class ConnectController extends PageCubit<ConnectPageState> with ServerLabels {
             .firstOrNull
       : null;
 
-  bool get selectedProviderSource {
-    if (configuration.connection.expert ||
-        configuration.connection.selection.kind != SelectionKind.source) {
-      return false;
-    }
-    final id = configuration.connection.selection.id;
-    if (id == null || id <= 0) return false;
-    return catalog.sourcesById[id]?.mode ==
-        SubscriptionMode.providerManaged.name;
-  }
+  bool get selectedProviderSource =>
+      !configuration.connection.expert &&
+      catalog.isProviderSourceSelection(configuration.connection.selection);
 
   RuntimeProfile? get runningProfile => connectionView.runtime?.profile;
   bool get providerConfiguration =>

@@ -46,28 +46,28 @@ Future<bool> showDestructiveConfirmationDialog(
     }) ??
     false;
 
-Future<bool> showApplyAndReconnectDialog(
+Future<bool> _showReconnectConfirmDialog(
   BuildContext context, {
-  required String label,
+  required String title,
+  required String message,
+  required String cancelLabel,
+  required String confirmLabel,
 }) async {
   final l = AppLocalizations.of(context)!;
   return await showAppDialog<bool>(
         context,
         (dialogContext) => AppDialog(
-          title: l.prototypeApplyChange,
+          title: title,
           subtitle: l.prototypeReconnectNotice,
-          body: ConnectCallout(
-            icon: LucideIcons.refreshCw,
-            text: l.prototypeWillUseName(label),
-          ),
+          body: ConnectCallout(icon: LucideIcons.refreshCw, text: message),
           actions: [
             ConnectDialogButton(
-              label: l.prototypeCancel,
+              label: cancelLabel,
               secondary: true,
               onPressed: () => Navigator.pop(dialogContext, false),
             ),
             ConnectDialogButton(
-              label: l.prototypeApplyAndReconnect,
+              label: confirmLabel,
               onPressed: () => Navigator.pop(dialogContext, true),
             ),
           ],
@@ -76,31 +76,29 @@ Future<bool> showApplyAndReconnectDialog(
       true;
 }
 
-Future<bool> showSubscriptionRefreshRestartDialog(BuildContext context) async {
+Future<bool> showApplyAndReconnectDialog(
+  BuildContext context, {
+  required String label,
+}) {
   final l = AppLocalizations.of(context)!;
-  return await showAppDialog<bool>(
-        context,
-        (dialogContext) => AppDialog(
-          title: l.subscriptionRefreshRestartTitle,
-          subtitle: l.prototypeReconnectNotice,
-          body: ConnectCallout(
-            icon: LucideIcons.refreshCw,
-            text: l.subscriptionRefreshRestartMessage,
-          ),
-          actions: [
-            ConnectDialogButton(
-              label: l.subscriptionRefreshRestartLater,
-              secondary: true,
-              onPressed: () => Navigator.pop(dialogContext, false),
-            ),
-            ConnectDialogButton(
-              label: l.subscriptionRefreshRestartConfirm,
-              onPressed: () => Navigator.pop(dialogContext, true),
-            ),
-          ],
-        ),
-      ) ==
-      true;
+  return _showReconnectConfirmDialog(
+    context,
+    title: l.prototypeApplyChange,
+    message: l.prototypeWillUseName(label),
+    cancelLabel: l.prototypeCancel,
+    confirmLabel: l.prototypeApplyAndReconnect,
+  );
+}
+
+Future<bool> showSubscriptionRefreshRestartDialog(BuildContext context) {
+  final l = AppLocalizations.of(context)!;
+  return _showReconnectConfirmDialog(
+    context,
+    title: l.subscriptionRefreshRestartTitle,
+    message: l.subscriptionRefreshRestartMessage,
+    cancelLabel: l.subscriptionRefreshRestartLater,
+    confirmLabel: l.subscriptionRefreshRestartConfirm,
+  );
 }
 
 typedef ConnectDialog = AppDialog;

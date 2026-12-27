@@ -115,12 +115,14 @@ Future<bool> confirmTraySubscriptionFormat(
 Future<void> promptTraySubscriptionRefreshRestart(BuildContext context) async {
   final coordinator = ConnectionCoordinator.instance;
   await coordinator.refresh(force: true);
-  final phase = coordinator.state.value.phase;
-  if (phase != ConnectionPhase.connected &&
-      phase != ConnectionPhase.connecting) {
+  if (!coordinator.state.value.isActiveForRestart) {
     return;
   }
   await AppStartupService().showMainWindow();
   if (!context.mounted) return;
-  await promptSubscriptionRefreshRestart(context, coordinator);
+  await promptSubscriptionRefreshRestart(
+    context,
+    coordinator,
+    refreshStatus: false,
+  );
 }
