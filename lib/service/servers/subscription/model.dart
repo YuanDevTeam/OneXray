@@ -95,6 +95,7 @@ final class SubscriptionInsertResult {
     this.count = 0,
     this.error,
     this.geoDataWarning,
+    this.affectedRunningVpn = false,
   });
 
   final SubscriptionUpdateResult status;
@@ -102,6 +103,7 @@ final class SubscriptionInsertResult {
   final int count;
   final Object? error;
   final FormatException? geoDataWarning;
+  final bool affectedRunningVpn;
 
   bool get success => status == SubscriptionUpdateResult.success && count > 0;
 }
@@ -109,19 +111,15 @@ final class SubscriptionInsertResult {
 final class SubscriptionNodeReferences {
   const SubscriptionNodeReferences({
     this.runningIds = const {},
-    this.fixedId,
-    this.finalExitId,
+    this.runningSourceIds = const {},
   });
 
   final Set<int> runningIds;
-  final int? fixedId;
-  final int? finalExitId;
+  final Set<int> runningSourceIds;
 
-  Set<int> get protectedIds => {
-    ...runningIds.where((id) => id > 0),
-    if (fixedId != null && fixedId! > 0) fixedId!,
-    if (finalExitId != null && finalExitId! > 0) finalExitId!,
-  };
+  bool affectsRunning({required int sourceId, required Set<int> deletedIds}) =>
+      (sourceId > 0 && runningSourceIds.contains(sourceId)) ||
+      deletedIds.any(runningIds.contains);
 }
 
 final class SubscriptionRefreshResult {
@@ -131,6 +129,7 @@ final class SubscriptionRefreshResult {
     this.superseded = false,
     this.error,
     this.geoDataWarning,
+    this.affectedRunningVpn = false,
   });
 
   final SubscriptionUpdateResult status;
@@ -138,6 +137,7 @@ final class SubscriptionRefreshResult {
   final bool superseded;
   final Object? error;
   final FormatException? geoDataWarning;
+  final bool affectedRunningVpn;
 
   bool get success =>
       !superseded && status == SubscriptionUpdateResult.success && count > 0;

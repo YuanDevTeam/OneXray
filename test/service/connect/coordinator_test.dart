@@ -2002,69 +2002,67 @@ void main() {
     expect((await coordinator.readReferences()).runningIds, {2, 3, 4});
   });
 
-  test(
-    'a provider profile stays protected before preparation completes',
-    () async {
-      final profiles = await _providerRows(db);
-      final selected = profiles.$1;
-      final pending = _providerRuntime(selected);
-      final preparing = Completer<void>();
-      final finish = Completer<void>();
-      var starts = 0;
-      late ConnectionCoordinator coordinator;
-      coordinator = await _initialize(
-        ConnectionCoordinator(
-          database: db,
-          readRuntime: () async => null,
-          inspect: (_, {observedStatus}) async =>
-              const HostConnection(VpnStatus.disconnected),
-          prepare: (_, _) async {
-            coordinator.reportResolvedNodes({selected.id});
-            preparing.complete();
-            await finish.future;
-            throw const FormatException('Provider preparation was cancelled');
-          },
-          start: (_) async {
-            starts++;
-            throw StateError('A failed preparation must not start');
-          },
-        ),
-      );
-      final connecting = coordinator.apply(
-        pending.configuration,
-        connect: true,
-      );
-      final rejected = expectLater(connecting, throwsFormatException);
-      await preparing.future;
-      try {
-        expect(coordinator.state.value.phase, ConnectionPhase.preparing);
-        final references = await coordinator.readReferences();
-        expect(references.runningIds, {selected.id});
-        await db.subscriptionDao.deleteConfigs(
-          selected.subId,
-          protectedIds: references.protectedIds,
-        );
-        expect(await db.coreConfigDao.searchRow(selected.id), selected);
-        expect(await db.coreConfigDao.searchRow(profiles.$2.id), isNull);
-      } finally {
-        finish.complete();
-        await rejected;
-      }
-      expect(starts, 0);
-      expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
-      expect(coordinator.state.value.error, isA<FormatException>());
-      expect((await coordinator.readReferences()).runningIds, isEmpty);
-      expect(
-        (await coordinator.configuration).connection.selection.kind,
-        SelectionKind.automatic,
-      );
-    },
-  );
-
-  test('pending and restored provider runtimes protect the original subscription row', () async {
+  test('readReferences reports preparing provider profile IDs until preparation ends', () async {
     final profiles = await _providerRows(db);
     final selected = profiles.$1;
     final pending = _providerRuntime(selected);
+    final preparing = Completer<void>();
+    final finish = Completer<void>();
+    var starts = 0;
+    late ConnectionCoordinator coordinator;
+    coordinator = await _initialize(
+      ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => null,
+        inspect: (_, {observedStatus}) async =>
+            const HostConnection(VpnStatus.disconnected),
+        prepare: (_, _) async {
+          coordinator.reportResolvedNodes({selected.id});
+          preparing.complete();
+          await finish.future;
+          throw const FormatException('Provider preparation was cancelled');
+        },
+        start: (_) async {
+          starts++;
+          throw StateError('A failed preparation must not start');
+        },
+      ),
+    );
+    final connecting = coordinator.apply(pending.configuration, connect: true);
+    final rejected = expectLater(connecting, throwsFormatException);
+    await preparing.future;
+    try {
+      expect(coordinator.state.value.phase, ConnectionPhase.preparing);
+      final references = await coordinator.readReferences();
+      expect(references.runningIds, {selected.id});
+      expect(
+        references.affectsRunning(
+          sourceId: selected.subId,
+          deletedIds: {selected.id, profiles.$2.id},
+        ),
+        isTrue,
+      );
+    } finally {
+      finish.complete();
+      await rejected;
+    }
+    expect(starts, 0);
+    expect(coordinator.state.value.phase, ConnectionPhase.disconnected);
+    expect(coordinator.state.value.error, isA<FormatException>());
+    expect((await coordinator.readReferences()).runningIds, isEmpty);
+    expect(
+      (await coordinator.configuration).connection.selection.kind,
+      SelectionKind.automatic,
+    );
+  });
+
+  test('pending and restored provider runtimes report running IDs and source IDs without resurrecting deleted selection', () async {
+    final profiles = await _providerRows(db);
+    final selected = profiles.$1;
+    final pending = _providerRuntime(selected);
+    await db.connectionConfigDao.commit(
+      configurationJson: pending.configuration.encode(),
+    );
     final starting = Completer<void>();
     final finish = Completer<void>();
     var status = VpnStatus.disconnected;
@@ -2091,11 +2089,11 @@ void main() {
       expect(coordinator.state.value.runtime, isNull);
       final references = await coordinator.readReferences();
       expect(references.runningIds, {selected.id});
+      expect(references.runningSourceIds, {selected.subId});
+      // Simulate a concurrent subscription refresh deleting all old rows and
+      // updating selection from server(selected.id) to source(selected.subId).
       await db.transaction(() async {
-        await db.subscriptionDao.deleteConfigs(
-          selected.subId,
-          protectedIds: references.protectedIds,
-        );
+        await db.subscriptionDao.deleteConfigs(selected.subId);
         await db.coreConfigDao.insertRow(
           CoreConfigCompanion.insert(
             name: selected.name,
@@ -2106,10 +2104,17 @@ void main() {
             data: Value(selected.data),
           ),
         );
+        await db.connectionConfigDao.commit(
+          configurationJson: ConnectionConfiguration(
+            connection: ConnectionSettings(
+              selection: ServerSelection.source(selected.subId),
+            ),
+          ).encode(),
+        );
       });
-      expect(await db.coreConfigDao.searchRow(selected.id), selected);
+      expect(await db.coreConfigDao.searchRow(selected.id), isNull);
       expect(await db.coreConfigDao.searchRow(profiles.$2.id), isNull);
-      expect(await db.coreConfigDao.allActiveServerRows(), hasLength(2));
+      expect(await db.coreConfigDao.allActiveServerRows(), hasLength(1));
     } finally {
       finish.complete();
       await connecting;
@@ -2117,8 +2122,57 @@ void main() {
     expect(coordinator.state.value.phase, ConnectionPhase.connected);
     expect(coordinator.state.value.runtime?.entries, isEmpty);
     expect(coordinator.state.value.runtime?.profile?.id, selected.id);
-    expect((await coordinator.readReferences()).runningIds, {selected.id});
-    expect(await db.coreConfigDao.searchRow(selected.id), selected);
+    final postRefs = await coordinator.readReferences();
+    expect(postRefs.runningIds, {selected.id});
+    expect(postRefs.runningSourceIds, {selected.subId});
+    // Concurrent apply must not resurrect the deleted server selection ID.
+    final committed = await coordinator.configuration;
+    expect(committed.connection.selection.kind, SelectionKind.source);
+    expect(committed.connection.selection.id, selected.subId);
+  });
+
+  test('restartIfConnected restarts active VPN with updated configuration and no-ops when disconnected', () async {
+    var status = VpnStatus.disconnected;
+    ConnectionRuntime? active;
+    var starts = 0;
+    var stops = 0;
+    final host = ConnectionRuntimeHost(readStatus: () async => status);
+    final coordinator = await _initialize(
+      ConnectionCoordinator(
+        database: db,
+        readRuntime: () async => active,
+        inspect: host.inspect,
+        prepare: (config, _) async => _runtime('restarted-$starts'),
+        start: (runtime) async {
+          starts++;
+          status = VpnStatus.connected;
+          active = runtime;
+          return HostConnection(status, runtime: active);
+        },
+        stop: () async {
+          stops++;
+          status = VpnStatus.disconnected;
+          active = null;
+          return const HostConnection(VpnStatus.disconnected);
+        },
+      ),
+    );
+
+    // Disconnected: restartIfConnected does not start VPN.
+    await coordinator.restartIfConnected();
+    expect(starts, 0);
+    expect(stops, 0);
+
+    // Connected: restartIfConnected stops and starts with latest config.
+    status = VpnStatus.connected;
+    active = _runtime('initial');
+    await coordinator.refresh();
+    expect(coordinator.state.value.phase, ConnectionPhase.connected);
+
+    await coordinator.restartIfConnected();
+    expect(stops, 1);
+    expect(starts, 1);
+    expect(coordinator.state.value.phase, ConnectionPhase.connected);
   });
 
   test(

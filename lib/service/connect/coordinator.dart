@@ -419,24 +419,27 @@ class ConnectionCoordinator with WidgetsBindingObserver {
   }
 
   Future<SubscriptionNodeReferences> readReferences() async {
-    final stored = await configuration;
-    final current = await _inspect(await _currentRuntime());
-    if (current.runtime == null &&
-        _pendingRuntime == null &&
-        _preparingNodeIds.isEmpty &&
-        current.status != VpnStatus.disconnected) {
-      throw const ConnectionHostException('runtimeMetadataUnavailable');
+    HostConnection? current;
+    try {
+      current = await _inspect(await _currentRuntime());
+    } catch (_) {
+      current = null;
     }
+    final activeRuntime = current == null
+        ? (state.value.phase == ConnectionPhase.disconnected
+              ? null
+              : state.value.runtime)
+        : (current.status == VpnStatus.disconnected ? null : current.runtime);
     return SubscriptionNodeReferences(
       runningIds: {
-        ...?current.runtime?.nodeIds,
+        ...?activeRuntime?.nodeIds,
         ...?_pendingRuntime?.nodeIds,
         ..._preparingNodeIds,
       },
-      fixedId: stored.connection.selection.kind == SelectionKind.server
-          ? stored.connection.selection.id
-          : null,
-      finalExitId: stored.connection.configuredFinalExitId,
+      runningSourceIds: {
+        ...?activeRuntime?.sourceIds,
+        ...?_pendingRuntime?.sourceIds,
+      },
     );
   }
 
@@ -572,6 +575,14 @@ class ConnectionCoordinator with WidgetsBindingObserver {
       _connectRequested ??= _connectOnce(_cancellationGeneration)
           .whenComplete(() => _connectRequested = null);
 
+  /// Restarts the active VPN session with the latest persisted configuration.
+  /// If the VPN is already disconnected, this leaves it disconnected.
+  Future<void> restartIfConnected() async {
+    await initialize();
+    final next = await configuration;
+    await apply(next, affectsRuntime: true, allowReconnect: true);
+  }
+
   Future<void> _connectOnce(int generation) async {
     await initialize();
     _checkConnectionRequest(generation);
@@ -622,6 +633,7 @@ class ConnectionCoordinator with WidgetsBindingObserver {
         next = stored;
       }
       next = await OrdinaryPlanService(db).retain(stored, next);
+      final existingReferencedIds = await _existingReferencedServerIds(next);
       final knownRuntime = windowsUplinkChange == null
           ? await _currentRuntime()
           : await _readRuntime();
@@ -685,10 +697,17 @@ class ConnectionCoordinator with WidgetsBindingObserver {
         if (!shouldStart && !shouldStop) {
           await validateAssets?.call();
           if (apnsPresetChanged) await pendingApnsPreset?.call(true);
-          await db.connectionConfigDao.commit(
-            configurationJson: next.encode(),
-            writeAssets: write,
-          );
+          await db.transaction(() async {
+            await write();
+            final resolved = await _preserveConcurrentReferenceCleanup(
+              storedAtStart: stored,
+              target: next,
+              existingAtStart: existingReferencedIds,
+            );
+            await db.connectionConfigDao.commit(
+              configurationJson: resolved.encode(),
+            );
+          });
           _publish(current);
           return;
         }
@@ -773,13 +792,18 @@ class ConnectionCoordinator with WidgetsBindingObserver {
               throw const ConnectionHostException('startNotConfirmed');
             }
           }
-          await db.connectionConfigDao.commit(
-            configurationJson: (runtime?.configuration ?? next).encode(),
-            writeAssets: () async {
-              await write();
-              _checkCancelled(cancellation);
-            },
-          );
+          await db.transaction(() async {
+            await write();
+            _checkCancelled(cancellation);
+            final resolved = await _preserveConcurrentReferenceCleanup(
+              storedAtStart: stored,
+              target: runtime?.configuration ?? next,
+              existingAtStart: existingReferencedIds,
+            );
+            await db.connectionConfigDao.commit(
+              configurationJson: resolved.encode(),
+            );
+          });
           // A prepared native request may be published before start/commit.
           // Saved starts are only admitted once it matches committed settings.
           if (runtime != null && pendingApnsPreset != null) {
@@ -883,6 +907,109 @@ class ConnectionCoordinator with WidgetsBindingObserver {
       windowsUplinkChange == null
           ? applyConfiguration
           : () => GeoDataService().withFiles(applyConfiguration),
+    );
+  }
+
+  Future<Set<int>> _existingReferencedServerIds(
+    ConnectionConfiguration config,
+  ) async {
+    final ids = <int>{
+      if (config.connection.selection.kind == SelectionKind.server &&
+          config.connection.selection.id != null)
+        config.connection.selection.id!,
+      if (config.connection.rememberedOrdinarySelection?.kind ==
+              SelectionKind.server &&
+          config.connection.rememberedOrdinarySelection!.id != null)
+        config.connection.rememberedOrdinarySelection!.id!,
+      if (config.connection.configuredFinalExitId != null)
+        config.connection.configuredFinalExitId!,
+    };
+    final existing = <int>{};
+    for (final id in ids) {
+      if (await db.coreConfigDao.searchRow(id) != null) {
+        existing.add(id);
+      }
+    }
+    return existing;
+  }
+
+  /// Prevents an in-flight connection command from writing back a server ID
+  /// that a concurrent subscription refresh deleted and cleaned up in storage.
+  Future<ConnectionConfiguration> _preserveConcurrentReferenceCleanup({
+    required ConnectionConfiguration storedAtStart,
+    required ConnectionConfiguration target,
+    required Set<int> existingAtStart,
+  }) async {
+    final storedNow = await configuration;
+    final targetConn = target.connection;
+    final startConn = storedAtStart.connection;
+    final nowConn = storedNow.connection;
+    var changed = false;
+
+    var nextSelection = targetConn.selection;
+    if (nextSelection.kind == SelectionKind.server &&
+        nextSelection.id != null) {
+      final id = nextSelection.id!;
+      final cleanedInStorage =
+          startConn.selection.kind == SelectionKind.server &&
+          startConn.selection.id == id &&
+          (nowConn.selection.kind != SelectionKind.server ||
+              nowConn.selection.id != id);
+      if ((existingAtStart.contains(id) || cleanedInStorage) &&
+          await db.coreConfigDao.searchRow(id) == null) {
+        nextSelection =
+            nowConn.selection.kind == SelectionKind.server &&
+                nowConn.selection.id == id
+            ? const ServerSelection.automatic()
+            : nowConn.selection;
+        changed = true;
+      }
+    }
+
+    var nextRemembered = targetConn.rememberedOrdinarySelection;
+    if (nextRemembered?.kind == SelectionKind.server &&
+        nextRemembered!.id != null) {
+      final id = nextRemembered.id!;
+      final cleanedInStorage =
+          startConn.rememberedOrdinarySelection?.kind == SelectionKind.server &&
+          startConn.rememberedOrdinarySelection?.id == id &&
+          (nowConn.rememberedOrdinarySelection?.kind != SelectionKind.server ||
+              nowConn.rememberedOrdinarySelection?.id != id);
+      if ((existingAtStart.contains(id) || cleanedInStorage) &&
+          await db.coreConfigDao.searchRow(id) == null) {
+        nextRemembered =
+            nowConn.rememberedOrdinarySelection?.kind == SelectionKind.server &&
+                nowConn.rememberedOrdinarySelection?.id == id
+            ? null
+            : nowConn.rememberedOrdinarySelection;
+        changed = true;
+      }
+    }
+
+    var nextFinalExitId = targetConn.configuredFinalExitId;
+    if (nextFinalExitId != null) {
+      final id = nextFinalExitId;
+      final cleanedInStorage =
+          startConn.configuredFinalExitId == id &&
+          nowConn.configuredFinalExitId != id;
+      if ((existingAtStart.contains(id) || cleanedInStorage) &&
+          await db.coreConfigDao.searchRow(id) == null) {
+        nextFinalExitId = nowConn.configuredFinalExitId == id
+            ? null
+            : nowConn.configuredFinalExitId;
+        changed = true;
+      }
+    }
+
+    if (!changed) return target;
+    return ConnectionConfiguration(
+      policy: target.policy,
+      connection: ConnectionSettings.fromJson({
+        ...targetConn.toJson(),
+        'selection': nextSelection.toJson(),
+        'rememberedOrdinarySelection': nextRemembered?.toJson(),
+        'finalExitId': nextFinalExitId,
+      }),
     );
   }
 

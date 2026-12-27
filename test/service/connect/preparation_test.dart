@@ -1295,18 +1295,15 @@ void main() {
       },
     );
 
-    test('reports the provider before allocation so refresh keeps its original row', () async {
-      final protectedIds = <int>{};
+    test('reports the provider before allocation and retains source identity in runtime metadata', () async {
+      final resolvedIds = <int>{};
       var refreshed = false;
       final preparation = ConnectionPreparation(
         db: db,
         resolver: _unavailableResolver(),
         getFreePorts: (count, {excludePorts}) async {
-          expect(protectedIds, {profile.id});
-          await db.subscriptionDao.deleteConfigs(
-            source.id,
-            protectedIds: protectedIds,
-          );
+          expect(resolvedIds, {profile.id});
+          await db.subscriptionDao.deleteConfigs(source.id);
           await db.coreConfigDao.insertRow(
             CoreConfigCompanion.insert(
               name: 'New provider profile',
@@ -1324,13 +1321,15 @@ void main() {
       );
       final runtime = await preparation.prepare(
         _providerInput(profile.id),
-        onResolved: protectedIds.addAll,
+        onResolved: resolvedIds.addAll,
       );
 
       expect(refreshed, isTrue);
       expect(runtime.profile?.id, profile.id);
-      expect(await db.coreConfigDao.searchRow(profile.id), profile);
-      expect(await db.coreConfigDao.allActiveServerRows(), hasLength(2));
+      expect(runtime.profile?.sourceId, source.id);
+      expect(runtime.sourceIds, {source.id});
+      expect(await db.coreConfigDao.searchRow(profile.id), isNull);
+      expect(await db.coreConfigDao.allActiveServerRows(), hasLength(1));
     });
 
     for (final healthyAlternative in [false, true]) {

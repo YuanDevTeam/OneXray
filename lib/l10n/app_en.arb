@@ -3088,5 +3088,13 @@
   "importPreviewResultSummary": "Imported: {completed}. Failed: {failed}.",
   "@importPreviewResultSummary": {"placeholders": {"completed": {"type": "int"}, "failed": {"type": "int"}}},
   "connectionStartupProbeFailed": "Node check didn't succeed. VPN remains connected.",
-  "@connectionStartupProbeFailed": {"description": "Non-blocking notice when a one-time node check after connecting fails; VPN remains connected."}
+  "@connectionStartupProbeFailed": {"description": "Non-blocking notice when a one-time node check after connecting fails; VPN remains connected."},
+  "subscriptionRefreshRestartTitle": "Restart VPN?",
+  "@subscriptionRefreshRestartTitle": {"description": "Dialog title shown after a subscription refresh updates nodes used by the active VPN connection."},
+  "subscriptionRefreshRestartMessage": "The updated subscription contains nodes used by the current VPN connection. Restart the VPN now to apply the updated configurations?",
+  "@subscriptionRefreshRestartMessage": {"description": "Dialog body explaining that the active VPN uses nodes from the updated subscription and asking whether to restart."},
+  "subscriptionRefreshRestartConfirm": "Restart VPN",
+  "@subscriptionRefreshRestartConfirm": {"description": "Confirm button label to restart the active VPN after a subscription refresh."},
+  "subscriptionRefreshRestartLater": "Not now",
+  "@subscriptionRefreshRestartLater": {"description": "Dismiss button label to keep the current VPN session running after a subscription refresh."}
 }

@@ -13,6 +13,7 @@ import 'package:onexray/core/network/model.dart';
 import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/core/tools/logger.dart';
 import 'package:onexray/service/advanced/xray/data_update/state.dart';
+import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/shared/db/config_writer.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
@@ -104,7 +105,7 @@ class SubscriptionService {
       _client = NetClient(),
       _pingOverride = null,
       _now = DateTime.now {
-    referenceReader = _storedReferences;
+    referenceReader = _noRunningReferences;
   }
 
   @visibleForTesting
@@ -122,7 +123,7 @@ class SubscriptionService {
        _client = client ?? NetClient(),
        _pingOverride = schedulePing,
        _now = now ?? DateTime.now {
-    referenceReader = readReferences ?? _storedReferences;
+    referenceReader = readReferences ?? _noRunningReferences;
   }
 
   final AppDatabase? _databaseOverride;
@@ -143,9 +144,8 @@ class SubscriptionService {
 
   void resumeAfterDataClear() => _downloads.resume();
 
-  /// The database protects persisted selections before connection initialization.
-  /// The coordinator replaces this reader to also protect live/prepared nodes.
-  /// Favorites are checked in the same database transaction as replacement.
+  /// Reads live running node and source IDs from the connection coordinator so
+  /// refreshes can report whether the active VPN session uses updated nodes.
   late SubscriptionReferenceReader referenceReader;
 
   AppDatabase get _database => _databaseOverride ?? AppDatabase();
@@ -153,20 +153,8 @@ class SubscriptionService {
   /// An app-generated identity for one subscription, never a hardware ID.
   static String createHwid() => const Uuid().v4();
 
-  Future<SubscriptionNodeReferences> _storedReferences() async {
-    final value = jsonDecode(
-      (await _database.connectionConfigDao.read()).configurationJson,
-    ) as Map<String, dynamic>;
-    final settings = ConnectionSettings.fromJson(
-      value['connection'] as Map<String, dynamic>? ?? {},
-    );
-    return SubscriptionNodeReferences(
-      fixedId: settings.selection.kind == SelectionKind.server
-          ? settings.selection.id
-          : null,
-      finalExitId: settings.configuredFinalExitId,
-    );
-  }
+  static SubscriptionNodeReferences _noRunningReferences() =>
+      const SubscriptionNodeReferences();
 
   void _schedulePing(int subId) {
     final schedule = _pingOverride;
@@ -608,8 +596,15 @@ class SubscriptionService {
     SubscriptionLoadResult loaded,
     int generation, {
     DateTime? updatedAt,
-  }) {
+  }) async {
     final db = _database;
+    _ensureCurrent(expected.id, generation);
+    var references = const SubscriptionNodeReferences();
+    try {
+      references = await referenceReader();
+    } catch (error) {
+      ygLogger('Unable to read running VPN references during refresh: $error');
+    }
     return db.transaction(() async {
       _ensureCurrent(expected.id, generation);
       final current = await db.subscriptionDao.searchRow(expected.id);
@@ -621,16 +616,19 @@ class SubscriptionService {
       if (!_sameSource(current, expected)) {
         throw const _SupersededSubscriptionUpdate();
       }
-      final references = await referenceReader();
+      final deletedIds = await db.subscriptionDao.configIds(current.id);
       _ensureCurrent(expected.id, generation);
-      await db.subscriptionDao.deleteConfigs(
-        current.id,
-        protectedIds: references.protectedIds,
-      );
+      await db.subscriptionDao.deleteConfigs(current.id);
       await ConfigWriter.writeRowsBatchInTransaction(
         db,
         loaded.rows,
         current.id,
+      );
+      await _clearDeletedReferencesInTransaction(
+        db,
+        sourceId: current.id,
+        mode: loaded.mode,
+        deletedIds: deletedIds,
       );
       final updated = current.copyWith(
         panel: loaded.convertedToOrdinary
@@ -654,8 +652,61 @@ class SubscriptionService {
         status: SubscriptionUpdateResult.success,
         count: loaded.count,
         geoDataWarning: loaded.geoDataWarning,
+        affectedRunningVpn: references.affectsRunning(
+          sourceId: current.id,
+          deletedIds: deletedIds,
+        ),
       );
     });
+  }
+
+  static Future<void> _clearDeletedReferencesInTransaction(
+    AppDatabase db, {
+    required int sourceId,
+    required SubscriptionMode mode,
+    required Set<int> deletedIds,
+  }) async {
+    if (deletedIds.isEmpty) return;
+    final row = await db.connectionConfigDao.read();
+    final raw = jsonDecode(row.configurationJson);
+    if (raw is! Map<String, dynamic>) return;
+    final current = ConnectionConfiguration.fromJson(raw);
+    final connection = current.connection;
+    var changed = false;
+
+    var nextSelection = connection.selection;
+    if (nextSelection.kind == SelectionKind.server &&
+        deletedIds.contains(nextSelection.id)) {
+      nextSelection = ServerSelection.source(sourceId);
+      changed = true;
+    }
+
+    var nextRemembered = connection.rememberedOrdinarySelection;
+    if (nextRemembered?.kind == SelectionKind.server &&
+        deletedIds.contains(nextRemembered!.id)) {
+      nextRemembered = mode == SubscriptionMode.appManaged
+          ? ServerSelection.source(sourceId)
+          : null;
+      changed = true;
+    }
+
+    var nextFinalExitId = connection.configuredFinalExitId;
+    if (nextFinalExitId != null && deletedIds.contains(nextFinalExitId)) {
+      nextFinalExitId = null;
+      changed = true;
+    }
+
+    if (!changed) return;
+    final next = ConnectionConfiguration(
+      policy: current.policy,
+      connection: ConnectionSettings.fromJson({
+        ...connection.toJson(),
+        'selection': nextSelection.toJson(),
+        'rememberedOrdinarySelection': nextRemembered?.toJson(),
+        'finalExitId': nextFinalExitId,
+      }),
+    );
+    await db.connectionConfigDao.commit(configurationJson: next.encode());
   }
 
   static bool _sameSource(

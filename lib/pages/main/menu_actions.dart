@@ -49,6 +49,11 @@ Future<void> handleMobileQuickAction(
             results,
           );
           if (message.isNotEmpty) ContextAlert.showToast(context, message);
+          if (results.values.any(
+            (result) => result.success && result.affectedRunningVpn,
+          )) {
+            await promptSubscriptionRefreshRestart(context, coordinator);
+          }
         }
     }
   } catch (error) {
@@ -107,4 +112,17 @@ Future<bool> confirmTraySubscriptionFormat(
   await AppStartupService().showMainWindow();
   if (!context.mounted) return false;
   return confirmOrdinarySubscription(context, name);
+}
+
+Future<void> promptTraySubscriptionRefreshRestart(BuildContext context) async {
+  final coordinator = ConnectionCoordinator.instance;
+  await coordinator.refresh();
+  final phase = coordinator.state.value.phase;
+  if (phase != ConnectionPhase.connected &&
+      phase != ConnectionPhase.connecting) {
+    return;
+  }
+  await AppStartupService().showMainWindow();
+  if (!context.mounted) return;
+  await promptSubscriptionRefreshRestart(context, coordinator);
 }

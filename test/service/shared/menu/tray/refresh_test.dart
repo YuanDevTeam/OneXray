@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,9 @@ import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/advanced/platform_policy.dart';
+import 'package:onexray/service/servers/outbound/state_db.dart';
+import 'package:onexray/service/servers/subscription/model.dart';
+import 'package:onexray/service/servers/subscription/service.dart';
 import 'package:onexray/service/settings/language/service.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/shared/menu/tray/service.dart';
@@ -452,6 +456,90 @@ void main() {
     await refreshing;
 
     expect(menus, hasLength(published));
+  });
+
+  test('tray subscription updates invoke restart prompt once when running VPN uses updated source', () async {
+    final firstId = await db.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Sub A',
+        url: 'https://example.test/a',
+        timestamp: DateTime.utc(2026),
+      ),
+    );
+    final secondId = await db.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Sub B',
+        url: 'https://example.test/b',
+        timestamp: DateTime.utc(2026),
+      ),
+    );
+    final runningNodeId = await db.coreConfigDao.insertRow(
+      outboundCompanion({'tag': 'Node A', 'protocol': 'vless'})
+          .copyWith(subId: Value(firstId)),
+    );
+    await db.coreConfigDao.insertRow(
+      outboundCompanion({'tag': 'Node B', 'protocol': 'vless'})
+          .copyWith(subId: Value(secondId)),
+    );
+    final notices = <String>[];
+    var restartPrompts = 0;
+    final subService = SubscriptionService.forTesting(
+      database: db,
+      schedulePing: (_) {},
+      readReferences: () => SubscriptionNodeReferences(
+        runningIds: {runningNodeId},
+        runningSourceIds: {firstId},
+      ),
+      loadRows: (input) async => SubscriptionLoadResult(
+        status: SubscriptionUpdateResult.success,
+        rows: [
+          outboundCompanion({
+            'tag': '${input.name} fresh',
+            'protocol': 'vless',
+          }),
+        ],
+      ),
+    );
+    tray.dispose();
+    final localTray =
+        TrayService.forTesting(
+            database: db,
+            coordinator: coordinator,
+            subscriptions: subService,
+            platform: platform,
+            connect: () async {},
+            notify: (message) async => notices.add(message),
+            showMainWindow: () async {},
+          )
+          ..onSubscriptionRefreshRestart = () async {
+            restartPrompts++;
+          };
+    addTearDown(localTray.dispose);
+    localTray.init();
+    await pumpEventQueue();
+    await localTray.refreshTrayManager();
+
+    // Updating unrelated subscription B does not prompt for restart.
+    await click(
+      _items(menus.last)
+          .singleWhere((item) => item.key == 'updateSubscription:$secondId'),
+    );
+    expect(restartPrompts, 0);
+
+    // Updating running subscription A prompts once.
+    await click(
+      _items(menus.last)
+          .singleWhere((item) => item.key == 'updateSubscription:$firstId'),
+    );
+    expect(restartPrompts, 1);
+
+    // Updating all subscriptions merges into a single restart prompt.
+    await click(
+      _items(menus.last)
+          .singleWhere((item) => item.key == 'updateSubscriptions'),
+    );
+    expect(restartPrompts, 2);
+    expect(notices, hasLength(3));
   });
 }
 

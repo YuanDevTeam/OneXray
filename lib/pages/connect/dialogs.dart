@@ -76,6 +76,33 @@ Future<bool> showApplyAndReconnectDialog(
       true;
 }
 
+Future<bool> showSubscriptionRefreshRestartDialog(BuildContext context) async {
+  final l = AppLocalizations.of(context)!;
+  return await showAppDialog<bool>(
+        context,
+        (dialogContext) => AppDialog(
+          title: l.subscriptionRefreshRestartTitle,
+          subtitle: l.prototypeReconnectNotice,
+          body: ConnectCallout(
+            icon: LucideIcons.refreshCw,
+            text: l.subscriptionRefreshRestartMessage,
+          ),
+          actions: [
+            ConnectDialogButton(
+              label: l.subscriptionRefreshRestartLater,
+              secondary: true,
+              onPressed: () => Navigator.pop(dialogContext, false),
+            ),
+            ConnectDialogButton(
+              label: l.subscriptionRefreshRestartConfirm,
+              onPressed: () => Navigator.pop(dialogContext, true),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+}
+
 typedef ConnectDialog = AppDialog;
 
 class ConnectDialogButton extends StatelessWidget {

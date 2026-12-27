@@ -38,22 +38,35 @@ class ConnectionConfiguration {
 class RuntimeNode {
   final int id;
   final String name;
+  final int? sourceId;
 
-  const RuntimeNode({required this.id, required this.name});
+  const RuntimeNode({required this.id, required this.name, this.sourceId});
 
-  factory RuntimeNode.fromServer(ResolvedServer server) =>
-      RuntimeNode(id: server.id, name: server.name);
+  factory RuntimeNode.fromServer(ResolvedServer server) => RuntimeNode(
+    id: server.id,
+    name: server.name,
+    sourceId: server.sourceId > 0 ? server.sourceId : null,
+  );
 
   factory RuntimeNode.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
     final name = json['name'];
-    if (id is! int || id <= 0 || name is! String || name.isEmpty) {
+    final sourceId = json['sourceId'];
+    if (id is! int ||
+        id <= 0 ||
+        name is! String ||
+        name.isEmpty ||
+        (sourceId != null && (sourceId is! int || sourceId <= 0))) {
       throw const FormatException('Invalid runtime node');
     }
-    return RuntimeNode(id: id, name: name);
+    return RuntimeNode(id: id, name: name, sourceId: sourceId as int?);
   }
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    if (sourceId != null) 'sourceId': sourceId,
+  };
 }
 
 class RuntimeProfile {
@@ -337,5 +350,11 @@ class ConnectionRuntime {
     for (final entry in entries) entry.id,
     if (finalExit != null) finalExit!.id,
     if (profile != null) profile!.id,
+  };
+  Set<int> get sourceIds => {
+    for (final entry in entries)
+      if (entry.sourceId != null) entry.sourceId!,
+    if (finalExit?.sourceId != null) finalExit!.sourceId!,
+    if (profile != null) profile!.sourceId,
   };
 }

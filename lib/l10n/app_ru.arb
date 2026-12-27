@@ -1087,5 +1087,9 @@
   "xrayRecordDnsHint": "Журналы могут содержать посещённые домены.",
   "importPreviewIncomplete": "Импорт завершён не полностью",
   "importPreviewResultSummary": "Импортировано: {completed}. Не импортировано: {failed}.",
-  "connectionStartupProbeFailed": "Проверка узла не удалась. VPN остаётся подключённым."
+  "connectionStartupProbeFailed": "Проверка узла не удалась. VPN остаётся подключённым.",
+  "subscriptionRefreshRestartTitle": "Перезапустить VPN?",
+  "subscriptionRefreshRestartMessage": "Обновлённая подписка содержит узлы, используемые текущим VPN-подключением. Перезапустить VPN сейчас, чтобы применить обновлённые конфигурации?",
+  "subscriptionRefreshRestartConfirm": "Перезапустить VPN",
+  "subscriptionRefreshRestartLater": "Не сейчас"
 }

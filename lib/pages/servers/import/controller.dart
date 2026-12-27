@@ -11,10 +11,12 @@ import 'package:onexray/core/tools/platform.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/connect/provider_picker.dart';
 import 'package:onexray/pages/shared/alert.dart';
+import 'package:onexray/pages/shared/connection_action.dart';
 import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/pages/main/navigation.dart';
 import 'package:onexray/pages/servers/import/page.dart';
 import 'package:onexray/pages/servers/subscription/format_confirmation.dart';
+import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/servers/import.dart';
 import 'package:onexray/service/shared/failure.dart';
 import 'package:onexray/service/servers/subscription/failure.dart';
@@ -209,6 +211,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
   final Future<SubscriptionModeAvailability> Function(int) _modeAvailability;
   final Future<void> Function(BuildContext, {int? sourceId})
   _chooseProviderConfiguration;
+  final ConnectionCoordinator? coordinator;
   ServerImportController({
     ServerImportService? service,
     this.subscriptionId,
@@ -218,6 +221,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     SubscriptionInsertOperation? insertSubscription,
     Future<SubscriptionModeAvailability> Function(int)? modeAvailability,
     Future<void> Function(BuildContext, {int? sourceId})? chooseConfiguration,
+    this.coordinator,
   }) : service = service ?? ServerImportService(),
        _loadSubscription =
            loadSubscription ?? AppDatabase().subscriptionDao.searchRow,
@@ -617,6 +621,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     emit(
       state.copyWith(busy: true, error: null, subscriptionImports: const []),
     );
+    var affectedRunningVpn = false;
     try {
       // Back only reopens the local draft; successful subscriptions are not
       // downloaded and inserted again when Detect is pressed a second time.
@@ -626,6 +631,9 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
       final results = await service.importSubscriptions(
         pending,
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
+      );
+      affectedRunningVpn = results.any(
+        (item) => item.result.success && item.result.affectedRunningVpn,
       );
       final modes = Map<int, SubscriptionMode>.of(
         state.subscriptionImportModes,
@@ -711,6 +719,12 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
               )
             : l.prototypeSubscriptionsImported(state.importedSubscriptionCount),
         providers,
+      );
+    }
+    if (affectedRunningVpn && context.mounted) {
+      await promptSubscriptionRefreshRestart(
+        context,
+        coordinator ?? ConnectionCoordinator.instance,
       );
     }
     return result;

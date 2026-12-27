@@ -11,12 +11,16 @@ import 'package:onexray/core/db/database/constants.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
+import 'package:onexray/core/pigeon/model.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/servers/controller.dart';
 import 'package:onexray/pages/servers/view.dart';
 import 'package:onexray/pages/theme/theme.dart';
+import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/coordinator.dart';
+import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
+import 'package:onexray/service/connect/settings.dart';
 import 'package:onexray/service/servers/outbound/state_db.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
 import 'package:onexray/service/servers/subscription/service.dart';
@@ -41,8 +45,41 @@ void main() {
   GoRouter? router;
   late int firstSourceId;
   late int secondSourceId;
+  late int firstNodeId;
   late List<String> loadedUrls;
   Completer<void>? gate;
+  var vpnStatus = VpnStatus.disconnected;
+  ConnectionRuntime? activeRuntime;
+  var vpnStarts = 0;
+  var vpnStops = 0;
+
+  ConnectionRuntime makeRuntime(int nodeId, int sourceId, String name) =>
+      ConnectionRuntime.create(
+        configuration: ConnectionConfiguration(
+          connection: ConnectionSettings(
+            selection: ServerSelection.source(sourceId),
+          ),
+        ),
+        compiled: CompiledConnection(
+          xrayJson: '{}',
+          entries: [
+            ResolvedServer(
+              id: nodeId,
+              sourceId: sourceId,
+              outbound: {'tag': name, 'protocol': 'vless'},
+            ),
+          ],
+          finalExit: null,
+          nodeTags: const {},
+        ),
+        platform: ConnectionPlatform.windows,
+        request: StartVpnRequest(
+          null,
+          null,
+          null,
+          jsonEncode({'xrayJson': '{}'}),
+        ),
+      );
 
   setUp(() async {
     SharedPreferencesAsyncPlatform.instance =
@@ -50,14 +87,32 @@ void main() {
     final bus = AppEventBus();
     addTearDown(bus.close);
     db = AppDatabase.forTesting(NativeDatabase.memory());
+    vpnStatus = VpnStatus.disconnected;
+    activeRuntime = null;
+    vpnStarts = 0;
+    vpnStops = 0;
     coordinator = ConnectionCoordinator(
       database: db,
-      readRuntime: () async => null,
-      inspect: (_, {observedStatus}) async =>
-          const HostConnection(VpnStatus.disconnected),
-      prepare: (_, _) async => throw StateError('Must not prepare VPN'),
-      start: (_) async => throw StateError('Must not start VPN'),
-      stop: () async => throw StateError('Must not stop VPN'),
+      readRuntime: () async => activeRuntime,
+      inspect: (runtime, {observedStatus}) async =>
+          HostConnection(vpnStatus, runtime: activeRuntime ?? runtime),
+      probe: (_) async => null,
+      startupProbeDelay: Duration.zero,
+      disposeStatus: () {},
+      prepare: (config, _) async =>
+          makeRuntime(999, firstSourceId, 'Restarted node'),
+      start: (runtime) async {
+        vpnStarts++;
+        vpnStatus = VpnStatus.connected;
+        activeRuntime = runtime;
+        return HostConnection(vpnStatus, runtime: activeRuntime);
+      },
+      stop: () async {
+        vpnStops++;
+        vpnStatus = VpnStatus.disconnected;
+        activeRuntime = null;
+        return const HostConnection(VpnStatus.disconnected);
+      },
     );
     await coordinator.initialize(observe: false, registerReferences: false);
 
@@ -75,7 +130,7 @@ void main() {
         timestamp: DateTime(2026, 12, 1),
       ),
     );
-    await db.coreConfigDao.insertAssetRow(
+    firstNodeId = await db.coreConfigDao.insertAssetRow(
       outboundCompanion({'tag': 'Alpha node', 'protocol': 'vless'})
           .copyWith(subId: Value(firstSourceId)),
     );
@@ -106,6 +161,7 @@ void main() {
     subscriptions = SubscriptionService.forTesting(
       database: db,
       schedulePing: (_) {},
+      readReferences: coordinator.readReferences,
       loadRows: (input) async {
         loadedUrls.add(input.url);
         if (gate != null) await gate!.future;
@@ -137,6 +193,7 @@ void main() {
     router?.dispose();
     scroll.dispose();
     await controller.close();
+    coordinator.dispose();
     await db.close();
   });
 
@@ -266,4 +323,67 @@ void main() {
     ]);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'prompts to restart VPN once when refreshed subscription owns the running node',
+    (tester) async {
+      vpnStatus = VpnStatus.connected;
+      activeRuntime = makeRuntime(firstNodeId, firstSourceId, 'Alpha node');
+      await coordinator.refresh();
+      final l = await open(tester);
+
+      // Refreshing an unrelated subscription does not prompt.
+      await selectSourceFilter(tester, -1, secondSourceId);
+      await tester.tap(updateButton);
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsNothing);
+      expect(vpnStops, 0);
+      expect(vpnStarts, 0);
+
+      // Refreshing the running subscription prompts; choosing "Not now" keeps VPN running.
+      await selectSourceFilter(tester, secondSourceId, firstSourceId);
+      await tester.tap(updateButton);
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsOneWidget);
+      await tester.tap(find.text(l.subscriptionRefreshRestartLater));
+      await tester.pumpAndSettle();
+      expect(vpnStops, 0);
+      expect(vpnStarts, 0);
+
+      // Batch "Update all" shows one prompt and restarts VPN when confirmed.
+      await selectSourceFilter(tester, firstSourceId, -1);
+      await tester.tap(updateButton);
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsOneWidget);
+      final restarted = Completer<void>();
+      void onConnectionChanged() {
+        if (!restarted.isCompleted &&
+            coordinator.state.value.phase == ConnectionPhase.connected &&
+            coordinator.state.value.runtime?.entries.any(
+                  (entry) => entry.id == 999,
+                ) ==
+                true) {
+          restarted.complete();
+        }
+      }
+
+      coordinator.state.addListener(onConnectionChanged);
+      addTearDown(() => coordinator.state.removeListener(onConnectionChanged));
+      await tester.tap(find.text(l.subscriptionRefreshRestartConfirm));
+      for (var i = 0; i < 50 && !restarted.isCompleted; i++) {
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(restarted.isCompleted, isTrue);
+      expect(find.text(l.subscriptionRefreshRestartTitle), findsNothing);
+      expect(coordinator.state.value.error, isNull);
+      expect(coordinator.state.value.issue, isNull);
+      expect(vpnStops, 1);
+      expect(vpnStarts, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

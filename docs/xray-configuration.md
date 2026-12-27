@@ -325,8 +325,8 @@ Raw 管理资源路径、Geodata、日志、metrics、stats/policy、IPv6 DNS �
 `IPIfNonMatch`、默认首出站和 provider 已有兜底仍遵循 Core 语义；App 不把 balancer 存在当作默认出口。
 按需新增的 DNS 规则只接管 TUN 的 TCP/UDP 53；其它流量保持 provider 业务规则，不补通用 proxy/direct/DoT 或 TUN catch-all。
 
-编译结果和 start metadata 保存 profile ID/source ID/name/type，准备、待启动和运行引用都保护完整配置原行。
-更新和 mode 切换不热替换运行；连接页仍使用启动时名称快照。App 路由控件停用并解释偏好保留，
+编译结果和 start metadata 保存 profile ID/source ID/name/type 及节点 source ID，用于运行态还原与识别订阅更新是否影响当前会话。
+更新和 mode 切换不热替换运行（刷新命中运行中订阅时由用户确认是否重启）；连接页仍使用启动时名称快照。App 路由控件停用并解释偏好保留，
 Smart/Custom 保存只更新未应用偏好，不为提供方会话重连；平台隧道等有效设置仍沿原确认重连规则。
 提供方内部 balancer/observatory 由 Core 执行，不显示为 App 手动延迟或普通自动链路观察。
 
@@ -526,11 +526,11 @@ OPTIONS 上行修复需要远端服务端升级，单独更新客户端不能修
 ## 运行协调与统计
 
 `ConnectionCoordinator` 串行停止并确认旧运行，再准备/启动/确认新运行，最后提交设置。
-TUN 启动请求使用 `run/start.json`，桌面代理快照使用 `run/proxy-start.json`；各自的 coreInvokeText 为实际输入，metadataJson 仅还原运行描述、资产保护和起始时间。
+TUN 启动请求使用 `run/start.json`，桌面代理快照使用 `run/proxy-start.json`；各自的 coreInvokeText 为实际输入，metadataJson 仅还原运行描述、运行引用和起始时间。
 状态检查与停止以实际活跃的 backend 为准，并从对应文件恢复身份；保存偏好或另一模式的旧快照不能冒充正在运行的会话。
 显式停止须分别确认两个受管 backend 均已断开，覆盖从系统设置额外启动保留 VPN 的情况；任一端停止失败仍保留重试机会。
 macOS 上即使 TUN 已断开，仍须执行原生停止以禁用按需重连。
-旧 metadata 缺 profile 仍能恢复；提供方 profile 字段与 nodeIds 保护完整配置，不因 entries 为空而丢失身份。
+旧 metadata 缺 profile 或节点 sourceId 仍能恢复；提供方 profile 字段与 nodeIds/sourceIds 标识运行中的配置与来源，不因 entries 为空而丢失身份。
 不另存 App 计划、快照或跨进程提交日志。文件队列在连接命令取得执行权后进入；只读状态/metrics 不入队。
 停止失败不继续准备；启停已开始后的失败尽力停止本次运行并进入 failed，不恢复旧连接/输入。
 不能确认停止时仍以原生状态为准，缺少 metrics 或描述不等于断开。

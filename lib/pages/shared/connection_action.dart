@@ -98,3 +98,22 @@ Future<ConnectionConfiguration?> applyConnectionChange(
   }, rethrowErrors: rethrowErrors);
   return saved;
 }
+
+Future<void> promptSubscriptionRefreshRestart(
+  BuildContext context,
+  ConnectionCoordinator coordinator,
+) async {
+  final phase = coordinator.state.value.phase;
+  if (!context.mounted ||
+      (phase != ConnectionPhase.connected &&
+          phase != ConnectionPhase.connecting)) {
+    return;
+  }
+  if (!await showSubscriptionRefreshRestartDialog(context)) return;
+  if (!context.mounted) return;
+  await runConnectionAction(
+    context,
+    coordinator,
+    coordinator.restartIfConnected,
+  );
+}
