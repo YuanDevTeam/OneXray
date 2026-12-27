@@ -616,12 +616,17 @@ void main() {
       await tester.pump();
       await tester.pump(_confirm);
       expect(session.restarts, isEmpty);
-      await tester.pump(_wakeConfirm - _confirm - const Duration(milliseconds: 1));
+      await tester.pump(
+        _wakeConfirm - _confirm - const Duration(milliseconds: 1),
+      );
       expect(session.restarts, isEmpty);
       await tester.pump(const Duration(milliseconds: 1));
       expect(session.restarts, [session.token]);
       expect(
-        session.changes.single.canRestart(session.token, VpnStatus.disconnected),
+        session.changes.single.canRestart(
+          session.token,
+          VpnStatus.disconnected,
+        ),
         isTrue,
       );
 
@@ -824,8 +829,9 @@ void main() {
     session,
   ) async {
     final failed = session.powerEvents;
-    session.powerEvents =
-        StreamController<WindowsPowerEvent>.broadcast(sync: true);
+    session.powerEvents = StreamController<WindowsPowerEvent>.broadcast(
+      sync: true,
+    );
     failed.addError(StateError('system log temporarily unavailable'));
     await tester.pump();
     expect(failed.hasListener, isFalse);
@@ -834,51 +840,57 @@ void main() {
     await failed.close();
   });
 
-  test('parseWindowsPowerSystemProperties decodes sleep/wake IDs and FILETIME', () {
-    const fileTimeTicks = 134428114269515849; // 2026-12-27T02:17:06.9515849Z
-    Uint8List buildBuffer(int eventId, {int? fileTime, int idType = 6}) {
-      final bytes = Uint8List(18 * 16);
-      final data = ByteData.sublistView(bytes);
-      data.setUint16(2 * 16, eventId, Endian.little);
-      data.setUint32(2 * 16 + 12, idType, Endian.little);
-      if (fileTime != null) {
-        data.setUint64(8 * 16, fileTime, Endian.little);
-        data.setUint32(8 * 16 + 12, 17, Endian.little);
+  test(
+    'parseWindowsPowerSystemProperties decodes sleep/wake IDs and FILETIME',
+    () {
+      const fileTimeTicks = 134428114269515849; // 2026-12-27T02:17:06.9515849Z
+      Uint8List buildBuffer(int eventId, {int? fileTime, int idType = 6}) {
+        final bytes = Uint8List(18 * 16);
+        final data = ByteData.sublistView(bytes);
+        data.setUint16(2 * 16, eventId, Endian.little);
+        data.setUint32(2 * 16 + 12, idType, Endian.little);
+        if (fileTime != null) {
+          data.setUint64(8 * 16, fileTime, Endian.little);
+          data.setUint32(8 * 16 + 12, 17, Endian.little);
+        }
+        return bytes;
       }
-      return bytes;
-    }
 
-    for (final id in [42, 506]) {
-      final parsed = parseWindowsPowerSystemProperties(
-        buildBuffer(id, fileTime: fileTimeTicks),
-        18,
+      for (final id in [42, 506]) {
+        final parsed = parseWindowsPowerSystemProperties(
+          buildBuffer(id, fileTime: fileTimeTicks),
+          18,
+        );
+        expect(parsed, isNotNull);
+        expect(parsed!.kind, WindowsPowerEventKind.enteringSleep);
+        expect(
+          parsed.occurredAt,
+          DateTime.utc(2026, 12, 27, 2, 17, 6, 951, 584),
+        );
+      }
+      for (final id in [107, 507, 1]) {
+        final parsed = parseWindowsPowerSystemProperties(
+          buildBuffer(id, fileTime: fileTimeTicks),
+          18,
+        );
+        expect(parsed, isNotNull);
+        expect(parsed!.kind, WindowsPowerEventKind.exitingSleep);
+      }
+      expect(parseWindowsPowerSystemProperties(buildBuffer(999), 18), isNull);
+      expect(
+        parseWindowsPowerSystemProperties(buildBuffer(506, idType: 8), 18),
+        isNull,
       );
-      expect(parsed, isNotNull);
-      expect(parsed!.kind, WindowsPowerEventKind.enteringSleep);
-      expect(parsed.occurredAt, DateTime.utc(2026, 12, 27, 2, 17, 6, 951, 584));
-    }
-    for (final id in [107, 507, 1]) {
-      final parsed = parseWindowsPowerSystemProperties(
-        buildBuffer(id, fileTime: fileTimeTicks),
+      expect(parseWindowsPowerSystemProperties(Uint8List(32), 18), isNull);
+      final fallback = DateTime.utc(2026, 12, 27, 3, 0, 0);
+      final withoutTime = parseWindowsPowerSystemProperties(
+        buildBuffer(507),
         18,
+        fallbackNow: () => fallback,
       );
-      expect(parsed, isNotNull);
-      expect(parsed!.kind, WindowsPowerEventKind.exitingSleep);
-    }
-    expect(parseWindowsPowerSystemProperties(buildBuffer(999), 18), isNull);
-    expect(
-      parseWindowsPowerSystemProperties(buildBuffer(506, idType: 8), 18),
-      isNull,
-    );
-    expect(parseWindowsPowerSystemProperties(Uint8List(32), 18), isNull);
-    final fallback = DateTime.utc(2026, 12, 27, 3, 0, 0);
-    final withoutTime = parseWindowsPowerSystemProperties(
-      buildBuffer(507),
-      18,
-      fallbackNow: () => fallback,
-    );
-    expect(withoutTime!.occurredAt, fallback);
-  });
+      expect(withoutTime!.occurredAt, fallback);
+    },
+  );
 
   test('Windows IP Helper subscriptions can be opened and disposed twice', () {
     for (var i = 0; i < 2; i++) {
