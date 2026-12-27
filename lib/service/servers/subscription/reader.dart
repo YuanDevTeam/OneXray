@@ -85,7 +85,7 @@ class SubscriptionConfigurationReader {
     Object? value;
     try {
       value = JsonTool.decoder.convert(plaintext);
-    } on FormatException {
+    } on FormatException catch (error) {
       if (input.panel == SubscriptionPanel.remnawave) {
         if (confirmOrdinary == null) {
           throw const RemnawaveResponseFormatException();
@@ -96,7 +96,13 @@ class SubscriptionConfigurationReader {
         return save(await _readOrdinary(plaintext, convertedToOrdinary: true));
       }
       final start = plaintext.trimLeft();
-      if (start.startsWith('{') || start.startsWith('[')) rethrow;
+      if (start.startsWith('{') || start.startsWith('[')) {
+        throw SubscriptionEmptyContentException(
+          error.message,
+          error.source,
+          error.offset,
+        );
+      }
     }
     final complete =
         input.panel == SubscriptionPanel.remnawave ||
@@ -105,7 +111,7 @@ class SubscriptionConfigurationReader {
             value.keys.any((key) => key != 'outbounds'));
     if (!complete) {
       if (input.mode == SubscriptionMode.providerManaged) {
-        throw const FormatException(
+        throw const SubscriptionEmptyContentException(
           'The subscription must contain complete Xray JSON configurations',
         );
       }
@@ -114,7 +120,7 @@ class SubscriptionConfigurationReader {
 
     final values = value is List ? value : [value];
     if (values.isEmpty) {
-      throw const FormatException(
+      throw const SubscriptionEmptyContentException(
         'The subscription must contain Xray configuration objects',
       );
     }
@@ -134,6 +140,23 @@ class SubscriptionConfigurationReader {
     return save(await _readComplete(values, input.name, mode, null));
   }
 
+  static const _xrayConfigKeys = {
+    'log',
+    'api',
+    'dns',
+    'routing',
+    'policy',
+    'inbounds',
+    'outbounds',
+    'transport',
+    'stats',
+    'reverse',
+    'fakedns',
+    'metrics',
+    'observatory',
+    'burstObservatory',
+  };
+
   Future<SubscriptionConfigurationResult> _readComplete(
     List<dynamic> values,
     String sourceName,
@@ -142,6 +165,7 @@ class SubscriptionConfigurationReader {
   ) async {
     final rows = <CoreConfigCompanion>[];
     final missingCategories = <String>{};
+    var hasStructuralConfig = false;
     FormatException? firstFailure;
     await _withFiles(() async {
       for (final (index, config) in values.indexed) {
@@ -158,6 +182,9 @@ class SubscriptionConfigurationReader {
             binding?.apply(config) ?? config,
           );
           validation = XrayValidation.full(adapted);
+          if (config.keys.any(_xrayConfigKeys.contains)) {
+            hasStructuralConfig = true;
+          }
           if (binding == null) {
             const ProviderGeoDataBinding().requireInScope(adapted, validation);
           }
@@ -204,8 +231,13 @@ class SubscriptionConfigurationReader {
           '${geoDataWarning.message}\n${firstFailure!.message}',
         );
       }
-      if (rows.isEmpty && firstFailure != null) throw firstFailure!;
-      throw const FormatException(
+      if (rows.isEmpty && firstFailure != null) {
+        if (!hasStructuralConfig) {
+          throw SubscriptionEmptyContentException(firstFailure!.message);
+        }
+        throw firstFailure!;
+      }
+      throw const SubscriptionEmptyContentException(
         'The selected mode contains no usable configurations',
       );
     }
@@ -277,7 +309,9 @@ class SubscriptionConfigurationReader {
   }) async {
     final rows = await _nodes(plaintext);
     if (rows.isEmpty) {
-      throw const FormatException('The subscription contains no usable nodes');
+      throw const SubscriptionEmptyContentException(
+        'The subscription contains no usable nodes',
+      );
     }
     return SubscriptionConfigurationResult(
       rows: rows,

@@ -12,6 +12,17 @@ final class RemnawaveResponseFormatException extends FormatException {
     : super('Remnawave did not return JSON');
 }
 
+/// Thrown when a decoded subscription body itself contains no usable nodes or
+/// structurally valid Xray configuration objects (as opposed to GeoData or
+/// Xray Core validation errors on an otherwise valid payload).
+final class SubscriptionEmptyContentException extends FormatException {
+  const SubscriptionEmptyContentException(
+    super.message, [
+    super.source,
+    super.offset,
+  ]);
+}
+
 final class SubscriptionInput {
   const SubscriptionInput({
     required this.name,

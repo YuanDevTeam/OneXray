@@ -851,7 +851,7 @@ class SubscriptionService {
         }
         return fail(ageStatus, error: error);
       }
-      if (error is FormatException) {
+      if (error is SubscriptionEmptyContentException) {
         ygLogger(
           'parse subscription failed (${error.runtimeType})\n$stackTrace',
         );

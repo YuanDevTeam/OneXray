@@ -496,6 +496,69 @@ void main() {
     expect(result.status, SubscriptionUpdateResult.invalidContent);
     expect(result.error, same(failure));
   });
+
+  test('HTTP 200 with X-Hwid-Limit preserves GeoData and Xray validation FormatExceptions while rejecting non-config JSON', () async {
+    final id = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: '3x-ui Complete',
+        url: 'https://panel.example/complete',
+        mode: Value(SubscriptionMode.providerManaged.name),
+        timestamp: DateTime.utc(2025),
+      ),
+    );
+    final row = (await database.subscriptionDao.searchRow(id))!;
+    final validConfigJson = jsonEncode({
+      'remarks': 'Provider Node',
+      'outbounds': [
+        {'tag': 'proxy', 'protocol': 'freedom'},
+      ],
+    });
+    var responseBody = validConfigJson;
+    Map<String, List<String>> extraHeaders = const {};
+    final client = Dio()
+      ..httpClientAdapter = _ResponseAdapter((options) {
+        return ResponseBody.fromString(
+          responseBody,
+          200,
+          headers: {
+            'x-hwid-limit': ['true'],
+            ...extraHeaders,
+          },
+        );
+      });
+    addTearDown(client.close);
+    final reader = SubscriptionConfigurationReader(
+      decode: (text, {String? ageSecretKey}) async => text,
+      withFiles: (action) => action(),
+      validate: (_) async => 'xray core rejected config',
+    );
+    final service = SubscriptionService.forTesting(
+      database: database,
+      client: NetClient.forTesting(client),
+      configurationReader: reader,
+      schedulePing: (_) {},
+    );
+
+    // Valid Xray JSON failing testXray must not be misclassified as hwidRejected.
+    final coreFailure = await service.refreshSubscriptionResult(row);
+    expect(coreFailure.status, SubscriptionUpdateResult.invalidContent);
+    expect(coreFailure.error, isA<FormatException>());
+
+    // Invalid Happ routing header must not be misclassified as hwidRejected.
+    extraHeaders = const {
+      'routing': ['http://insecure.example/geoip.dat'],
+    };
+    final headerFailure = await service.refreshSubscriptionResult(row);
+    expect(headerFailure.status, SubscriptionUpdateResult.invalidContent);
+    expect(headerFailure.error, isA<FormatException>());
+
+    // Non-config JSON error object with X-Hwid-Limit still maps to hwidRejected.
+    extraHeaders = const {};
+    responseBody = jsonEncode({'error': 'Device limit reached'});
+    final hwidJsonFailure = await service.refreshSubscriptionResult(row);
+    expect(hwidJsonFailure.status, SubscriptionUpdateResult.hwidRejected);
+    expect(hwidJsonFailure.error, isNull);
+  });
 }
 
 class _ResponseAdapter implements HttpClientAdapter {
