@@ -10,6 +10,7 @@ import 'package:onexray/service/advanced/platform_policy.dart';
 import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/settings.dart';
+import 'package:onexray/service/connect/routing/direct_dns_presets.dart';
 import 'package:onexray/service/connect/routing/options.dart';
 import 'package:onexray/service/connect/routing/custom/advanced.dart';
 import 'package:onexray/service/connect/routing/custom/state.dart';
@@ -330,6 +331,7 @@ void main() {
     expect(document.routingProfiles.map((row) => row.data), routeData);
     expect(document.smartRouting.fragment, true);
     expect(document.smartRouting.proxyGooglePlay, true);
+    expect(document.smartRouting.directDnsMode, 'automatic');
     expect(document.smartRouting.dns, original.connection.smart.dns.toJson());
     expect(
       document.smartRouting.sniffing,
@@ -407,6 +409,10 @@ void main() {
     expect(connection.connection.smart.fragment, true);
     expect(connection.connection.smart.proxyGooglePlay, true);
     expect(
+      connection.connection.smart.directDnsMode,
+      SmartDirectDnsMode.automatic,
+    );
+    expect(
       connection.connection.smart.dns.toJson(),
       original.connection.smart.dns.toJson(),
     );
@@ -464,6 +470,61 @@ void main() {
     );
     expect(recaptured.routingProfiles.map((row) => row.data), routeData);
   });
+
+  test(
+    'legacy smart routing backup without directDnsMode restores as custom',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final parent = await Directory('../references/onexray-tests').absolute
+          .create(recursive: true);
+      final root = await parent.createTemp('backup-smart-direct-dns-mode-');
+      addTearDown(() => root.delete(recursive: true));
+      final geodata = GeoDataService.forTesting(
+        database: db,
+        directory: '${root.path}/dat',
+        download: (_, _, _) async => fail('Restore must stay offline'),
+        count: (_, _, _) async => fail('No indexing during restore'),
+        copyBundled: (_) async => fail('No default resource replacement'),
+      );
+      final assets = BackupAssets(db, geodata);
+      final captured = await assets.capture();
+      expect(captured.smartRouting.directDnsMode, 'automatic');
+
+      final legacyJson = captured.toJson();
+      final smartJson = legacyJson['smartRouting'] as Map<String, dynamic>;
+      smartJson.remove('directDnsMode');
+      smartJson['dns'] = const RoutingDnsSettings(
+        directResolvers: [RoutingDnsResolver(address: 'tcp://8.8.8.8')],
+      ).toJson();
+      final legacyDocument = decodeBackup(
+        Uint8List.fromList(utf8.encode(jsonEncode(legacyJson))),
+      );
+      validateBackupAssets(legacyDocument);
+      await assets.restore(legacyDocument, await geodata.previewRestore([]));
+      final restoredLegacy = ConnectionConfiguration.fromJson(
+        jsonDecode((await db.connectionConfigDao.read()).configurationJson)
+            as Map<String, dynamic>,
+      );
+      expect(
+        restoredLegacy.connection.smart.directDnsMode,
+        SmartDirectDnsMode.custom,
+      );
+      expect(restoredLegacy.connection.smart.directDnsAddress, 'tcp://8.8.8.8');
+
+      final automaticDocument = decodeBackup(encodeBackup(captured));
+      validateBackupAssets(automaticDocument);
+      await assets.restore(automaticDocument, await geodata.previewRestore([]));
+      final restoredAutomatic = ConnectionConfiguration.fromJson(
+        jsonDecode((await db.connectionConfigDao.read()).configurationJson)
+            as Map<String, dynamic>,
+      );
+      expect(
+        restoredAutomatic.connection.smart.directDnsMode,
+        SmartDirectDnsMode.automatic,
+      );
+    },
+  );
 
   group('platform-scoped settings', () {
     late AppDatabase db;

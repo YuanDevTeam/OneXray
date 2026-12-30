@@ -131,6 +131,8 @@ class BackupSmartRouting {
   final bool proxyGooglePlay;
   final bool directDns;
   @JsonKey(includeIfNull: false)
+  final String? directDnsMode;
+  @JsonKey(includeIfNull: false)
   final String? directDnsAddress;
   @JsonKey(includeIfNull: false)
   final Map<String, dynamic>? dns;
@@ -150,6 +152,7 @@ class BackupSmartRouting {
     required this.directWindows,
     this.proxyGooglePlay = false,
     required this.directDns,
+    this.directDnsMode,
     this.directDnsAddress,
     this.dns,
     this.sniffing,

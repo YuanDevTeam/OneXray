@@ -62,7 +62,9 @@ Windows 服务直连使用 Microsoft/Bing 分类，同时优先代理 GitHub；�
 ### DNS
 
 智能和常规自定义分别保存代理/直连主 resolver 地址及同出口有序备用列表。
-App 托管的缺省代理和直连 resolver 均为 `tcp://8.8.8.8`，全部使用 VPN 同样采用该缺省代理 resolver。
+App 托管的缺省代理 resolver 与常规自定义直连 resolver 为 `tcp://8.8.8.8`，全部使用 VPN 同样采用该缺省代理 resolver。
+智能路由的直连 DNS 支持 `directDnsMode: automatic|custom`，新建配置默认采用 `automatic`（随所选直连地区自动选择内置验证的地区 TCP DNS 预设，如 `CN` 使用 AliDNS `tcp://223.5.5.5` / `tcp://223.6.6.6`、`RU` 使用 Yandex DNS Basic `tcp://77.88.8.8` / `tcp://77.88.8.1`、`TW` 使用 TWNIC Quad101、`CA` 使用 CIRA Canadian Shield Private、`CZ` 使用 CZ.NIC ODVR；仅当所选直连地区唯一匹配一个地区预设时生效，未选地区、未匹配预设或同时命中多个不同地区预设时均回退 `tcp://8.8.8.8`，与地区勾选顺序无关）。
+切到 `custom` 时使用用户保存的直连 resolver 列表，切换回 `automatic` 不清空已填自定义列表；升级前的旧配置与旧备份若包含显式 `dns.directResolvers` 或 `directDnsAddress` 且缺少 `directDnsMode`，按 `custom` 读取以保留原有地址。
 全局缓存默认开启，相同出口备用默认关闭。智能直连 DNS 关闭保留已填值，运行不派生直连 DNS 匹配。
 使用固定 `app-dns-proxy` / `app-dns-direct` tag 区分出口，DNS 规则来自同一份有序路由规则。
 只投影无 IP/端口/网络/协议/系统/入站等附加条件的 proxy/direct 域名规则，因为查询不掌握后续连接条件。

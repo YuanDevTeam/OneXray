@@ -285,6 +285,10 @@ class SmartRoutingEditorContent extends StatelessWidget {
     value: state.draft.dns,
     enabled: !state.busy,
     directEnabled: state.draft.directDns,
+    directDnsMode: state.draft.directDnsMode,
+    automaticDirectPreset: state.draft.resolvedDirectDnsPreset,
+    onDirectDnsModeChanged: (mode) =>
+        controller.update('directDnsMode', mode.name),
     leading: _switch(
       AppLocalizations.of(context)!.prototypeDirectDns,
       LucideIcons.earth,

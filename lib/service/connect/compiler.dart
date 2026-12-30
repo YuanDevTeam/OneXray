@@ -454,7 +454,7 @@ class ConnectionCompiler {
         createBlackholeOutbound(tag: 'block').toJson(),
       ]);
       final dnsSettings = switch (settings.trafficMode) {
-        TrafficMode.smart => settings.smart.dns,
+        TrafficMode.smart => settings.smart.effectiveDns,
         TrafficMode.custom => ordinary!.dns,
         TrafficMode.allVpn => const RoutingDnsSettings(),
       };

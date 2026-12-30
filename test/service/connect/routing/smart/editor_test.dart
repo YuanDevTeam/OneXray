@@ -14,6 +14,7 @@ import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/connect/runtime.dart';
 import 'package:onexray/service/connect/runtime_host.dart';
 import 'package:onexray/service/connect/settings.dart';
+import 'package:onexray/service/connect/routing/direct_dns_presets.dart';
 import 'package:onexray/service/connect/routing/region_catalog.dart';
 import 'package:onexray/service/connect/routing/smart/editor.dart';
 import 'package:onexray/service/connect/routing/options.dart';
@@ -111,6 +112,12 @@ void main() {
     () {
       expect(
         SmartRoutingSettings.fromJson({}).directDnsAddress,
+        'tcp://223.5.5.5',
+      );
+      expect(
+        SmartRoutingSettings.fromJson({
+          'directRegions': ['US'],
+        }).directDnsAddress,
         'tcp://8.8.8.8',
       );
       for (final enabled in [false, true]) {
@@ -132,6 +139,37 @@ void main() {
           !enabled,
         );
       }
+      final autoCn = SmartRoutingSettings(directRegions: ['CN']);
+      final customDefault = SmartRoutingSettings(
+        directRegions: ['CN'],
+        directDnsMode: SmartDirectDnsMode.custom,
+      );
+      expect(
+        SmartRoutingEditorService.sameRuntime(
+          ConnectionSettings(smart: autoCn),
+          customDefault,
+          _regions(),
+        ),
+        isFalse,
+      );
+      expect(
+        SmartRoutingEditorService.sameRuntime(
+          ConnectionSettings(
+            smart: SmartRoutingSettings(
+              directRegions: ['CN'],
+              directDns: false,
+              directDnsMode: SmartDirectDnsMode.automatic,
+            ),
+          ),
+          SmartRoutingSettings(
+            directRegions: ['CN'],
+            directDns: false,
+            directDnsMode: SmartDirectDnsMode.custom,
+          ),
+          _regions(),
+        ),
+        isTrue,
+      );
     },
   );
 
@@ -421,6 +459,7 @@ void main() {
       database: db,
       coordinator: coordinator,
       loadRegions: () async => _regions(),
+      testXray: (_) async => '',
     );
     final smart = SmartRoutingSettings(
       entryCount: 3,
@@ -596,6 +635,7 @@ void main() {
       database: db,
       coordinator: coordinator,
       loadRegions: () async => _regions(),
+      testXray: (_) async => '',
     );
     Future<bool> save(bool confirm) => service.save(
       original: original,
