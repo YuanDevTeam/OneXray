@@ -405,6 +405,12 @@ Map<String, dynamic> _proxy(String tag) => {
   },
 };
 
+Map<String, dynamic> _flatProxy(String tag) => {
+  'tag': tag,
+  'protocol': 'socks',
+  'settings': {'address': '127.0.0.1', 'port': 1080},
+};
+
 Map<String, dynamic> _profile(String name, List<String> tags) => {
   'remarks': name,
   'routing': {
@@ -455,7 +461,7 @@ void _expectCaches(
   expect(full.map(_saved), unorderedEquals(profiles));
   expect(
     ordinary.map((row) => (_saved(row)['outbounds'] as List).single),
-    unorderedEquals(proxyTags.map(_proxy)),
+    unorderedEquals(proxyTags.map(_flatProxy)),
   );
 }
 

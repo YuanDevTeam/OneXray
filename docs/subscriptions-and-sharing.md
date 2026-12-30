@@ -65,13 +65,13 @@ App 的 Smart/Custom、智能选路和 LAN 共享偏好保留，切回 App 管�
 完整对象先应用 App 入口与系统出站适配，再交给 libXray 校验；数组中的非对象项、无法适配或校验失败的配置逐项跳过，继续处理其它项。
 每项按完整配置保留或跳过，不拆删其中的出站、路由或链路来修补配置；全部失败时保留首个校验错误。
 不转换 Sing-box 配置；空数组按无配置处理。
-Generic 来源仅含 `outbounds` 的普通 JSON 继续旧节点解析路径；有其它根字段的完整候选校验失败不降级为普通节点。
+Generic 来源仅含 `outbounds` 的普通 JSON 以及 SIP008 Shadowsocks JSON（`{"servers":[...]}` 或对象数组）继续普通节点解析路径；有其它根字段的完整候选校验失败不降级为普通节点。
 协议、算法等内核语义交给 libXray，不在 App 维护第二套 Core schema。
 
 完整对象不经过普通分享字段投影；outbounds 顺序/tag、链路、routing、DNS、balancers、observatory、mux 及未知扩展字段
 保存在同一完整 Map。名称从 remarks/name/来源名加序号取得，存于行元数据，不为名称校验向源对象添加字段。
-保存校验在深副本上应用与运行相同的 `RemnawaveAdapter` 和共享 VPN 适配，按需复用或补充入口、系统出站及 DNS 规则，
-再使用 Raw 校验投影和串行 `testXray`。本机隧道 DNS 缺省只在运行编译时补齐，不写入订阅缓存。
+保存校验在深副本上应用与运行相同的 `RemnawaveAdapter` 和共享 VPN 适配（含将单元素旧版 `settings.vnext[0]`/`settings.servers[0]` 扁平化为 Xray-core v26 `settings`），按需复用或补充入口、系统出站及 DNS 规则，
+再使用 Raw 校验投影和串行 `testXray`。完整配置行保留原始 JSON，派生的独立普通 outbound 缓存按扁平化后的 v26 `settings` 写入。本机隧道 DNS 缺省只在运行编译时补齐，不写入订阅缓存。
 适配后的配置由 libXray 判断有效性，
 列表和选择不再以原始 `outbounds` 是否非空重复拒绝已导入配置，仅保留来源、资产及 JSON 可读取要求；
 全部条目处理完后，只提交通过校验的完整配置及其派生节点两类缓存。当前方式无可用条目或校验服务抛出异常时不替换旧缓存。

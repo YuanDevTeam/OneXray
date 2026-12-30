@@ -268,7 +268,7 @@ DNS 无法按进程分流，且 macOS／Linux 进程扫描开销、系统 XPC／
 
 ## 完整配置的 VPN 适配
 
-个人 Raw 与提供方完整配置在深副本上共用 `VpnConfigAdapter`，补齐 VPN 入口与 DNS 链路。
+个人 Raw 与提供方完整配置在深副本上共用 `VpnConfigAdapter`，补齐 VPN 入口与 DNS 链路，并将单元素旧版出站 `settings.vnext[0]`（VLESS/VMess）与 `settings.servers[0]`（Trojan/Shadowsocks/SOCKS/HTTP）扁平化为 Xray-core v26 `settings`；多元素数组、畸形容器或与扁平字段冲突的旧字段保持原样交由 libXray 报错，持久化原文不改写。已有普通节点在运行编译、校验与测速深副本上应用同一扁平化兼容。
 高级模板不使用这套补充；普通模式继续按自身 DNS 与路由设置编译。
 已有节点、首出站、代理链、业务规则、balancer、observatory 和显式 DNS 保持原有语义，新增辅助出站追加到末尾。
 

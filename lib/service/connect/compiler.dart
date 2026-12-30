@@ -24,6 +24,7 @@ import 'package:onexray/service/shared/xray/runtime_outbounds.dart';
 import 'package:onexray/service/shared/xray/fake_dns.dart';
 import 'package:onexray/service/shared/xray/fragment.dart';
 import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
+import 'package:onexray/service/shared/xray/legacy_outbound.dart';
 import 'package:onexray/service/shared/xray/provider_geodata.dart';
 import 'package:onexray/service/shared/xray/remnawave.dart';
 import 'package:onexray/service/shared/xray/vpn_config.dart';
@@ -652,6 +653,7 @@ class ConnectionCompiler {
 
   static Map<String, dynamic> _node(ResolvedServer node, String tag) {
     final outbound = node.outbound;
+    LegacyOutboundCompatibility.normalizeOutboundInPlace(outbound);
     if (outboundDialerProxy(outbound)?.isNotEmpty == true ||
         outboundProxyTag(outbound)?.isNotEmpty == true) {
       throw const FormatException(

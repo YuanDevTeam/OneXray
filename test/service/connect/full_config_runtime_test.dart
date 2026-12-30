@@ -424,6 +424,99 @@ void main() {
       ];
     expect(() => _compile(collision), throwsFormatException);
   });
+
+  test('provider, raw, and normal runtime compilation flatten legacy vnext/servers without mutating sources', () {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    final legacyComplete = <String, dynamic>{
+      'remarks': 'Legacy complete',
+      'dns': {
+        'servers': ['1.1.1.1'],
+      },
+      'outbounds': [
+        {
+          'tag': 'proxy-nl-via-ru-vds16',
+          'protocol': 'vless',
+          'settings': {
+            'vnext': [
+              {
+                'address': 'nl.example.test',
+                'port': 443,
+                'users': [
+                  {'id': uuid, 'encryption': 'none'},
+                ],
+              },
+            ],
+          },
+          'streamSettings': {
+            'sockopt': {'dialerProxy': 'ru-vds16'},
+          },
+        },
+        {
+          'tag': 'ru-vds16',
+          'protocol': 'shadowsocks',
+          'settings': {
+            'servers': [
+              {
+                'address': 'ru.example.test',
+                'port': 8388,
+                'method': 'aes-256-gcm',
+                'password': 'pw',
+              },
+            ],
+          },
+        },
+        {'tag': 'direct', 'protocol': 'freedom'},
+      ],
+    };
+    final before = jsonEncode(legacyComplete);
+
+    for (final provider in [false, true]) {
+      final compiled = _compile(legacyComplete, provider: provider);
+      final outbounds = compiled.config['outbounds'] as List;
+      expect(outbounds[0]['settings'], {
+        'address': 'nl.example.test',
+        'port': 443,
+        'id': uuid,
+        'encryption': 'none',
+      });
+      expect(outbounds[1]['settings'], {
+        'address': 'ru.example.test',
+        'port': 8388,
+        'method': 'aes-256-gcm',
+        'password': 'pw',
+      });
+    }
+    expect(jsonEncode(legacyComplete), before);
+
+    final legacyNode = <String, dynamic>{
+      'tag': 'Old saved node',
+      'protocol': 'vless',
+      'settings': {
+        'vnext': [
+          {
+            'address': 'saved.example.test',
+            'port': 443,
+            'users': [
+              {'id': uuid, 'encryption': 'none'},
+            ],
+          },
+        ],
+      },
+    };
+    final normalCompiled = ConnectionCompiler.compile(
+      settings: ConnectionSettings(trafficMode: TrafficMode.allVpn),
+      entries: [ResolvedServer(id: 1, sourceId: 0, outbound: legacyNode)],
+      regions: const RegionCatalog.empty(),
+      options: _options(),
+    );
+    expect(normalCompiled.config['outbounds'][0]['settings'], {
+      'address': 'saved.example.test',
+      'port': 443,
+      'id': uuid,
+      'encryption': 'none',
+    });
+    expect(legacyNode['settings'].containsKey('vnext'), isTrue);
+  });
 }
 
 void _fixture(String name, CompiledConnection compiled) {

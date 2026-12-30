@@ -34,11 +34,7 @@ void main() {
         {
           'tag': 'proxy',
           'protocol': 'socks',
-          'settings': {
-            'servers': [
-              {'address': '2001:db8::1', 'port': 1080},
-            ],
-          },
+          'settings': {'address': '2001:db8::1', 'port': 1080},
         },
         {
           'tag': 'direct',
@@ -115,11 +111,7 @@ void main() {
         {
           'tag': 'proxy',
           'protocol': 'socks',
-          'settings': {
-            'servers': [
-              {'address': 'node.test', 'port': 1080},
-            ],
-          },
+          'settings': {'address': 'node.test', 'port': 1080},
         },
       ],
     };
