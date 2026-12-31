@@ -1,5 +1,6 @@
 import 'package:onexray/core/pigeon/host_api.dart';
 import 'package:onexray/core/tools/json.dart';
+import 'package:onexray/service/shared/xray/legacy_outbound.dart';
 
 /// The standard-link projection must never mutate the stored outbound graph.
 final class StandardOutboundShareService {
@@ -14,6 +15,8 @@ final class StandardOutboundShareService {
     final socks = copy['protocol'] == 'socks';
     if (socks) {
       _prepareSocks(copy);
+    } else {
+      LegacyOutboundCompatibility.normalizeOutboundInPlace(copy);
     }
     final result = await _encoder({
       'outbounds': [copy],

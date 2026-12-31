@@ -6,6 +6,7 @@ import 'package:onexray/pages/shared/widgets/dns_text_field.dart';
 import 'package:onexray/pages/shared/widgets/menu_picker.dart';
 import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/font.dart';
+import 'package:onexray/pages/theme/layout.dart';
 import 'package:onexray/service/connect/routing/direct_dns_presets.dart';
 import 'package:onexray/service/connect/routing/options.dart';
 import 'package:onexray/pages/shared/widgets/app_switch.dart';
@@ -171,7 +172,7 @@ class RoutingDnsSettingsForm extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: palette.secondary.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadii.control),
                 border: Border.all(color: palette.border),
               ),
               child: Column(
@@ -186,6 +187,7 @@ class RoutingDnsSettingsForm extends StatelessWidget {
                   ),
                   Text(
                     preset.addressesSummary,
+                    textDirection: TextDirection.ltr,
                     style: AppTypography.rowValue.copyWith(
                       color: palette.foreground,
                     ),

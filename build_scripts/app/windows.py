@@ -85,8 +85,11 @@ class WindowsBuilder(Builder):
             raise ValueError("ONEXRAY_VOLE_SHA256 must be a 64-character SHA-256 hex digest")
         return normalized
 
+    def vole_archive_name(self) -> str:
+        return f"vole-ffi-windows-uwp-{self.package_architecture}.zip"
+
     def vole_download_url(self) -> str:
-        name = f"vole-ffi-windows-uwp-{self.package_architecture}.zip"
+        name = self.vole_archive_name()
         if self.vole_tag:
             return f"{_VOLE_RELEASES_URL}/download/{self.vole_tag}/{name}"
         return f"{_VOLE_RELEASES_URL}/latest/download/{name}"
@@ -111,7 +114,7 @@ class WindowsBuilder(Builder):
             )
 
     def install_vole(self):
-        name = f"vole-ffi-windows-uwp-{self.package_architecture}.zip"
+        name = self.vole_archive_name()
         with TemporaryDirectory() as directory:
             archive = Path(directory) / name
             download_file(self.vole_download_url(), str(archive))

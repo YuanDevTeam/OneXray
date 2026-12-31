@@ -159,4 +159,61 @@ void main() {
       expect(await service.encode(source), output);
     },
   );
+
+  test('legacy non-SOCKS outbounds flatten single-entry vnext/servers on a share-only copy', () async {
+    final cases = <Map<String, dynamic>>[
+      {
+        'tag': 'Legacy VLESS',
+        'protocol': 'vless',
+        'settings': {
+          'vnext': [
+            {
+              'address': 'vless.example.test',
+              'port': 443,
+              'users': [
+                {
+                  'id': '11111111-1111-4111-8111-111111111111',
+                  'encryption': 'none',
+                  'flow': 'xtls-rprx-vision',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        'tag': 'Legacy Trojan',
+        'protocol': 'trojan',
+        'settings': {
+          'servers': [
+            {
+              'address': 'trojan.example.test',
+              'port': 443,
+              'password': 'secret',
+            },
+          ],
+        },
+      },
+    ];
+    for (final source in cases) {
+      final before = jsonEncode(source);
+      final service = StandardOutboundShareService(
+        encoder: (json) async {
+          final outbound =
+              (json['outbounds'] as List).single as Map<String, dynamic>;
+          final settings = outbound['settings'] as Map<String, dynamic>;
+          expect(settings.containsKey('vnext'), isFalse);
+          expect(settings.containsKey('servers'), isFalse);
+          expect(settings['port'], 443);
+          expect(settings['address'], isA<String>());
+          return '${source['protocol']}://encoded.example.test:443';
+        },
+      );
+      expect(
+        await service.encode(source),
+        '${source['protocol']}://encoded.example.test:443',
+      );
+      expect(jsonEncode(source), before);
+    }
+  });
 }

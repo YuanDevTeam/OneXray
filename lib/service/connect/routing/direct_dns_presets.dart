@@ -16,8 +16,6 @@ final class DirectDnsPreset {
     required this.resolvers,
   });
 
-  String get primaryAddress => resolvers.first.address;
-
   String get addressesSummary =>
       resolvers.map((resolver) => resolver.address).join(', ');
 }

@@ -114,7 +114,7 @@ App 设置 250 ms 竞速延迟，其余竞速参数由 Core 管理；关闭开�
 运行副本只修改实际打开物理 socket 的代理出站，不改 TLS SNI、HTTP Host 或存储中的节点原文。
 代理链的后续节点继续由上游代理解析，策略落在物理接入；使用 Fragment 时落到最终辅助出站。
 XHTTP 独立下载按实际生效的配置对象处理自己的地址与 socket，`extra` 替换和 `penetrate` 继承沿用 Core 语义；
-XDrive fronting 使用实际物理地址；Google Drive 和 S3 的端点见 [XDrive](#xdrive)。
+XDrive fronting 使用实际物理地址；Google Drive、S3 和 DB 的端点见 [XDrive](#xdrive)。
 普通 direct 出站和无物理拨号的中间链不统一覆盖。
 WireGuard 使用 `peers[].endpoint` 的 host，保留其端口、本机隧道地址与 `remoteDNS`。
 Core 在发送 UDP 前使用 WireGuard 自身的 socket 策略本地解析 peer，即使通过代理链也应用地址族策略与引导 DNS；

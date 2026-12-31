@@ -421,6 +421,12 @@ void main() {
       final l = AppLocalizations.of(
         tester.element(find.byType(RoutingSelectionSettingsForm)),
       )!;
+      expect(
+        tester
+            .widget<Text>(find.text('tcp://223.5.5.5, tcp://223.6.6.6'))
+            .textDirection,
+        TextDirection.ltr,
+      );
       expect(find.text(l.routingSelectionSingleHint), findsOneWidget);
       await tester.ensureVisible(find.text(l.routingSelectionProbeSettings));
       await tester.tap(find.text(l.routingSelectionProbeSettings));
