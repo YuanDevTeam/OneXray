@@ -1,5 +1,4 @@
 import 'package:onexray/core/pigeon/host_api.dart';
-import 'package:onexray/core/tools/json.dart';
 import 'package:onexray/service/shared/xray/legacy_outbound.dart';
 
 /// The standard-link projection must never mutate the stored outbound graph.
@@ -11,9 +10,11 @@ final class StandardOutboundShareService {
   final Future<String> Function(Map<String, dynamic>) _encoder;
 
   Future<String> encode(Map<String, dynamic> outbound) async {
-    final copy = JsonTool.copyMap(outbound);
-    LegacyOutboundCompatibility.normalizeOutboundInPlace(copy);
+    final copy = LegacyOutboundCompatibility.normalizeOutbound(outbound);
     final socks = _isSocks(copy);
+    if (LegacyOutboundCompatibility.hasResidualLegacyContainer(copy)) {
+      throw socks ? _unsupportedSocks : _unsupportedLegacy;
+    }
     if (socks) {
       _validateSocksSettings(copy);
     }
@@ -82,6 +83,10 @@ final class StandardOutboundShareService {
   }
 
   static final _invalidHost = RegExp(r'[\s<>\x00-\x1f\x7f]');
+  static const _unsupportedLegacy = FormatException(
+    'This outbound configuration cannot be represented as a standard link. '
+    'Use the OneXray link to preserve the configuration.',
+  );
   static const _unsupportedSocks = FormatException(
     'This SOCKS configuration cannot be represented as a standard link. '
     'Use the OneXray link to preserve the configuration.',

@@ -80,15 +80,32 @@ abstract final class LegacyOutboundCompatibility {
     }
   }
 
+  /// Returns true when a normalized outbound still carries a legacy
+  /// `settings.vnext` (VLESS/VMess) or `settings.servers`
+  /// (Trojan/Shadowsocks/SOCKS/HTTP) field, which Xray-core v26 rejects.
+  static bool hasResidualLegacyContainer(Map<String, dynamic> outbound) {
+    final protocol = _lookupStringFold(outbound, 'protocol')?.toLowerCase();
+    if (protocol == null || protocol.isEmpty) return false;
+    final settings = _lookupObjectFold(outbound, 'settings');
+    if (settings == null) return false;
+    return switch (protocol) {
+      'vless' || 'vmess' => _findKeyFold(settings, 'vnext') != null,
+      'trojan' ||
+      'shadowsocks' ||
+      'socks' ||
+      'http' => _findKeyFold(settings, 'servers') != null,
+      _ => false,
+    };
+  }
+
   static final _asciiDigits = RegExp(r'^[0-9]+$');
 
   static void _normalizeVnext(
     Map<String, dynamic> settings,
     List<String> userFields,
   ) {
-    final extracted = _extractSingleEntry(settings, 'vnext');
-    if (extracted == null) return;
-    final entry = extracted;
+    final entry = _extractSingleEntry(settings, 'vnext');
+    if (entry == null) return;
 
     final rawUsers = _lookupValueFold(entry, 'users');
     if (rawUsers is! List || rawUsers.length != 1) return;
@@ -184,21 +201,16 @@ abstract final class LegacyOutboundCompatibility {
     final portKey = _findKeyFold(source, 'port');
     if (portKey != null && source[portKey] != null) {
       final rawPort = source[portKey];
-      _setCanonicalField(target, 'port', _parsePort(rawPort) ?? rawPort);
+      _setCanonicalField(target, 'port', _parsePortString(rawPort) ?? rawPort);
     }
   }
 
-  static int? _parsePort(Object? value) {
-    if (value is int) {
-      return value >= 1 && value <= 65535 ? value : null;
-    }
-    if (value is String) {
-      final trimmed = value.trim();
-      if (!_asciiDigits.hasMatch(trimmed)) return null;
-      final parsed = int.tryParse(trimmed);
-      return parsed != null && parsed >= 1 && parsed <= 65535 ? parsed : null;
-    }
-    return null;
+  static int? _parsePortString(Object? value) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    if (!_asciiDigits.hasMatch(trimmed)) return null;
+    final parsed = int.tryParse(trimmed);
+    return parsed != null && parsed >= 1 && parsed <= 65535 ? parsed : null;
   }
 
   static void _deleteKeysFold(Map<String, dynamic> object, String target) {

@@ -55,26 +55,49 @@ void main() {
     );
   }
 
+  test('flat SOCKS fields with residual legacy servers are rejected instead of exporting', () async {
+    final source = <String, dynamic>{
+      'protocol': 'socks',
+      'settings': {
+        'address': 'flat.example.test',
+        'port': 1080,
+        'user': 'flat-user',
+        'pass': 'flat-password',
+        'servers': [
+          {'address': 'ignored-a.example.test', 'port': 1},
+          {'address': 'ignored-b.example.test', 'port': 2},
+        ],
+      },
+    };
+    final before = jsonEncode(source);
+    final service = StandardOutboundShareService(
+      encoder: (_) async =>
+          fail('Conflicting flat and legacy SOCKS must not encode'),
+    );
+    await expectLater(service.encode(source), throwsFormatException);
+    expect(jsonEncode(source), before);
+  });
+
   test(
-    'flat SOCKS fields retain Core precedence over legacy servers',
+    'flat SOCKS with null legacy servers strips null and exports cleanly',
     () async {
       final source = <String, dynamic>{
         'protocol': 'socks',
         'settings': {
           'address': 'flat.example.test',
           'port': 1080,
-          'user': 'flat-user',
-          'pass': 'flat-password',
-          'servers': [
-            {'address': 'ignored-a.example.test', 'port': 1},
-            {'address': 'ignored-b.example.test', 'port': 2},
-          ],
+          'servers': null,
         },
       };
       final before = jsonEncode(source);
       final service = StandardOutboundShareService(
         encoder: (json) async {
-          expect((json['outbounds'] as List).single, source);
+          final outbound =
+              (json['outbounds'] as List).single as Map<String, dynamic>;
+          expect(outbound['settings'], {
+            'address': 'flat.example.test',
+            'port': 1080,
+          });
           return 'socks://flat.example.test:1080';
         },
       );
@@ -279,6 +302,98 @@ void main() {
           service.encode({'protocol': 'socks', 'settings': settings}),
           throwsFormatException,
         );
+      },
+    );
+  }
+
+  for (final outbound in <Map<String, dynamic>>[
+    {
+      'protocol': 'vless',
+      'settings': {
+        'address': 'flat.example.test',
+        'port': 443,
+        'id': '11111111-1111-4111-8111-111111111111',
+        'encryption': 'none',
+        'vnext': [
+          {
+            'address': 'legacy.example.test',
+            'port': 443,
+            'users': [
+              {'id': '11111111-1111-4111-8111-111111111111'},
+            ],
+          },
+        ],
+      },
+    },
+    {
+      'protocol': 'vmess',
+      'settings': {
+        'address': 'flat.example.test',
+        'port': 443,
+        'id': '11111111-1111-4111-8111-111111111111',
+        'vnext': [
+          {
+            'address': 'a.example.test',
+            'port': 443,
+            'users': [
+              {'id': '11111111-1111-4111-8111-111111111111'},
+            ],
+          },
+          {
+            'address': 'b.example.test',
+            'port': 443,
+            'users': [
+              {'id': '11111111-1111-4111-8111-111111111111'},
+            ],
+          },
+        ],
+      },
+    },
+    {
+      'protocol': 'trojan',
+      'settings': {
+        'address': 'flat.example.test',
+        'port': 443,
+        'password': 'secret',
+        'servers': [
+          {'address': 'legacy.example.test', 'port': 443, 'password': 'other'},
+        ],
+      },
+    },
+    {
+      'Protocol': 'Shadowsocks',
+      'Settings': {
+        'address': 'flat.example.test',
+        'port': 8388,
+        'method': 'aes-256-gcm',
+        'password': 'secret',
+        'Servers': [
+          {
+            'address': 'a.example.test',
+            'port': 8388,
+            'method': 'aes-256-gcm',
+            'password': 'p1',
+          },
+          {
+            'address': 'b.example.test',
+            'port': 8388,
+            'method': 'aes-256-gcm',
+            'password': 'p2',
+          },
+        ],
+      },
+    },
+  ]) {
+    test(
+      'conflicting or multi-entry legacy ${outbound['protocol'] ?? outbound['Protocol']} config is rejected',
+      () async {
+        final before = jsonEncode(outbound);
+        final service = StandardOutboundShareService(
+          encoder: (_) async =>
+              fail('Conflicting or multi-entry legacy config must not encode'),
+        );
+        await expectLater(service.encode(outbound), throwsFormatException);
+        expect(jsonEncode(outbound), before);
       },
     );
   }

@@ -354,5 +354,51 @@ void main() {
       LegacyOutboundCompatibility.normalizeOutbound(conflicting),
       conflicting,
     );
+    expect(
+      LegacyOutboundCompatibility.hasResidualLegacyContainer(
+        LegacyOutboundCompatibility.normalizeOutbound(multiUsers),
+      ),
+      isTrue,
+    );
+    expect(
+      LegacyOutboundCompatibility.hasResidualLegacyContainer(
+        LegacyOutboundCompatibility.normalizeOutbound(multiServers),
+      ),
+      isTrue,
+    );
+    expect(
+      LegacyOutboundCompatibility.hasResidualLegacyContainer(
+        LegacyOutboundCompatibility.normalizeOutbound(multiSocksUsers),
+      ),
+      isTrue,
+    );
+    expect(
+      LegacyOutboundCompatibility.hasResidualLegacyContainer(
+        LegacyOutboundCompatibility.normalizeOutbound(conflicting),
+      ),
+      isTrue,
+    );
+    expect(
+      LegacyOutboundCompatibility.hasResidualLegacyContainer(
+        LegacyOutboundCompatibility.normalizeOutbound({
+          'Protocol': 'VLESS',
+          'Settings': {'Vnext': 'malformed'},
+        }),
+      ),
+      isTrue,
+    );
+    expect(
+      LegacyOutboundCompatibility.hasResidualLegacyContainer(
+        LegacyOutboundCompatibility.normalizeOutbound({
+          'protocol': 'socks',
+          'settings': {
+            'address': 'flat.example.test',
+            'port': 1080,
+            'servers': null,
+          },
+        }),
+      ),
+      isFalse,
+    );
   });
 }
