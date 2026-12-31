@@ -216,4 +216,40 @@ void main() {
       expect(jsonEncode(source), before);
     }
   });
+
+  test('legacy SOCKS handles case-insensitive protocol/keys, string port, and empty flat address', () async {
+    final source = <String, dynamic>{
+      'tag': 'Legacy SOCKS Edge',
+      'protocol': 'SOCKS',
+      'settings': {
+        'address': '',
+        'Servers': [
+          {
+            'Address': '127.0.0.1',
+            'Port': '18080',
+            'Users': [
+              {'User': 'qa-user', 'Pass': 'qa-password'},
+            ],
+          },
+        ],
+      },
+    };
+    final before = jsonEncode(source);
+    final service = StandardOutboundShareService(
+      encoder: (json) async {
+        final outbound =
+            (json['outbounds'] as List).single as Map<String, dynamic>;
+        expect(outbound['settings'], {
+          'address': '127.0.0.1',
+          'port': 18080,
+          'user': 'qa-user',
+          'pass': 'qa-password',
+        });
+        return 'socks://cWEtdXNlcjpxYS1wYXNzd29yZA==@127.0.0.1:18080#Legacy';
+      },
+    );
+    final result = await service.encode(source);
+    expect(Uri.parse(result).port, 18080);
+    expect(jsonEncode(source), before);
+  });
 }

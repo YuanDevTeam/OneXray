@@ -12,11 +12,10 @@ final class StandardOutboundShareService {
 
   Future<String> encode(Map<String, dynamic> outbound) async {
     final copy = JsonTool.copyMap(outbound);
-    final socks = copy['protocol'] == 'socks';
+    LegacyOutboundCompatibility.normalizeOutboundInPlace(copy);
+    final socks = _isSocks(copy);
     if (socks) {
       _prepareSocks(copy);
-    } else {
-      LegacyOutboundCompatibility.normalizeOutboundInPlace(copy);
     }
     final result = await _encoder({
       'outbounds': [copy],
@@ -25,6 +24,16 @@ final class StandardOutboundShareService {
       _validateSocksLink(result);
     }
     return result;
+  }
+
+  static bool _isSocks(Map<String, dynamic> outbound) {
+    for (final entry in outbound.entries) {
+      if (entry.key.toLowerCase() == 'protocol') {
+        return entry.value is String &&
+            (entry.value as String).toLowerCase() == 'socks';
+      }
+    }
+    return false;
   }
 
   static void _prepareSocks(Map<String, dynamic> outbound) {
