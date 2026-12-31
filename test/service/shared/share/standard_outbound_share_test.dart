@@ -217,11 +217,11 @@ void main() {
     }
   });
 
-  test('legacy SOCKS handles case-insensitive protocol/keys, string port, and empty flat address', () async {
+  test('legacy SOCKS handles case-insensitive protocol/settings/keys, string port, and empty flat address', () async {
     final source = <String, dynamic>{
       'tag': 'Legacy SOCKS Edge',
-      'protocol': 'SOCKS',
-      'settings': {
+      'Protocol': 'SOCKS',
+      'Settings': {
         'address': '',
         'Servers': [
           {
@@ -239,7 +239,7 @@ void main() {
       encoder: (json) async {
         final outbound =
             (json['outbounds'] as List).single as Map<String, dynamic>;
-        expect(outbound['settings'], {
+        expect(outbound['Settings'], {
           'address': '127.0.0.1',
           'port': 18080,
           'user': 'qa-user',
@@ -252,4 +252,34 @@ void main() {
     expect(Uri.parse(result).port, 18080);
     expect(jsonEncode(source), before);
   });
+
+  for (final settings in [
+    {
+      'port': 9999,
+      'servers': [
+        {'address': '127.0.0.1', 'port': 18080},
+      ],
+    },
+    {
+      'user': 'flat-user',
+      'pass': 'flat-pass',
+      'servers': [
+        {'address': '127.0.0.1', 'port': 18080},
+      ],
+    },
+  ]) {
+    test(
+      'conflicting flat SOCKS fields and legacy servers are rejected: $settings',
+      () async {
+        final service = StandardOutboundShareService(
+          encoder: (_) async =>
+              fail('Conflicting SOCKS config must not encode'),
+        );
+        await expectLater(
+          service.encode({'protocol': 'socks', 'settings': settings}),
+          throwsFormatException,
+        );
+      },
+    );
+  }
 }
