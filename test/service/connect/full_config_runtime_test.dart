@@ -7,6 +7,7 @@ import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/routing/custom/advanced.dart';
 import 'package:onexray/service/connect/routing/region_catalog.dart';
 import 'package:onexray/service/connect/settings.dart';
+import 'package:onexray/service/shared/xray/provider_geodata.dart';
 import 'package:onexray/service/shared/xray/vpn_config.dart';
 import 'package:onexray/service/shared/xray/validation.dart';
 
@@ -516,6 +517,63 @@ void main() {
       'encryption': 'none',
     });
     expect(legacyNode['settings'].containsKey('vnext'), isTrue);
+  });
+
+  test('Provider GeoData rewrites flattened legacy VLESS reverse sniffing during runtime compile', () {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    final siteFile =
+        'onexray-provider-geosite-${List.filled(64, 'b').join()}.dat';
+    final source = <String, dynamic>{
+      'outbounds': [
+        {
+          'tag': 'proxy-vless',
+          'protocol': 'vless',
+          'settings': {
+            'vnext': [
+              {
+                'address': 'vless.example.test',
+                'port': 443,
+                'users': [
+                  {
+                    'id': uuid,
+                    'encryption': 'none',
+                    'reverse': {
+                      'tag': 'rev-portal',
+                      'sniffing': {
+                        'enabled': true,
+                        'domainsExcluded': ['geosite:private'],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        {'tag': 'direct', 'protocol': 'freedom'},
+      ],
+    };
+    final before = jsonEncode(source);
+    final compiled = ConnectionCompiler.compile(
+      settings: ConnectionSettings(selection: const ServerSelection.server(99)),
+      entries: const [],
+      profile: ResolvedProfile(
+        id: 99,
+        sourceId: 7,
+        name: 'Provider',
+        config: source,
+        geoData: ProviderGeoDataBinding(geoSiteFile: siteFile),
+      ),
+      regions: const RegionCatalog.empty(),
+      options: _options(),
+    );
+    final proxy = (compiled.config['outbounds'] as List).cast<Map>().firstWhere(
+      (outbound) => outbound['tag'] == 'proxy-vless',
+    );
+    expect(proxy['settings']['reverse']['sniffing']['domainsExcluded'], [
+      'ext:$siteFile:private',
+    ]);
+    expect(jsonEncode(source), before);
   });
 }
 

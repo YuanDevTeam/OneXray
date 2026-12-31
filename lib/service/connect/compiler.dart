@@ -68,8 +68,10 @@ class ResolvedProfile {
   String get type => CoreConfigType.Remnawave.name;
   Map<String, dynamic> get config => JsonTool.copyMap(_config);
 
-  Map<String, dynamic> adaptedConfig() =>
-      RemnawaveAdapter.adapt(geoData?.apply(_config) ?? _config);
+  Map<String, dynamic> adaptedConfig() {
+    final adapted = RemnawaveAdapter.adapt(_config);
+    return geoData?.apply(adapted) ?? adapted;
+  }
 
   Map<String, GeoDataType> get geoDataDependencies => {
     ?geoData?.geoIpFile: GeoDataType.ip,

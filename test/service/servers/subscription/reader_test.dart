@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
+import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
 import 'package:onexray/service/servers/subscription/reader.dart';
+import 'package:onexray/service/shared/xray/provider_geodata.dart';
 
 const _input = SubscriptionInput(
   name: 'Source',
@@ -840,4 +842,98 @@ void main() {
       }
     },
   );
+
+  test('Provider GeoData rewrites legacy VLESS vnext reverse sniffing after flattening', () async {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    final siteFile =
+        'onexray-provider-geosite-${List.filled(64, 'b').join()}.dat';
+    const siteUrl = 'https://assets.example/provider-site.dat';
+    final source = <String, dynamic>{
+      'remarks': 'Legacy VLESS Reverse',
+      'outbounds': [
+        {
+          'tag': 'proxy-vless',
+          'protocol': 'vless',
+          'settings': {
+            'vnext': [
+              {
+                'address': 'vless.example.test',
+                'port': 443,
+                'users': [
+                  {
+                    'id': uuid,
+                    'encryption': 'none',
+                    'reverse': {
+                      'tag': 'rev-portal',
+                      'sniffing': {
+                        'enabled': true,
+                        'domainsExcluded': ['geosite:private'],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        {'tag': 'direct', 'protocol': 'freedom'},
+      ],
+    };
+    final before = jsonEncode(source);
+    final routing = base64Encode(
+      utf8.encode(jsonEncode({'Geositeurl': siteUrl})),
+    );
+    Map<String, dynamic>? validated;
+    final reader = SubscriptionConfigurationReader(
+      geoData: _StubProviderGeoDataService(
+        ProviderGeoDataBinding(geoSiteFile: siteFile, geoSiteUrl: siteUrl),
+      ),
+      decode: (text, {ageSecretKey}) async => text,
+      validate: (text) async {
+        validated = jsonDecode(text) as Map<String, dynamic>;
+        return '';
+      },
+      readNodes: (_) async =>
+          throw StateError('Complete JSON reached the node parser'),
+    );
+    final result = await reader.readAndSave(
+      before,
+      const SubscriptionInput(
+        name: 'Provider',
+        url: 'https://example.com/sub',
+        mode: SubscriptionMode.providerManaged,
+      ),
+      routingHeaders: ['happ://routing/onadd/$routing'],
+      save: (value) async => value,
+      committed: (_) => true,
+    );
+    final proxy = (validated!['outbounds'] as List).cast<Map>().firstWhere(
+      (outbound) => outbound['tag'] == 'proxy-vless',
+    );
+    expect(proxy['settings']['reverse']['sniffing']['domainsExcluded'], [
+      'ext:$siteFile:private',
+    ]);
+    final providerRow = result.rows.singleWhere(
+      (row) => row.type.value == CoreConfigType.Remnawave.name,
+    );
+    expect(_saved(providerRow), source);
+    expect(jsonEncode(source), before);
+  });
+}
+
+final class _StubProviderGeoDataService extends Fake implements GeoDataService {
+  _StubProviderGeoDataService(this.binding);
+
+  final ProviderGeoDataBinding binding;
+
+  @override
+  Future<T> withFiles<T>(Future<T> Function() action) => action();
+
+  @override
+  Future<T> withProviderAssets<T>(
+    ProviderGeoDataUrls urls, {
+    required String scope,
+    required Future<T> Function(ProviderGeoDataBinding binding) action,
+    required bool Function(T result) committed,
+  }) => action(binding);
 }

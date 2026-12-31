@@ -207,15 +207,14 @@ class SubscriptionConfigurationReader {
         final String validation;
         final List<CoreConfigCompanion> configRows;
         try {
-          final adapted = RemnawaveAdapter.adapt(
-            binding?.apply(config) ?? config,
-          );
-          validation = XrayValidation.full(adapted);
+          final adapted = RemnawaveAdapter.adapt(config);
+          final bound = binding?.apply(adapted) ?? adapted;
+          validation = XrayValidation.full(bound);
           if (config.keys.any(_xrayConfigKeys.contains)) {
             hasStructuralConfig = true;
           }
           if (binding == null) {
-            const ProviderGeoDataBinding().requireInScope(adapted, validation);
+            const ProviderGeoDataBinding().requireInScope(bound, validation);
           }
           configRows = _configurationRows(
             config,
