@@ -63,11 +63,7 @@ Map<String, dynamic> _$WindowsPackageEnvironmentToJson(
 WindowsVpnProfileState _$WindowsVpnProfileStateFromJson(
   Map<String, dynamic> json,
 ) {
-  $checkKeys(
-    json,
-    allowedKeys: const ['status', 'snapshotToken'],
-    requiredKeys: const ['snapshotToken'],
-  );
+  $checkKeys(json, requiredKeys: const ['snapshotToken']);
   return WindowsVpnProfileState(
     $enumDecode(_$WindowsVpnStatusEnumMap, json['status']),
     json['snapshotToken'] as String?,

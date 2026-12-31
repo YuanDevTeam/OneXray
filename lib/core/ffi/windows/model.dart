@@ -65,7 +65,7 @@ final class WindowsPackageEnvironment {
   Map<String, dynamic> toJson() => _$WindowsPackageEnvironmentToJson(this);
 }
 
-@JsonSerializable(disallowUnrecognizedKeys: true)
+@JsonSerializable()
 final class WindowsVpnProfileState {
   final WindowsVpnStatus status;
   @JsonKey(required: true)
