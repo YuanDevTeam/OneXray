@@ -421,11 +421,19 @@ void main() {
       final l = AppLocalizations.of(
         tester.element(find.byType(RoutingSelectionSettingsForm)),
       )!;
+      final addressFinder = find.text('tcp://223.5.5.5, tcp://223.6.6.6');
+      final addressText = tester.widget<Text>(addressFinder);
+      final ambientDirection = Directionality.of(tester.element(addressFinder));
       expect(
-        tester
-            .widget<Text>(find.text('tcp://223.5.5.5, tcp://223.6.6.6'))
-            .textDirection,
-        TextDirection.ltr,
+        ambientDirection,
+        locale.languageCode == 'fa' ? TextDirection.rtl : TextDirection.ltr,
+      );
+      expect(addressText.textDirection, TextDirection.ltr);
+      expect(
+        addressText.textAlign,
+        ambientDirection == TextDirection.rtl
+            ? TextAlign.right
+            : TextAlign.left,
       );
       expect(find.text(l.routingSelectionSingleHint), findsOneWidget);
       await tester.ensureVisible(find.text(l.routingSelectionProbeSettings));

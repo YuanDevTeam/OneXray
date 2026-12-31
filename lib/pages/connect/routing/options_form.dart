@@ -189,14 +189,14 @@ class RoutingDnsSettingsForm extends StatelessWidget {
                       color: palette.foreground,
                     ),
                   ),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      preset.addressesSummary,
-                      textDirection: TextDirection.ltr,
-                      style: AppTypography.rowValue.copyWith(
-                        color: palette.foreground,
-                      ),
+                  Text(
+                    preset.addressesSummary,
+                    textDirection: TextDirection.ltr,
+                    textAlign: Directionality.of(context) == TextDirection.rtl
+                        ? TextAlign.right
+                        : TextAlign.left,
+                    style: AppTypography.rowValue.copyWith(
+                      color: palette.foreground,
                     ),
                   ),
                 ],
