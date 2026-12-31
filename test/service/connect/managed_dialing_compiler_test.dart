@@ -78,60 +78,64 @@ void main() {
     }
   });
 
-  test(
-    'managed S3 routes bootstrap storage hosts while preserving the node graph',
-    () {
-      for (final mode in TrafficMode.values) {
-        for (final pathStyle in <bool?>[null, true, false]) {
-          for (final ipv6 in [false, true]) {
-            final source = _s3(pathStyle: pathStyle);
-            final before = jsonEncode(source);
-            final entry = ResolvedServer(id: 1, sourceId: 0, outbound: source);
-            final config = ConnectionCompiler.compile(
-              settings: ConnectionSettings(
-                trafficMode: mode,
-                smart: SmartRoutingSettings(fakeDns: true),
+  test('managed S3 and DB routes bootstrap storage hosts while preserving the node graph', () {
+    for (final mode in TrafficMode.values) {
+      for (final (source, expectedHost) in [
+        (
+          _s3(endpoint: 'https://Storage.Example.:9443/tunnel'),
+          'storage.example',
+        ),
+        (
+          _s3(endpoint: 'https://tunnel.Storage.Example.:9443'),
+          'tunnel.storage.example',
+        ),
+        (_db(), 'db.example'),
+      ]) {
+        for (final ipv6 in [false, true]) {
+          final before = jsonEncode(source);
+          final entry = ResolvedServer(id: 1, sourceId: 0, outbound: source);
+          final config = ConnectionCompiler.compile(
+            settings: ConnectionSettings(
+              trafficMode: mode,
+              smart: SmartRoutingSettings(fakeDns: true),
+            ),
+            custom: mode == TrafficMode.custom
+                ? RoutingProfileState(name: 'Custom', fakeDns: true)
+                : null,
+            entries: [entry],
+            regions: catalog,
+            options: _options(
+              dialing: const ServerDialingSettings(
+                domainStrategy: ServerDomainStrategy.useIp,
+                happyEyeballs: true,
               ),
-              custom: mode == TrafficMode.custom
-                  ? RoutingProfileState(name: 'Custom', fakeDns: true)
-                  : null,
-              entries: [entry],
-              regions: catalog,
-              options: _options(
-                dialing: const ServerDialingSettings(
-                  domainStrategy: ServerDomainStrategy.useIp,
-                  happyEyeballs: true,
-                ),
-                ipv6: ipv6,
-              ),
-            ).config;
-            final outbound = _outbound(config, 'app-entry-0');
-            _expectBootstrap(config, [
-              pathStyle == false ? 'tunnel.storage.example' : 'storage.example',
-            ], ipv6: ipv6);
+              ipv6: ipv6,
+            ),
+          ).config;
+          final outbound = _outbound(config, 'app-entry-0');
+          _expectBootstrap(config, [expectedHost], ipv6: ipv6);
+          expect(
+            _socket(outbound)['domainStrategy'],
+            ipv6 ? 'UseIP' : 'UseIPv4',
+          );
+          expect(
+            _socket(outbound)['happyEyeballs'],
+            ipv6 ? {'tryDelayMs': 250} : isNull,
+          );
+          expect(outbound['settings'], source['settings']);
+          expect(outbound['mux'], source['mux']);
+          for (final field in ['tlsSettings', 'xdriveSettings']) {
             expect(
-              _socket(outbound)['domainStrategy'],
-              ipv6 ? 'UseIP' : 'UseIPv4',
+              outbound['streamSettings'][field],
+              source['streamSettings'][field],
             );
-            expect(
-              _socket(outbound)['happyEyeballs'],
-              ipv6 ? {'tryDelayMs': 250} : isNull,
-            );
-            expect(outbound['settings'], source['settings']);
-            expect(outbound['mux'], source['mux']);
-            for (final field in ['tlsSettings', 'xdriveSettings']) {
-              expect(
-                outbound['streamSettings'][field],
-                source['streamSettings'][field],
-              );
-            }
-            expect(jsonEncode(source), before);
-            expect(entry.outbound, source);
           }
+          expect(jsonEncode(source), before);
+          expect(entry.outbound, source);
         }
       }
-    },
-  );
+    }
+  });
 
   test('managed Google Drive compiles DNS for both physical API hosts', () {
     const source = <String, dynamic>{
@@ -172,7 +176,10 @@ void main() {
         'fronting.example',
         '192.0.2.10',
       ]) {
-        final source = _s3(pathStyle: false, fronting: fronting);
+        final source = _s3(
+          endpoint: 'https://tunnel.storage.example',
+          fronting: fronting,
+        );
         final before = jsonEncode(source);
         final entry = ResolvedServer(id: 1, sourceId: 0, outbound: source);
         final exit = _node(9, 'remote-exit.example');
@@ -428,10 +435,12 @@ void main() {
           'tag': 'xhttp-proxy',
         },
         {
-          ..._s3(pathStyle: false),
+          ..._s3(endpoint: 'https://tunnel.storage.example'),
           'tag': 's3-proxy',
           'streamSettings': <String, dynamic>{
-            ..._s3(pathStyle: false)['streamSettings'],
+            ..._s3(
+              endpoint: 'https://tunnel.storage.example',
+            )['streamSettings'],
             'sockopt': {
               'domainStrategy': 'UseIPv6',
               'happyEyeballs': {'tryDelayMs': 80},
@@ -868,7 +877,10 @@ Map<String, dynamic> _xhttp({
   },
 };
 
-Map<String, dynamic> _s3({bool? pathStyle, String? fronting}) => {
+Map<String, dynamic> _s3({
+  String endpoint = 'https://Storage.Example.:9443/tunnel',
+  String? fronting,
+}) => {
   'tag': 'S3 entry',
   'protocol': 'vless',
   'settings': {
@@ -885,13 +897,35 @@ Map<String, dynamic> _s3({bool? pathStyle, String? fronting}) => {
     if (fronting != null) ...{'address': fronting, 'port': 9443},
     'xdriveSettings': {
       'service': 's3',
-      'remoteFolder': 'sessions/client',
+      'endpoint': endpoint,
       'secrets': ['test-access', 'test-secret'],
-      's3': {
-        'endpoint': 'https://Storage.Example.:9443/base/',
-        'bucket': 'tunnel',
-        'pathStyle': ?pathStyle,
-      },
+      's3': {'region': 'us-east-1', 'prefix': 'sessions/client'},
+      'future': {'keep': true},
+    },
+  },
+};
+
+Map<String, dynamic> _db({
+  String endpoint = 'postgres://db.example:5432/mydb/objects',
+}) => {
+  'tag': 'DB entry',
+  'protocol': 'vless',
+  'settings': {
+    'address': 'logical.example',
+    'port': 443,
+    'id': '11111111-1111-4111-8111-111111111111',
+    'encryption': 'none',
+  },
+  'mux': {'enabled': true, 'concurrency': 8},
+  'streamSettings': {
+    'network': 'xdrive',
+    'security': 'tls',
+    'tlsSettings': {'serverName': 'certificate.example'},
+    'xdriveSettings': {
+      'service': 'db',
+      'endpoint': endpoint,
+      'secrets': ['user', 'pass'],
+      'db': {'autoCreateTable': false},
       'future': {'keep': true},
     },
   },

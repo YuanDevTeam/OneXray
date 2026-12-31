@@ -191,14 +191,13 @@ Raw 与提供方保留用户链路，App 不根据 fragment tag 自动接线。
 普通订阅及普通粘贴的节点解析仍经过 libXray 的节点投影，该路径不支持 XDrive；
 JSON 提示与手动配置支持不表示这些解析入口支持相同传输。
 
-S3 backend 使用 `xdriveSettings.service: s3`，`s3` 对象包含 `endpoint`、`region`、`bucket` 和 `pathStyle`。
-`region` 为空时由 Core 使用 `us-east-1`，`pathStyle` 缺省为 true；false 使用 bucket 前置的虚拟主机寻址。
-`secrets` 按 AccessKeyID、SecretAccessKey、可选 SessionToken 排列，`remoteFolder` 是对象键的相对前缀。
-凭据、endpoint、bucket 及 VLESS encryption/mux 的有效性统一交由 libXray，App 不补凭据或复制校验器。
+S3 backend 使用 `xdriveSettings.service: s3`，完整桶 URL（路径式或虚拟主机）位于顶层 `xdriveSettings.endpoint`（旧 `remoteFolder` 为兼容别名）；可选 `s3` 对象包含 `region`（缺省 `us-east-1`）与 `prefix`（对象键前缀）。
+DB backend 使用 `xdriveSettings.service: db`，顶层 `endpoint` 支持 `mysql://`、`postgres://` 与 `redis://` URL，可选 `db` 对象配置连接池、预取与前缀。
+凭据、endpoint 及 VLESS encryption/mux 的有效性统一交由 libXray，App 不补凭据或复制校验器。
 
-Google Drive 和 S3 的普通显式服务器拨号从实际物理端点生成精确 bootstrap DNS。
-有显式 `streamSettings.address` 时优先使用该地址。否则 Google Drive 使用 `oauth2.googleapis.com` 和
-`www.googleapis.com`，S3 使用 endpoint 的 host，虚拟主机寻址时使用 `bucket.endpoint-host`。
+Google Drive、S3 和 DB 的普通显式服务器拨号从实际物理端点生成精确 bootstrap DNS。
+有显式 `streamSettings.address` 时优先使用该地址。否则 Google Drive（`service: google-drive`）使用 `oauth2.googleapis.com` 和
+`www.googleapis.com`，S3 与 DB 从顶层 `endpoint`（为空时回退 `remoteFolder`）提取 host。
 IP 字面量不产生域名引导规则。
 端口、URL 路径、TLS SNI、HTTP Host 和保存的节点原文不改写，链式出站仍由实际物理入口承担拨号策略。
 Raw、提供方和高级模板继续遵循各自边界，不应用全局服务器拨号。
@@ -507,7 +506,7 @@ DNS 查询不提示拨号的地址族顺序，保留 UseSystem。XDNS、MASQUE W
 MASQUE/XDrive/XHTTP 的 XMUX 与 VLESS/VMess 的 `multiplex` 各自按路径提示；XDNS resolver 的 TLS/QUIC 与普通 TLS/ECH 复用对应模块提示，限定各自归属。
 XDrive template 提示限定在节点/Raw 的原生传输对象，覆盖认证、操作和重试；`hrefPath/hrefMethod` 只提示在操作对象。
 HTTP 方法仅给常用候选，headers/form、URL、JSON 路径、模板变量和未知字段保持自由编辑，保存及分享不投影嵌套 Map。
-XDrive S3 字段只在对应传输对象提示，`pathStyle` 提示键而不插入字符串形式的布尔值，secrets 不生成凭据候选。
+XDrive S3/DB 字段只在对应传输对象提示，`s3` 提示 `region`/`prefix`，`db` 提示连接池/预取/前缀等键而不插入字符串形式的布尔值，secrets 不生成凭据候选。
 FinalMask 的 TCP Fragment 与 UDP mask 分别按实际路径提示；高级模板只在 Freedom 辅助出站开放相关提示，旧 Freedom 字段仍可编辑。
 sockopt 提示包含 tcpKeepAliveIdle/tcpKeepAliveInterval 与 tcpMptcp。
 Freedom `firewall`（及兼容旧 `finalRules`）提示 `action`、`network`、`port` 和 `ip`，阻断规则还提示 `delay`、`logLevel` 和 `reply`。

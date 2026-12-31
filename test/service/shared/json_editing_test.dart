@@ -382,7 +382,7 @@ void main() {
     },
   );
 
-  test('S3 completions stay within XDrive and leave values user-owned', () {
+  test('S3 and DB completions stay within XDrive and leave values user-owned', () {
     for (final (kind, wrapper) in [
       (JsonEditorKind.outbound, '{"streamSettings":{BODY}}'),
       (JsonEditorKind.outbound, '{"outbounds":[{"streamSettings":{BODY}}]}'),
@@ -391,22 +391,32 @@ void main() {
     ]) {
       String source(String body) =>
           wrapper.replaceFirst('BODY', '"xdriveSettings":{$body}');
+      expect(labels(source('"en|"'), kind), ['endpoint']);
       expect(labels(source('"service":"s|"'), kind), ['s3']);
+      expect(labels(source('"service":"d|"'), kind), ['db']);
       expect(labels(source('"s|"'), kind), contains('s3'));
-      expect(labels(source('"s3":{"|"}'), kind), [
-        'endpoint',
-        'region',
-        'bucket',
-        'pathStyle',
-      ]);
+      expect(labels(source('"d|"'), kind), ['db']);
+      expect(labels(source('"s3":{"|"}'), kind), ['region', 'prefix']);
       expect(
-        labels(source('"s3":{"endpoint":"https://s3.example","en|"}'), kind),
+        labels(source('"s3":{"region":"us-east-1","re|"}'), kind),
         isEmpty,
       );
+      expect(labels(source('"db":{"|"}'), kind), [
+        'prefix',
+        'autoCreateTable',
+        'deleteBatchSize',
+        'prefetchCount',
+        'prefetchBytes',
+        'disablePrefetch',
+        'maxOpenConns',
+        'maxIdleConns',
+      ]);
       for (final body in [
-        '"s3":{"endpoint":"https://|"}',
+        '"endpoint":"https://|"',
         '"s3":{"region":"us-|"}',
-        '"s3":{"pathStyle":"t|"}',
+        '"s3":{"prefix":"xd|"}',
+        '"db":{"autoCreateTable":"t|"}',
+        '"db":{"disablePrefetch":"f|"}',
         '"secrets":["|"]',
       ]) {
         expect(labels(source(body), kind), isEmpty);
@@ -425,21 +435,28 @@ void main() {
       );
       expect(
         labels(
-          '{"outbounds":[{}, {"streamSettings":{"xdriveSettings":{"s3":{"en|"}}}}]}',
+          '{"outbounds":[{}, {"streamSettings":{"xdriveSettings":{"s3":{"re|"}}}}]}',
+          kind,
+        ),
+        isEmpty,
+      );
+      expect(
+        labels(
+          '{"outbounds":[{}, {"streamSettings":{"xdriveSettings":{"db":{"pr|"}}}}]}',
           kind,
         ),
         isEmpty,
       );
     }
     for (final marked in [
-      '{"future":{"xdriveSettings":{"s3":{"en|"}}}}',
-      '{"streamSettings":{"future":{"xdriveSettings":{"s3":{"en|"}}}}}',
-      '{"streamSettings":{"masqueSettings":{"s3":{"en|"}}}}',
+      '{"future":{"xdriveSettings":{"s3":{"re|"}}}}',
+      '{"streamSettings":{"future":{"xdriveSettings":{"db":{"pr|"}}}}}',
+      '{"streamSettings":{"masqueSettings":{"s3":{"re|"}}}}',
     ]) {
       expect(labels(marked, JsonEditorKind.outbound), isEmpty);
     }
     const marked =
-        '{"protocol":"vless","settings":{"future":{"keep":true}},"streamSettings":{"xdriveSettings":{"service":"s|","secrets":["fixture-key","fixture-secret"],"s3":{"endpoint":"https://store.example:8443/prefix","bucket":"fixture","pathStyle":false},"future":{"keep":[1,2]}}}}';
+        '{"protocol":"vless","settings":{"future":{"keep":true}},"streamSettings":{"xdriveSettings":{"service":"s|","endpoint":"https://store.example:8443/fixture","secrets":["fixture-key","fixture-secret"],"s3":{"region":"us-east-1","prefix":"xdrive"},"future":{"keep":[1,2]}}}}';
     final completion = completions(marked, JsonEditorKind.outbound).single;
     final text = marked.replaceFirst('|', '');
     final before = jsonDecode(text) as Map<String, dynamic>;
@@ -1989,7 +2006,7 @@ void main() {
       isEmpty,
     );
 
-    // New v26.12.22 masks, transports, TLS/REALITY, sockopt, TUN & routing fields.
+    // New v26.12.22/v26.12.31 masks, transports, TLS/REALITY, sockopt, TUN & routing fields.
     expect(
       labels(
         '{"streamSettings":{"finalmask":{"tcp":[{"type":"|"}]}}}',
@@ -1998,7 +2015,7 @@ void main() {
       [
         'fragment',
         'header-custom',
-        'sudoku',
+        'tsudoku',
         'xmc',
         'proxy-protocol',
         'filter',
@@ -2020,18 +2037,44 @@ void main() {
     );
     expect(
       labels(
-        '{"streamSettings":{"finalmask":{"udp":[{"type":"su|"}]}}}',
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"ts|"}]}}}',
         JsonEditorKind.outbound,
       ),
-      ['sudoku'],
+      ['tsudoku'],
     );
     expect(
       labels(
-        '{"streamSettings":{"finalmask":{"udp":[{"type":"sudoku","settings":{"ascii":"|"}}]}}}',
+        '{"streamSettings":{"finalmask":{"udp":[{"type":"su|"}]}}}',
         JsonEditorKind.outbound,
       ),
-      ['prefer_entropy', 'prefer_ascii'],
+      isEmpty,
     );
+    for (final network in ['tcp', 'udp']) {
+      expect(
+        labels(
+          '{"streamSettings":{"finalmask":{"$network":[{"type":"tsudoku","settings":{"|"}}]}}}',
+          JsonEditorKind.outbound,
+        ),
+        ['password', 'paddingRate', 'lowEntropy'],
+      );
+      expect(
+        labels(
+          '{"streamSettings":{"finalmask":{"$network":[{"type":"sudoku","settings":{"|"}}]}}}',
+          JsonEditorKind.outbound,
+        ),
+        isEmpty,
+      );
+    }
+    expect(labels('{"routing":{"rules":[{"us|"}]}}', JsonEditorKind.raw), [
+      'user',
+      'userLevel',
+    ]);
+    for (final kind in [
+      JsonEditorKind.customRouting,
+      JsonEditorKind.advancedRouting,
+    ]) {
+      expect(labels('{"routing":{"rules":[{"us|"}]}}', kind), isEmpty);
+    }
     expect(
       labels(
         '{"streamSettings":{"finalmask":{"udp":[{"type":"udphop","settings":{"mode":"|"}}]}}}',

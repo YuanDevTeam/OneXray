@@ -241,25 +241,29 @@ void main() {
     }
   });
 
-  test('Google Drive uses the API hosts for both Core service names', () {
-    for (final service in ['google-drive', 'Google Drive']) {
-      final value = _node('logical.example');
-      value['streamSettings']['network'] = 'xdrive';
-      value['streamSettings']['xdriveSettings'] = {'service': service};
-      expect(
-        ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
-        ['oauth2.googleapis.com', 'www.googleapis.com'],
-      );
-      expect(value['streamSettings']['xdriveSettings']['service'], service);
-    }
+  test('Google Drive uses the API hosts for google-drive', () {
+    final value = _node('logical.example');
+    value['streamSettings']['network'] = 'xdrive';
+    value['streamSettings']['xdriveSettings'] = {'service': 'google-drive'};
+    expect(
+      ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
+      ['oauth2.googleapis.com', 'www.googleapis.com'],
+    );
+    expect(
+      value['streamSettings']['xdriveSettings']['service'],
+      'google-drive',
+    );
   });
 
   test(
     'S3 storage host replaces the logical endpoint for both transport aliases',
     () {
       for (final field in ['network', 'method']) {
-        for (final pathStyle in <bool?>[null, true, false]) {
-          final value = _s3(pathStyle: pathStyle, sockopt: {'mark': 7});
+        for (final (endpoint, expectedHost) in [
+          ('https://Storage.Example.:9443/tunnel', 'storage.example'),
+          ('https://tunnel.Storage.Example.:9443', 'tunnel.storage.example'),
+        ]) {
+          final value = _s3(endpoint: endpoint, sockopt: {'mark': 7});
           final stream = value['streamSettings'] as Map<String, dynamic>;
           stream.remove('network');
           stream[field] = 'XDRIVE';
@@ -268,7 +272,7 @@ void main() {
           final storageBefore = JsonTool.copyMap(stream['xdriveSettings']);
           expect(
             ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
-            [pathStyle == false ? 'tunnel.storage.example' : 'storage.example'],
+            [expectedHost],
           );
           expect(_sockopt(value), {
             'mark': 7,
@@ -280,43 +284,88 @@ void main() {
           expect(stream['tlsSettings'], {'serverName': 'certificate.example'});
         }
       }
+      // Legacy remoteFolder alias works when endpoint is omitted; conflicting
+      // endpoint and remoteFolder produce no bootstrap domain.
+      final legacy = _s3(endpoint: 'https://legacy.example/bucket');
+      final legacyXdrive =
+          legacy['streamSettings']['xdriveSettings'] as Map<String, dynamic>;
+      legacyXdrive['remoteFolder'] = legacyXdrive.remove('endpoint');
+      expect(
+        ManagedServerDialing.apply(outbounds: [legacy], settings: dualStack),
+        ['legacy.example'],
+      );
+      final conflict = _s3(endpoint: 'https://one.example/bucket');
+      conflict['streamSettings']['xdriveSettings']['remoteFolder'] =
+          'https://other.example/bucket';
+      expect(
+        ManagedServerDialing.apply(outbounds: [conflict], settings: dualStack),
+        isEmpty,
+      );
     },
   );
 
   test(
-    'S3 fronting overrides the virtual storage host and IPs need no DNS',
+    'DB backend extracts endpoint host, honors fronting, and skips literal IPs',
     () {
-      for (final fronting in ['fronting.example', '192.0.2.3', '2001:db8::3']) {
-        final value = _s3(pathStyle: false, fronting: fronting);
+      for (final (endpoint, expected) in [
+        ('mysql://mysql.example/mydb/objects', ['mysql.example']),
+        ('postgres://pg.example.:5432/mydb/objects', ['pg.example']),
+        ('redis://redis.example:6380/0', ['redis.example']),
+        ('redis://[::1]:6380/2', <String>[]),
+        ('postgres://192.0.2.5:5432/mydb/objects', <String>[]),
+      ]) {
+        final value = _db(endpoint: endpoint);
         expect(
           ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
-          fronting == 'fronting.example' ? ['fronting.example'] : isEmpty,
+          expected,
         );
         expect(_sockopt(value)['domainStrategy'], 'UseIP');
-        expect(value['streamSettings']['address'], fronting);
       }
-      for (final endpoint in [
-        'http://192.0.2.4:9000/base/',
-        'https://[2001:db8::4]:9443/base/',
-      ]) {
-        final value = _s3(endpoint: endpoint);
-        expect(
-          ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
-          isEmpty,
-        );
-        expect(_sockopt(value)['happyEyeballs'], {'tryDelayMs': 250});
-        expect(
-          value['streamSettings']['xdriveSettings']['s3']['endpoint'],
-          endpoint,
-        );
-      }
+      final fronted = _db(
+        endpoint: 'mysql://mysql.example/mydb/objects',
+        fronting: 'fronting.example',
+      );
+      expect(
+        ManagedServerDialing.apply(outbounds: [fronted], settings: dualStack),
+        ['fronting.example'],
+      );
     },
   );
+
+  test('S3 fronting overrides the storage host and IPs need no DNS', () {
+    for (final fronting in ['fronting.example', '192.0.2.3', '2001:db8::3']) {
+      final value = _s3(
+        endpoint: 'https://tunnel.storage.example',
+        fronting: fronting,
+      );
+      expect(
+        ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
+        fronting == 'fronting.example' ? ['fronting.example'] : isEmpty,
+      );
+      expect(_sockopt(value)['domainStrategy'], 'UseIP');
+      expect(value['streamSettings']['address'], fronting);
+    }
+    for (final endpoint in [
+      'http://192.0.2.4:9000/base/',
+      'https://[2001:db8::4]:9443/base/',
+    ]) {
+      final value = _s3(endpoint: endpoint);
+      expect(
+        ManagedServerDialing.apply(outbounds: [value], settings: dualStack),
+        isEmpty,
+      );
+      expect(_sockopt(value)['happyEyeballs'], {'tryDelayMs': 250});
+      expect(value['streamSettings']['xdriveSettings']['endpoint'], endpoint);
+    }
+  });
 
   test(
     'S3 routed through another proxy keeps its remote storage resolution',
     () {
-      final value = _s3(pathStyle: false, sockopt: {'dialerProxy': 'entry'});
+      final value = _s3(
+        endpoint: 'https://tunnel.storage.example',
+        sockopt: {'dialerProxy': 'entry'},
+      );
       final before = JsonTool.copyMap(value);
       final entry = _node('entry.example');
       expect(
@@ -331,7 +380,10 @@ void main() {
   );
 
   test('S3 via Fragment applies physical policy on the helper without replacing masks', () {
-    final value = _s3(pathStyle: false, sockopt: {'dialerProxy': 'fragment'});
+    final value = _s3(
+      endpoint: 'https://tunnel.storage.example',
+      sockopt: {'dialerProxy': 'fragment'},
+    );
     final helper = _fragment()..remove('settings');
     helper['streamSettings'] = <String, dynamic>{
       'finalmask': {
@@ -366,7 +418,7 @@ void main() {
 
   test('S3 with system dialing only clears racing and preserves service configuration', () {
     final value = _s3(
-      pathStyle: false,
+      endpoint: 'https://tunnel.storage.example',
       sockopt: {
         'domainStrategy': 'UseIPv6',
         'happyEyeballs': {'tryDelayMs': 99},
@@ -789,8 +841,7 @@ Map<String, dynamic> _xhttp(
 }
 
 Map<String, dynamic> _s3({
-  String endpoint = 'https://Storage.Example.:9443/base/',
-  bool? pathStyle,
+  String endpoint = 'https://Storage.Example.:9443/tunnel',
   String? fronting,
   Map<String, dynamic>? sockopt,
 }) {
@@ -800,13 +851,27 @@ Map<String, dynamic> _s3({
   if (fronting != null) stream['address'] = fronting;
   stream['xdriveSettings'] = <String, dynamic>{
     'service': 's3',
-    'remoteFolder': 'sessions/client',
+    'endpoint': endpoint,
     'secrets': ['test-access', 'test-secret'],
-    's3': <String, dynamic>{
-      'endpoint': endpoint,
-      'bucket': 'tunnel',
-      'pathStyle': ?pathStyle,
-    },
+    's3': <String, dynamic>{'region': 'us-east-1', 'prefix': 'sessions/client'},
+  };
+  return value;
+}
+
+Map<String, dynamic> _db({
+  String endpoint = 'postgres://db.example:5432/mydb/objects',
+  String? fronting,
+  Map<String, dynamic>? sockopt,
+}) {
+  final value = _node('logical.example', sockopt: sockopt);
+  final stream = value['streamSettings'] as Map<String, dynamic>;
+  stream['network'] = 'xdrive';
+  if (fronting != null) stream['address'] = fronting;
+  stream['xdriveSettings'] = <String, dynamic>{
+    'service': 'db',
+    'endpoint': endpoint,
+    'secrets': ['user', 'pass'],
+    'db': <String, dynamic>{'prefix': 'xdrive'},
   };
   return value;
 }

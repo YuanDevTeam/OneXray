@@ -201,6 +201,7 @@ class JsonEditing {
           'sourceIP',
           'sourcePort',
           'user',
+          'userLevel',
           'vlessRoute',
           'attrs',
           'webhook',
@@ -420,6 +421,7 @@ class JsonEditing {
       }
       if (_streamSettingsChildPath(path, kind, 'xdriveSettings')) {
         return const [
+          'endpoint',
           'remoteFolder',
           'service',
           'secrets',
@@ -433,6 +435,7 @@ class JsonEditing {
           'holeTimeoutMs',
           'template',
           's3',
+          'db',
           'xmux',
         ];
       }
@@ -442,7 +445,24 @@ class JsonEditing {
             kind,
             'xdriveSettings',
           )) {
-        return const ['endpoint', 'region', 'bucket', 'pathStyle'];
+        return const ['region', 'prefix'];
+      }
+      if (tail == 'db' &&
+          _streamSettingsChildPath(
+            path.sublist(0, path.length - 1),
+            kind,
+            'xdriveSettings',
+          )) {
+        return const [
+          'prefix',
+          'autoCreateTable',
+          'deleteBatchSize',
+          'prefetchCount',
+          'prefetchBytes',
+          'disablePrefetch',
+          'maxOpenConns',
+          'maxIdleConns',
+        ];
       }
       if (_xdriveTemplatePath(path, kind)) {
         return const [
@@ -519,14 +539,7 @@ class JsonEditing {
           ],
           'proxy-protocol' => const ['version'],
           'filter' => const ['blockedSourceIPs', 'allowedSourceIPs'],
-          'sudoku' => const [
-            'password',
-            'ascii',
-            'customTable',
-            'customTables',
-            'paddingMin',
-            'paddingMax',
-          ],
+          'tsudoku' => const ['password', 'paddingRate', 'lowEntropy'],
           'header-custom' => const ['clients', 'servers', 'errors'],
           'xmc' => const [
             'hostname',
@@ -569,14 +582,7 @@ class JsonEditing {
           'noise' => const ['reset', 'noise', 'script'],
           'udphop' => const ['mode', 'interval', 'remoteIPs', 'remotePorts'],
           'salamander' => const ['password', 'packetSize'],
-          'sudoku' => const [
-            'password',
-            'ascii',
-            'customTable',
-            'customTables',
-            'paddingMin',
-            'paddingMax',
-          ],
+          'tsudoku' => const ['password', 'paddingRate', 'lowEntropy'],
           'header-custom' => const ['mode', 'client', 'server'],
           'mkcp-legacy' => const ['header', 'value'],
           'xicmp' => const ['dgram', 'ips'],
@@ -1313,7 +1319,7 @@ class JsonEditing {
         return const [
           'fragment',
           'header-custom',
-          'sudoku',
+          'tsudoku',
           'xmc',
           'proxy-protocol',
           'filter',
@@ -1335,7 +1341,7 @@ class JsonEditing {
           'xdns',
           'udphop',
           'salamander',
-          'sudoku',
+          'tsudoku',
           'header-custom',
           'mkcp-legacy',
           'xicmp',
@@ -1349,11 +1355,6 @@ class JsonEditing {
           _udpMaskType(parent.sublist(0, parent.length - 2), shape, kind) ==
               'noise') {
         return const ['array', 'str', 'hex', 'base64', 'exp'];
-      }
-      if (field == 'ascii' &&
-          (_maskType(parent, shape, kind, 'tcp') == 'sudoku' ||
-              _udpMaskType(parent, shape, kind) == 'sudoku')) {
-        return const ['prefer_entropy', 'prefer_ascii'];
       }
       if (field == 'mode' && _udpMaskType(parent, shape, kind) == 'udphop') {
         return const ['intervalLocal', 'intervalRemote', 'perConnRemote'];
@@ -1373,7 +1374,7 @@ class JsonEditing {
     if (!managed) {
       if (field == 'service' &&
           _streamSettingsChildPath(parent, kind, 'xdriveSettings')) {
-        return const ['local', 'google-drive', 'template', 's3'];
+        return const ['local', 'google-drive', 'template', 's3', 'db'];
       }
       if (field == 'type' &&
           parent.lastOrNull == 'auth' &&
