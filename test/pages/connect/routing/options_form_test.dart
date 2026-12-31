@@ -498,7 +498,15 @@ void main() {
       );
       expect(find.text('Yandex DNS Basic'), findsOneWidget);
       expect(find.text('tcp://77.88.8.8, tcp://77.88.8.1'), findsOneWidget);
+      expect(find.text(l.routingDnsDirectAutomaticHint), findsNothing);
       expect(find.byKey(const ValueKey('dns-direct-0')), findsNothing);
+      final dnsHelp = find.byTooltip('${l.pageHelp} · ${l.routingDnsSettings}');
+      await tester.ensureVisible(dnsHelp);
+      await tester.tap(dnsHelp);
+      await tester.pumpAndSettle();
+      expect(find.text(l.routingDnsDirectAutomaticHint), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
 
       // Region changes update the displayed automatic preset immediately.
       final switchRegion = find.text('Switch region');

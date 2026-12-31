@@ -82,7 +82,11 @@ class RoutingDnsSettingsForm extends StatelessWidget {
           RoutingCardHeader(
             title: l.routingDnsSettings,
             icon: LucideIcons.network,
-            help: [l.routingDnsSettingsHint, l.routingDnsSameExitOnlyHint],
+            help: [
+              l.routingDnsSettingsHint,
+              if (directDnsMode != null) l.routingDnsDirectAutomaticHint,
+              l.routingDnsSameExitOnlyHint,
+            ],
           ),
           ?leading,
           _resolvers(context, direct: false),
@@ -185,17 +189,14 @@ class RoutingDnsSettingsForm extends StatelessWidget {
                       color: palette.foreground,
                     ),
                   ),
-                  Text(
-                    preset.addressesSummary,
-                    textDirection: TextDirection.ltr,
-                    style: AppTypography.rowValue.copyWith(
-                      color: palette.foreground,
-                    ),
-                  ),
-                  Text(
-                    l.routingDnsDirectAutomaticHint,
-                    style: AppTypography.routingRowDescription.copyWith(
-                      color: palette.mutedForeground,
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      preset.addressesSummary,
+                      textDirection: TextDirection.ltr,
+                      style: AppTypography.rowValue.copyWith(
+                        color: palette.foreground,
+                      ),
                     ),
                   ),
                 ],
