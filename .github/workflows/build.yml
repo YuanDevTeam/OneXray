@@ -74,12 +74,16 @@ env:
 jobs:
   # =================================================================
   # Build metadata — records the App and libXray source revisions for every
-  # build. Tag builds additionally include tag.txt for release validation.
+  # build, and resolves one consistent latest Vole release (tag + SHA-256)
+  # for Windows jobs. Tag builds additionally include tag.txt for release validation.
   # =================================================================
   release_metadata:
     runs-on: ubuntu-26.04
     outputs:
       libxray_sha: ${{ steps.libxray.outputs.commit }}
+      vole_tag: ${{ steps.vole.outputs.tag }}
+      vole_amd64_sha256: ${{ steps.vole.outputs.amd64_sha256 }}
+      vole_arm64_sha256: ${{ steps.vole.outputs.arm64_sha256 }}
     steps:
       - uses: actions/checkout@v7
         id: libxray
@@ -88,10 +92,46 @@ jobs:
           ref: ${{ env.LIBXRAY_REF }}
           path: libXray
 
+      - name: Resolve latest Vole release
+        if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'windows'
+        id: vole
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release_json="$(gh api 'repos/YuanDevTeam/Vole/releases/latest')"
+          tag="$(printf '%s' "$release_json" | jq -er '
+            select(.draft == false and .prerelease == false)
+            | .tag_name
+            | select(
+                type == "string"
+                and (test("\\.\\.") | not)
+                and test("^v[0-9]+\\.[0-9]+\\.[0-9]+([-.][0-9A-Za-z.-]+)?$")
+              )
+          ')"
+          asset_sha256() {
+            printf '%s' "$release_json" | jq -er --arg name "$1" '
+              [.assets[] | select(.name == $name)]
+              | if length == 1 then .[0].digest else error("Expected exactly one asset named " + $name) end
+              | if type == "string" and test("^sha256:[0-9a-fA-F]{64}$") then
+                  sub("^sha256:"; "") | ascii_downcase
+                else
+                  error("Missing or invalid sha256 digest for " + $name)
+                end
+            '
+          }
+          amd64_sha256="$(asset_sha256 'vole-ffi-windows-uwp-amd64.zip')"
+          arm64_sha256="$(asset_sha256 'vole-ffi-windows-uwp-arm64.zip')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "amd64_sha256=$amd64_sha256" >> "$GITHUB_OUTPUT"
+          echo "arm64_sha256=$arm64_sha256" >> "$GITHUB_OUTPUT"
+
       - name: Write build metadata
         env:
           BUILD_TARGET: ${{ inputs.target || 'all' }}
           LIBXRAY_SHA: ${{ steps.libxray.outputs.commit }}
+          VOLE_TAG: ${{ steps.vole.outputs.tag }}
+          VOLE_AMD64_SHA256: ${{ steps.vole.outputs.amd64_sha256 }}
+          VOLE_ARM64_SHA256: ${{ steps.vole.outputs.arm64_sha256 }}
         run: |
           mkdir -p release-metadata
           echo "${GITHUB_SHA}" > release-metadata/sha.txt
@@ -100,6 +140,11 @@ jobs:
           echo "$GITHUB_RUN_ATTEMPT" > release-metadata/run-attempt.txt
           echo "$GITHUB_REPOSITORY" > release-metadata/repository.txt
           echo "$BUILD_TARGET" > release-metadata/target.txt
+          if [ -n "$VOLE_TAG" ]; then
+            echo "$VOLE_TAG" > release-metadata/vole-tag.txt
+            printf '%s  vole-ffi-windows-uwp-amd64.zip\n%s  vole-ffi-windows-uwp-arm64.zip\n' \
+              "$VOLE_AMD64_SHA256" "$VOLE_ARM64_SHA256" > release-metadata/vole-sha256.txt
+          fi
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             echo "${GITHUB_REF_NAME}" > release-metadata/tag.txt
           fi
@@ -574,7 +619,19 @@ jobs:
           "INNO_SETUP_PATH=$installDir" >> $env:GITHUB_ENV
 
       - name: Build
-        run: uv run --project build_scripts python build_scripts/main.py OneXray windows --windows-mode ${{ matrix.mode }}
+        env:
+          ONEXRAY_VOLE_TAG: ${{ needs.release_metadata.outputs.vole_tag }}
+          VOLE_AMD64_SHA256: ${{ needs.release_metadata.outputs.vole_amd64_sha256 }}
+          VOLE_ARM64_SHA256: ${{ needs.release_metadata.outputs.vole_arm64_sha256 }}
+        run: |
+          case "$GOARCH" in
+            amd64) export ONEXRAY_VOLE_SHA256="$VOLE_AMD64_SHA256" ;;
+            arm64) export ONEXRAY_VOLE_SHA256="$VOLE_ARM64_SHA256" ;;
+            *) echo "Unsupported GOARCH: $GOARCH" >&2; exit 1 ;;
+          esac
+          test -n "$ONEXRAY_VOLE_TAG"
+          test -n "$ONEXRAY_VOLE_SHA256"
+          uv run --project build_scripts python build_scripts/main.py OneXray windows --windows-mode ${{ matrix.mode }}
 
       - name: Upload Microsoft Store artifact
         if: matrix.mode == 'msix'

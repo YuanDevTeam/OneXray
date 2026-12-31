@@ -226,7 +226,13 @@ to the host and requires matching toolchains.
   Never substitute DLLs from System32.
 
 For each build, [windows.py](app/windows.py) downloads the UWP ZIP for the target
-architecture from the [latest Vole release](https://github.com/YuanDevTeam/Vole/releases/latest).
+architecture from the [Vole releases](https://github.com/YuanDevTeam/Vole/releases).
+Local builds default to the latest release; set `ONEXRAY_VOLE_TAG` (and optionally
+`ONEXRAY_VOLE_SHA256`) to reproduce a specific release tag and verify its archive
+digest. In CI, `release_metadata` resolves the latest Vole release tag and both
+architecture SHA-256 digests once per run, writes `vole-tag.txt` and `vole-sha256.txt`,
+and passes them to every Windows job so x64/ARM64 and EXE/MSIX share the exact same
+Vole release (including across failed-job reruns).
 It extracts the runtime files and public headers used for FFI generation. Wintun
 is extracted for the selected architecture from its official archive.
 

@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import tempfile
@@ -42,6 +43,8 @@ class WindowsPackagingTest(unittest.TestCase):
                 "ONEXRAY_DEV_SIGN": "0",
                 "ONEXRAY_DEV_CERT_THUMBPRINT": "a" * 40,
                 "ONEXRAY_DEV_PUBLISHER": "CN=Development Fixture",
+                "ONEXRAY_VOLE_TAG": "",
+                "ONEXRAY_VOLE_SHA256": "",
             },
         ).start()
 
@@ -284,6 +287,111 @@ class WindowsPackagingTest(unittest.TestCase):
                 for target in files.values():
                     self.assertEqual(target.read_bytes(), url.encode())
                 self.assertFalse((self.root / "windows/app/vole.dll.lib").exists())
+
+    def test_windows_builds_use_pinned_vole_tag_and_verify_sha256(self):
+        files = {
+            **{name: self.root / "windows/app" / name for name in _VOLE_ARTIFACTS},
+            **{f"include/{name}": self.root / "c/include" / name for name in VOLE_HEADERS},
+        }
+
+        for architecture, suffix, mode in (("x64", "amd64", "exe"), ("arm64", "arm64", "msix")):
+            archive = self.workspace / f"vole-{suffix}.zip"
+            with zipfile.ZipFile(archive, "w") as package:
+                for name in files:
+                    package.writestr(name, f"v1.19.36-{suffix}-{name}".encode())
+            data = archive.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+
+            for configured_digest in ("", digest, f"sha256:{digest.upper()}"):
+                with (
+                    self.subTest(architecture=architecture, mode=mode, digest=configured_digest),
+                    patch.dict(
+                        os.environ,
+                        {
+                            "ONEXRAY_VOLE_TAG": "v1.19.36",
+                            "ONEXRAY_VOLE_SHA256": configured_digest,
+                        },
+                    ),
+                ):
+                    builder = self.builder(architecture, mode)
+
+                    def download(url, destination, data=data):
+                        Path(destination).write_bytes(data)
+
+                    with (
+                        patch("app.builder.Builder.before_build"),
+                        patch.object(builder, "install_wintun"),
+                        patch("app.windows.download_file", side_effect=download) as fetch,
+                    ):
+                        builder.before_build()
+                    expected_url = (
+                        "https://github.com/YuanDevTeam/Vole/releases/download/v1.19.36/"
+                        f"vole-ffi-windows-uwp-{suffix}.zip"
+                    )
+                    fetch.assert_called_once()
+                    self.assertEqual(fetch.call_args.args[0], expected_url)
+                    for name, target in files.items():
+                        self.assertEqual(
+                            target.read_bytes(), f"v1.19.36-{suffix}-{name}".encode()
+                        )
+
+    def test_vole_sha256_mismatch_or_incomplete_archive_preserves_existing_files(self):
+        existing_artifact = self.root / "windows/app/vole.dll"
+        existing_artifact.parent.mkdir(parents=True, exist_ok=True)
+        existing_artifact.write_bytes(b"previous vole")
+        existing_header = self.root / "c/include/vole.h"
+        existing_header.parent.mkdir(parents=True, exist_ok=True)
+        existing_header.write_bytes(b"previous header")
+
+        def download_tampered(url, destination):
+            with zipfile.ZipFile(destination, "w") as package:
+                for name in _VOLE_ARTIFACTS:
+                    package.writestr(name, b"tampered")
+                for header in VOLE_HEADERS:
+                    package.writestr(f"include/{header}", b"tampered")
+
+        with patch.dict(
+            os.environ,
+            {"ONEXRAY_VOLE_TAG": "v1.19.36", "ONEXRAY_VOLE_SHA256": "0" * 64},
+        ):
+            builder = self.builder("x64", "msix")
+        with (
+            patch("app.windows.download_file", side_effect=download_tampered),
+            self.assertRaisesRegex(ValueError, "SHA-256 mismatch"),
+        ):
+            builder.install_vole()
+        self.assertEqual(existing_artifact.read_bytes(), b"previous vole")
+        self.assertEqual(existing_header.read_bytes(), b"previous header")
+
+        def download_incomplete(url, destination):
+            with zipfile.ZipFile(destination, "w") as package:
+                package.writestr("vole.dll", b"partial")
+
+        builder = self.builder("x64", "msix")
+        with (
+            patch("app.windows.download_file", side_effect=download_incomplete),
+            self.assertRaises(KeyError),
+        ):
+            builder.install_vole()
+        self.assertEqual(existing_artifact.read_bytes(), b"previous vole")
+        self.assertEqual(existing_header.read_bytes(), b"previous header")
+
+    def test_invalid_vole_release_settings_fail_fast(self):
+        for overrides in (
+            {"ONEXRAY_VOLE_TAG": "latest"},
+            {"ONEXRAY_VOLE_TAG": "../v1.19.36"},
+            {"ONEXRAY_VOLE_TAG": "v1.19.36/extra"},
+            {"ONEXRAY_VOLE_TAG": "v1..19.36"},
+            {"ONEXRAY_VOLE_TAG": "   "},
+            {"ONEXRAY_VOLE_TAG": "v1.19.36", "ONEXRAY_VOLE_SHA256": "not-a-digest"},
+            {"ONEXRAY_VOLE_TAG": "", "ONEXRAY_VOLE_SHA256": "a" * 64},
+        ):
+            with (
+                self.subTest(overrides=overrides),
+                patch.dict(os.environ, overrides),
+                self.assertRaises(ValueError),
+            ):
+                self.builder("x64", "msix")
 
     def test_wintun_extracts_the_selected_architecture(self):
         archive = self.workspace / "references/windows-build" / f"wintun-{_WINTUN_VERSION}.zip"
