@@ -260,12 +260,17 @@ void main() {
       );
       expect(find.text(controller!.directPreview(l)), findsOneWidget);
       expect(find.byKey(const ValueKey('dns-proxy-1')), findsNothing);
-      for (final kind in ['proxy', 'direct']) {
-        expect(
-          tester.widget<TextField>(dns(kind, 0)).controller!.text,
-          RoutingDnsSettings.defaultAddress,
-        );
-      }
+      expect(
+        tester.widget<TextField>(dns('proxy', 0)).controller!.text,
+        RoutingDnsSettings.defaultAddress,
+      );
+      expect(find.byKey(const ValueKey('dns-direct-0')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('dns-direct-automatic-summary')),
+        findsOneWidget,
+      );
+      expect(find.text('AliDNS'), findsOneWidget);
+      expect(find.text('tcp://223.5.5.5, tcp://223.6.6.6'), findsOneWidget);
       expect(
         (await tester.runAsync(() => coordinator.configuration))!.encode(),
         original.encode(),

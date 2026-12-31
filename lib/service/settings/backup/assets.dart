@@ -105,6 +105,7 @@ class BackupAssets {
         directWindows: settings.directWindows,
         proxyGooglePlay: settings.proxyGooglePlay,
         directDns: settings.directDns,
+        directDnsMode: settings.directDnsMode.name,
         dns: settings.dns.toJson(),
         sniffing: settings.sniffing.toJson(),
         selection: settings.selection.toJson(),

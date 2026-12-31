@@ -65,13 +65,13 @@ App 的 Smart/Custom、智能选路和 LAN 共享偏好保留，切回 App 管�
 完整对象先应用 App 入口与系统出站适配，再交给 libXray 校验；数组中的非对象项、无法适配或校验失败的配置逐项跳过，继续处理其它项。
 每项按完整配置保留或跳过，不拆删其中的出站、路由或链路来修补配置；全部失败时保留首个校验错误。
 不转换 Sing-box 配置；空数组按无配置处理。
-Generic 来源仅含 `outbounds` 的普通 JSON 继续旧节点解析路径；有其它根字段的完整候选校验失败不降级为普通节点。
+Generic 来源仅含 `outbounds` 的普通 JSON 以及 SIP008 Shadowsocks JSON（`{"servers":[...]}` 或对象数组）继续普通节点解析路径；有其它根字段的完整候选校验失败不降级为普通节点。
 协议、算法等内核语义交给 libXray，不在 App 维护第二套 Core schema。
 
 完整对象不经过普通分享字段投影；outbounds 顺序/tag、链路、routing、DNS、balancers、observatory、mux 及未知扩展字段
 保存在同一完整 Map。名称从 remarks/name/来源名加序号取得，存于行元数据，不为名称校验向源对象添加字段。
-保存校验在深副本上应用与运行相同的 `RemnawaveAdapter` 和共享 VPN 适配，按需复用或补充入口、系统出站及 DNS 规则，
-再使用 Raw 校验投影和串行 `testXray`。本机隧道 DNS 缺省只在运行编译时补齐，不写入订阅缓存。
+保存校验在深副本上应用与运行相同的 `RemnawaveAdapter` 和共享 VPN 适配（含将单元素旧版 `settings.vnext[0]`/`settings.servers[0]` 扁平化为 Xray-core v26 `settings`），按需复用或补充入口、系统出站及 DNS 规则，
+再使用 Raw 校验投影和串行 `testXray`。完整配置行保留原始 JSON，派生的独立普通 outbound 缓存按扁平化后的 v26 `settings` 写入。本机隧道 DNS 缺省只在运行编译时补齐，不写入订阅缓存。
 适配后的配置由 libXray 判断有效性，
 列表和选择不再以原始 `outbounds` 是否非空重复拒绝已导入配置，仅保留来源、资产及 JSON 可读取要求；
 全部条目处理完后，只提交通过校验的完整配置及其派生节点两类缓存。当前方式无可用条目或校验服务抛出异常时不替换旧缓存。
@@ -156,8 +156,7 @@ Age App Link 只携带算法，不带公私钥；接收端生成新密钥对，�
   不能把它称为完整配置或任意 outbound 无损导入。手写节点 JSON 不经普通表单重建；
   完整订阅 JSON 使用上述独立路径，标准格式的接受/拒绝仍由 libXray 决定。
 - 名称使用 `tag`；仅键缺失时兼容旧 `name`，无名以协议补齐。`sendThrough` 保留绑定语义，不参与命名。
-- SOCKS 原始链接在独立导出副本上兼容旧 `settings.servers`：仅转换单服务器、至多一个用户，已有非 null 的 flat 地址按 Core 的优先级处理。
-  生成结果须有有效主机和显式有效端口；歧义配置或无效结果不提供原始链接分享和二维码，仍可使用完整 OneXray 链接。
+- 普通节点导出标准链接在独立导出副本上兼容单元素旧 `settings.vnext[0]`/`settings.servers[0]`（VLESS/VMess/Trojan/Shadowsocks/SOCKS）；多元素数组、畸形容器或与扁平字段冲突的旧字段拒绝导出标准链接，SOCKS 另保留至多一个用户与显式有效主机/端口校验，歧义配置或无效结果不提供原始链接分享和二维码，仍可使用完整 OneXray 链接。
   此投影不修改数据库、节点原文、运行配置、备份或 OneXray 链接。
 - KCP seed/header、废弃 `allowInsecure` 不在标准分享内，App 不另校验协议算法或补写规范字段。
 - 文件直接使用系统选择器，扫码仅 iOS/Android。失败保留输入，成功 toast 后提交测速，不等待测速完成。

@@ -1,5 +1,6 @@
 import 'package:onexray/core/tools/json.dart';
 import 'package:onexray/service/shared/xray/fake_dns.dart';
+import 'package:onexray/service/shared/xray/legacy_outbound.dart';
 import 'package:onexray/service/shared/xray/runtime_inbounds.dart';
 import 'package:onexray/service/shared/xray/runtime_outbounds.dart';
 
@@ -26,6 +27,7 @@ abstract final class VpnConfigAdapter {
     }
     final inbounds = config['inbounds'] as List? ?? <dynamic>[];
     final outbounds = config['outbounds'] as List? ?? <dynamic>[];
+    LegacyOutboundCompatibility.normalizeOutboundsInPlace(outbounds);
     final routing = config['routing'] as Map<String, dynamic>? ?? {};
     if (routing['rules'] != null && routing['rules'] is! List) return config;
     final rules = routing['rules'] as List? ?? <dynamic>[];

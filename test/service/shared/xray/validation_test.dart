@@ -463,4 +463,45 @@ void main() {
     expect(advanced.toJson()['inbounds'].single['sniffing'], sniffing);
     expect(jsonEncode(raw), before);
   });
+
+  test('full and node validation flatten legacy vnext/servers on disposable copies', () {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    final outbound = <String, dynamic>{
+      'tag': 'legacy-vless',
+      'protocol': 'vless',
+      'settings': {
+        'vnext': [
+          {
+            'address': 'vless.example.test',
+            'port': 443,
+            'users': [
+              {'id': uuid, 'encryption': 'none'},
+            ],
+          },
+        ],
+      },
+    };
+    final source = <String, dynamic>{
+      'outbounds': [outbound],
+    };
+    final before = jsonEncode(source);
+
+    final fullValidated = jsonDecode(XrayValidation.full(source));
+    expect(fullValidated['outbounds'][0]['settings'], {
+      'address': 'vless.example.test',
+      'port': 443,
+      'id': uuid,
+      'encryption': 'none',
+    });
+
+    final nodeValidated = jsonDecode(XrayValidation.nodes([outbound]));
+    expect(nodeValidated['outbounds'][0]['settings'], {
+      'address': 'vless.example.test',
+      'port': 443,
+      'id': uuid,
+      'encryption': 'none',
+    });
+
+    expect(jsonEncode(source), before);
+  });
 }

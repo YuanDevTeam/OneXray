@@ -51,12 +51,12 @@ void main() {
         )['domain'],
         contains('geosite:CN'),
       );
-      expect(
-        _dnsServers(optedIn).singleWhere(
-          (server) => server['tag'] == RoutingDnsSettings.directTag,
-        )['domains'],
-        contains('geosite:CN'),
-      );
+      final directDnsServers = _dnsServers(optedIn)
+          .where((server) => server['tag'] == RoutingDnsSettings.directTag);
+      expect(directDnsServers, isNotEmpty);
+      for (final server in directDnsServers) {
+        expect(server['domains'], contains('geosite:CN'));
+      }
     });
   }
 
@@ -192,15 +192,13 @@ void main() {
     ('direct DNS disabled', _customDns, false, false, true),
   ]) {
     test('Google Play DNS uses ordered proxy resolvers: $label', () {
-      final config = _compileSmart(
-        SmartRoutingSettings(
-          dns: dns,
-          directDns: directDns,
-          fakeDns: fakeDns,
-          proxyGooglePlay: true,
-        ),
-        ipv6: ipv6,
+      final smart = SmartRoutingSettings(
+        dns: dns,
+        directDns: directDns,
+        fakeDns: fakeDns,
+        proxyGooglePlay: true,
       );
+      final config = _compileSmart(smart, ipv6: ipv6);
       final servers = _dnsServers(config);
       final targetServers = _targetServers(config);
       final proxyServers = targetServers
@@ -237,7 +235,9 @@ void main() {
       if (directDns) {
         expect(
           directServers.map((server) => server['address']),
-          dns.effectiveDirectResolvers.map((resolver) => resolver.address),
+          smart.effectiveDns.effectiveDirectResolvers.map(
+            (resolver) => resolver.address,
+          ),
         );
         expect(directServers.first['domains'], contains('geosite:CN'));
         expect(

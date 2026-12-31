@@ -1,3 +1,4 @@
+import 'package:onexray/service/connect/routing/direct_dns_presets.dart';
 import 'package:onexray/service/connect/routing/options.dart';
 
 enum ConnectionPlatform { ios, macos, android, windows, linux }
@@ -40,16 +41,56 @@ class SmartRoutingSettings {
   final bool directWindows;
   final bool proxyGooglePlay;
   final bool directDns;
+  final SmartDirectDnsMode directDnsMode;
   final RoutingDnsSettings dns;
   final RoutingSniffingSettings sniffing;
   final RoutingSelectionSettings selection;
-  String get directDnsAddress => dns.directAddress;
+  DirectDnsPreset get resolvedDirectDnsPreset =>
+      DirectDnsPresets.resolve(directRegions);
+  RoutingDnsSettings get effectiveDns =>
+      directDnsMode == SmartDirectDnsMode.automatic
+      ? dns.copyWith(directResolvers: resolvedDirectDnsPreset.resolvers)
+      : dns;
+  String get directDnsAddress => effectiveDns.directAddress;
   final bool fakeDns;
   final bool fragment;
   final bool blockAds;
 
   bool get hasCnDirect =>
       directRegions.any((code) => code.toUpperCase() == 'CN');
+
+  static bool _hasDefaultDirectResolvers(RoutingDnsSettings dns) {
+    final resolvers = dns.effectiveDirectResolvers;
+    return resolvers.length == 1 &&
+        resolvers.single.address.trim() == RoutingDnsSettings.defaultAddress;
+  }
+
+  static SmartDirectDnsMode _parseDirectDnsMode(Map<String, dynamic> value) {
+    final raw = value['directDnsMode'];
+    if (raw != null) {
+      if (raw is! String) {
+        throw const FormatException('Unsupported direct DNS mode');
+      }
+      return switch (raw) {
+        'automatic' => SmartDirectDnsMode.automatic,
+        'custom' => SmartDirectDnsMode.custom,
+        _ => throw const FormatException('Unsupported direct DNS mode'),
+      };
+    }
+    // Preserve pre-upgrade configs and backups that stored direct DNS
+    // addresses without directDnsMode (an explicit tcp://8.8.8.8 must stay
+    // custom rather than silently switching to a regional preset).
+    if (value['directDnsAddress'] != null) {
+      return SmartDirectDnsMode.custom;
+    }
+    final dnsJson = value['dns'];
+    if (dnsJson is Map &&
+        dnsJson['directResolvers'] is List &&
+        (dnsJson['directResolvers'] as List).isNotEmpty) {
+      return SmartDirectDnsMode.custom;
+    }
+    return SmartDirectDnsMode.automatic;
+  }
 
   SmartRoutingSettings({
     this.entryCount = 1,
@@ -59,16 +100,25 @@ class SmartRoutingSettings {
     this.directWindows = true,
     this.proxyGooglePlay = false,
     this.directDns = true,
+    SmartDirectDnsMode? directDnsMode,
     String? directDnsAddress,
-    RoutingDnsSettings dns = const RoutingDnsSettings(),
+    RoutingDnsSettings? dns,
     this.sniffing = const RoutingSniffingSettings(),
     this.selection = const RoutingSelectionSettings(),
     this.fakeDns = false,
     this.fragment = false,
     this.blockAds = false,
-  }) : dns = directDnsAddress == null
-           ? dns
-           : dns.withDirectAddress(directDnsAddress),
+  }) : directDnsMode =
+           directDnsMode ??
+           (directDnsAddress != null ||
+                   (dns != null && !_hasDefaultDirectResolvers(dns))
+               ? SmartDirectDnsMode.custom
+               : SmartDirectDnsMode.automatic),
+       dns = directDnsAddress == null
+           ? (dns ?? const RoutingDnsSettings())
+           : (dns ?? const RoutingDnsSettings()).withDirectAddress(
+               directDnsAddress,
+             ),
        directRegions = List.unmodifiable(directRegions) {
     if (entryCount < 1 || entryCount > 3) {
       throw const FormatException('Entry count must be 1–3');
@@ -85,6 +135,7 @@ class SmartRoutingSettings {
         directWindows: value['directWindows'] as bool? ?? true,
         proxyGooglePlay: value['proxyGooglePlay'] as bool? ?? false,
         directDns: value['directDns'] as bool? ?? true,
+        directDnsMode: _parseDirectDnsMode(value),
         directDnsAddress: value['directDnsAddress'] as String?,
         dns: RoutingDnsSettings.fromJson(
           value['dns'] as Map<String, dynamic>? ?? {},
@@ -108,6 +159,7 @@ class SmartRoutingSettings {
     'directWindows': directWindows,
     'proxyGooglePlay': proxyGooglePlay,
     'directDns': directDns,
+    'directDnsMode': directDnsMode.name,
     'dns': dns.toJson(),
     'sniffing': sniffing.toJson(),
     'selection': selection.toJson(),
@@ -117,7 +169,7 @@ class SmartRoutingSettings {
   };
 
   void validate() {
-    dns.validate(directEnabled: directDns);
+    effectiveDns.validate(directEnabled: directDns);
     sniffing.validate(fakeDns: fakeDns);
     selection.validate();
   }

@@ -1,4 +1,6 @@
+import hashlib
 import os
+import re
 import shutil
 import zipfile
 from pathlib import Path
@@ -21,7 +23,9 @@ _VOLE_ARTIFACTS = (
     "vole-windows-session-host.exe",
 )
 VOLE_HEADERS = ("vole.h", "vole_windows_uwp.h")
-_VOLE_RELEASE_URL = "https://github.com/YuanDevTeam/Vole/releases/latest/download"
+_VOLE_RELEASES_URL = "https://github.com/YuanDevTeam/Vole/releases"
+_VOLE_TAG_PATTERN = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][0-9A-Za-z.-]+)?")
+_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
 _WINTUN_VERSION = "0.14.1"
 
 
@@ -42,6 +46,10 @@ class WindowsBuilder(Builder):
         self.target_architecture = self._target_architecture()
         self.package_architecture = "amd64" if self.target_architecture == "x64" else "arm64"
         self.package_suffix = f"windows-{self.package_architecture}"
+        self.vole_tag = self._vole_tag()
+        self.vole_sha256 = self._vole_sha256()
+        if self.vole_sha256 and not self.vole_tag:
+            raise ValueError("ONEXRAY_VOLE_SHA256 requires ONEXRAY_VOLE_TAG")
 
     @staticmethod
     def _target_architecture() -> str:
@@ -55,6 +63,36 @@ class WindowsBuilder(Builder):
         if is_arm64():
             return "arm64"
         raise ValueError("Windows builds only support x64 and arm64")
+
+    @staticmethod
+    def _vole_tag() -> str | None:
+        configured = os.environ.get("ONEXRAY_VOLE_TAG")
+        if not configured:
+            return None
+        if ".." in configured or not _VOLE_TAG_PATTERN.fullmatch(configured):
+            raise ValueError("ONEXRAY_VOLE_TAG must be a valid Vole release tag (e.g. v1.19.36)")
+        return configured
+
+    @staticmethod
+    def _vole_sha256() -> str | None:
+        configured = os.environ.get("ONEXRAY_VOLE_SHA256")
+        if not configured:
+            return None
+        normalized = configured.lower()
+        if normalized.startswith("sha256:"):
+            normalized = normalized.removeprefix("sha256:")
+        if not _SHA256_PATTERN.fullmatch(normalized):
+            raise ValueError("ONEXRAY_VOLE_SHA256 must be a 64-character SHA-256 hex digest")
+        return normalized
+
+    def vole_archive_name(self) -> str:
+        return f"vole-ffi-windows-uwp-{self.package_architecture}.zip"
+
+    def vole_download_url(self) -> str:
+        name = self.vole_archive_name()
+        if self.vole_tag:
+            return f"{_VOLE_RELEASES_URL}/download/{self.vole_tag}/{name}"
+        return f"{_VOLE_RELEASES_URL}/latest/download/{name}"
 
     def before_build(self):
         super().before_build()
@@ -76,11 +114,21 @@ class WindowsBuilder(Builder):
             )
 
     def install_vole(self):
-        name = f"vole-ffi-windows-uwp-{self.package_architecture}.zip"
+        name = self.vole_archive_name()
         with TemporaryDirectory() as directory:
             archive = Path(directory) / name
-            download_file(f"{_VOLE_RELEASE_URL}/{name}", str(archive))
+            download_file(self.vole_download_url(), str(archive))
+            if self.vole_sha256:
+                with open(archive, "rb") as file:
+                    actual = hashlib.file_digest(file, "sha256").hexdigest()
+                if actual != self.vole_sha256:
+                    raise ValueError(
+                        f"Vole archive SHA-256 mismatch for {name}: "
+                        f"expected {self.vole_sha256}, got {actual}"
+                    )
             with zipfile.ZipFile(archive) as package:
+                for entry in (*_VOLE_ARTIFACTS, *(f"include/{header}" for header in VOLE_HEADERS)):
+                    package.getinfo(entry)
                 for artifact in _VOLE_ARTIFACTS:
                     package.extract(artifact, Path(self.project_dir) / "app")
                 for header in VOLE_HEADERS:

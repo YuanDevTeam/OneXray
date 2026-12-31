@@ -6,6 +6,8 @@ import 'package:onexray/pages/shared/widgets/dns_text_field.dart';
 import 'package:onexray/pages/shared/widgets/menu_picker.dart';
 import 'package:onexray/pages/theme/color.dart';
 import 'package:onexray/pages/theme/font.dart';
+import 'package:onexray/pages/theme/layout.dart';
+import 'package:onexray/service/connect/routing/direct_dns_presets.dart';
 import 'package:onexray/service/connect/routing/options.dart';
 import 'package:onexray/pages/shared/widgets/app_switch.dart';
 import 'package:onexray/pages/shared/widgets/page_help.dart';
@@ -16,6 +18,9 @@ class RoutingDnsSettingsForm extends StatelessWidget {
   final ValueChanged<RoutingDnsSettings> onChanged;
   final bool enabled;
   final bool directEnabled;
+  final SmartDirectDnsMode? directDnsMode;
+  final DirectDnsPreset? automaticDirectPreset;
+  final ValueChanged<SmartDirectDnsMode>? onDirectDnsModeChanged;
   final Widget? leading;
 
   const RoutingDnsSettingsForm({
@@ -24,6 +29,9 @@ class RoutingDnsSettingsForm extends StatelessWidget {
     required this.onChanged,
     this.enabled = true,
     this.directEnabled = true,
+    this.directDnsMode,
+    this.automaticDirectPreset,
+    this.onDirectDnsModeChanged,
     this.leading,
   });
 
@@ -74,7 +82,11 @@ class RoutingDnsSettingsForm extends StatelessWidget {
           RoutingCardHeader(
             title: l.routingDnsSettings,
             icon: LucideIcons.network,
-            help: [l.routingDnsSettingsHint, l.routingDnsSameExitOnlyHint],
+            help: [
+              l.routingDnsSettingsHint,
+              if (directDnsMode != null) l.routingDnsDirectAutomaticHint,
+              l.routingDnsSameExitOnlyHint,
+            ],
           ),
           ?leading,
           _resolvers(context, direct: false),
@@ -125,10 +137,14 @@ class RoutingDnsSettingsForm extends StatelessWidget {
 
   Widget _resolvers(BuildContext context, {required bool direct}) {
     final l = AppLocalizations.of(context)!;
+    final palette = ColorManager.palette(context);
     final resolvers = direct
         ? value.effectiveDirectResolvers
         : value.effectiveProxyResolvers;
     final active = enabled && (!direct || directEnabled);
+    final mode = direct ? directDnsMode : null;
+    final automatic = mode == SmartDirectDnsMode.automatic;
+    final preset = automaticDirectPreset ?? DirectDnsPresets.globalFallback;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(18, 14, 18, 8),
       child: Column(
@@ -139,25 +155,74 @@ class RoutingDnsSettingsForm extends StatelessWidget {
             direct ? l.routingDnsDirect : l.routingDnsProxy,
             style: AppTypography.routingRowTitle,
           ),
-          for (final (index, resolver) in resolvers.indexed)
-            _ResolverForm(
-              key: ValueKey('dns-${direct ? 'direct' : 'proxy'}-$index'),
-              value: resolver,
-              primary: index == 0,
-              enabled: active,
-              onChanged: (updated) => _updateResolver(direct, index, updated),
-              onRemove: index == 0
-                  ? null
-                  : () => _removeResolver(direct, index),
+          if (mode != null)
+            _OptionPicker(
+              key: const ValueKey('dns-direct-mode'),
+              semanticLabel: l.routingDnsDirectMode,
+              value: mode.name,
+              labels: {
+                SmartDirectDnsMode.automatic.name:
+                    l.routingDnsDirectModeAutomatic,
+                SmartDirectDnsMode.custom.name: l.routingDnsDirectModeCustom,
+              },
+              enabled: active && onDirectDnsModeChanged != null,
+              onChanged: (selected) => onDirectDnsModeChanged?.call(
+                SmartDirectDnsMode.values.byName(selected),
+              ),
             ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: active ? () => _addResolver(direct) : null,
-              icon: const Icon(LucideIcons.plus, size: 16),
-              label: Text(l.routingDnsAddFallback),
+          if (automatic)
+            Container(
+              key: const ValueKey('dns-direct-automatic-summary'),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: palette.secondary.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(AppRadii.control),
+                border: Border.all(color: palette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 4,
+                children: [
+                  Text(
+                    preset.providerName,
+                    style: AppTypography.fieldLabel.copyWith(
+                      color: palette.foreground,
+                    ),
+                  ),
+                  Text(
+                    preset.addressesSummary,
+                    textDirection: TextDirection.ltr,
+                    textAlign: Directionality.of(context) == TextDirection.rtl
+                        ? TextAlign.right
+                        : TextAlign.left,
+                    style: AppTypography.rowValue.copyWith(
+                      color: palette.foreground,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            for (final (index, resolver) in resolvers.indexed)
+              _ResolverForm(
+                key: ValueKey('dns-${direct ? 'direct' : 'proxy'}-$index'),
+                value: resolver,
+                primary: index == 0,
+                enabled: active,
+                onChanged: (updated) => _updateResolver(direct, index, updated),
+                onRemove: index == 0
+                    ? null
+                    : () => _removeResolver(direct, index),
+              ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: active ? () => _addResolver(direct) : null,
+                icon: const Icon(LucideIcons.plus, size: 16),
+                label: Text(l.routingDnsAddFallback),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -472,6 +537,7 @@ class _OptionPicker extends StatelessWidget {
   final bool enabled;
   final ValueChanged<String> onChanged;
   const _OptionPicker({
+    super.key,
     this.label,
     this.semanticLabel,
     required this.value,

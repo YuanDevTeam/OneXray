@@ -12,6 +12,7 @@ import 'package:onexray/service/servers/outbound/map.dart';
 import 'package:onexray/service/servers/outbound/state_db.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
 import 'package:onexray/service/shared/share/xray_share_reader.dart';
+import 'package:onexray/service/shared/xray/legacy_outbound.dart';
 import 'package:onexray/service/shared/xray/provider_geodata.dart';
 import 'package:onexray/service/shared/xray/validation.dart';
 import 'package:onexray/service/shared/xray/remnawave.dart';
@@ -106,9 +107,10 @@ class SubscriptionConfigurationReader {
     }
     final complete =
         input.panel == SubscriptionPanel.remnawave ||
-        value is List ||
-        (value is Map<String, dynamic> &&
-            value.keys.any((key) => key != 'outbounds'));
+        (!_looksLikeSip008Json(value) &&
+            (value is List ||
+                (value is Map<String, dynamic> &&
+                    value.keys.any((key) => key != 'outbounds'))));
     if (!complete) {
       if (input.mode == SubscriptionMode.providerManaged) {
         throw const SubscriptionEmptyContentException(
@@ -157,6 +159,33 @@ class SubscriptionConfigurationReader {
     'burstObservatory',
   };
 
+  static bool _looksLikeSip008Json(Object? value) {
+    bool hasSip008Entry(List<dynamic> items) => items.any(
+      (item) =>
+          item is Map<String, dynamic> &&
+          item.containsKey('server') &&
+          item.containsKey('server_port') &&
+          !item.keys.any(_xrayConfigKeys.contains),
+    );
+    if (value is List) {
+      return value.isNotEmpty &&
+          !value.any(
+            (item) =>
+                item is Map<String, dynamic> &&
+                item.keys.any(_xrayConfigKeys.contains),
+          ) &&
+          hasSip008Entry(value);
+    }
+    if (value is Map<String, dynamic> &&
+        !value.containsKey('outbounds') &&
+        !value.containsKey('proxies') &&
+        !value.keys.any(_xrayConfigKeys.contains) &&
+        value['servers'] is List) {
+      return hasSip008Entry(value['servers'] as List);
+    }
+    return false;
+  }
+
   Future<SubscriptionConfigurationResult> _readComplete(
     List<dynamic> values,
     String sourceName,
@@ -178,15 +207,14 @@ class SubscriptionConfigurationReader {
         final String validation;
         final List<CoreConfigCompanion> configRows;
         try {
-          final adapted = RemnawaveAdapter.adapt(
-            binding?.apply(config) ?? config,
-          );
-          validation = XrayValidation.full(adapted);
+          final adapted = RemnawaveAdapter.adapt(config);
+          final bound = binding?.apply(adapted) ?? adapted;
+          validation = XrayValidation.full(bound);
           if (config.keys.any(_xrayConfigKeys.contains)) {
             hasStructuralConfig = true;
           }
           if (binding == null) {
-            const ProviderGeoDataBinding().requireInScope(adapted, validation);
+            const ProviderGeoDataBinding().requireInScope(bound, validation);
           }
           configRows = _configurationRows(
             config,
@@ -298,7 +326,11 @@ class SubscriptionConfigurationReader {
           outboundProxyTag(outbound)?.isNotEmpty == true) {
         continue;
       }
-      rows.add(outboundCompanion(outbound));
+      rows.add(
+        outboundCompanion(
+          LegacyOutboundCompatibility.normalizeOutbound(outbound),
+        ),
+      );
     }
     return rows;
   }

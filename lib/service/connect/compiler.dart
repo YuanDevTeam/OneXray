@@ -24,6 +24,7 @@ import 'package:onexray/service/shared/xray/runtime_outbounds.dart';
 import 'package:onexray/service/shared/xray/fake_dns.dart';
 import 'package:onexray/service/shared/xray/fragment.dart';
 import 'package:onexray/service/shared/xray/lan_proxy_auth.dart';
+import 'package:onexray/service/shared/xray/legacy_outbound.dart';
 import 'package:onexray/service/shared/xray/provider_geodata.dart';
 import 'package:onexray/service/shared/xray/remnawave.dart';
 import 'package:onexray/service/shared/xray/vpn_config.dart';
@@ -67,8 +68,10 @@ class ResolvedProfile {
   String get type => CoreConfigType.Remnawave.name;
   Map<String, dynamic> get config => JsonTool.copyMap(_config);
 
-  Map<String, dynamic> adaptedConfig() =>
-      RemnawaveAdapter.adapt(geoData?.apply(_config) ?? _config);
+  Map<String, dynamic> adaptedConfig() {
+    final adapted = RemnawaveAdapter.adapt(_config);
+    return geoData?.apply(adapted) ?? adapted;
+  }
 
   Map<String, GeoDataType> get geoDataDependencies => {
     ?geoData?.geoIpFile: GeoDataType.ip,
@@ -453,7 +456,7 @@ class ConnectionCompiler {
         createBlackholeOutbound(tag: 'block').toJson(),
       ]);
       final dnsSettings = switch (settings.trafficMode) {
-        TrafficMode.smart => settings.smart.dns,
+        TrafficMode.smart => settings.smart.effectiveDns,
         TrafficMode.custom => ordinary!.dns,
         TrafficMode.allVpn => const RoutingDnsSettings(),
       };
@@ -652,6 +655,7 @@ class ConnectionCompiler {
 
   static Map<String, dynamic> _node(ResolvedServer node, String tag) {
     final outbound = node.outbound;
+    LegacyOutboundCompatibility.normalizeOutboundInPlace(outbound);
     if (outboundDialerProxy(outbound)?.isNotEmpty == true ||
         outboundProxyTag(outbound)?.isNotEmpty == true) {
       throw const FormatException(

@@ -13,7 +13,7 @@ extern "C" {
  */
 char *VoleInvoke(const char *request_json);
 
-/* A NULL response is ignored. Do not use the host allocator. */
+/* Clears and releases a Vole response. A NULL response is ignored. Do not use the host allocator. */
 void VoleFree(char *response);
 
 #ifdef __cplusplus

@@ -31,6 +31,28 @@ void main() {
     });
   });
 
+  test('ignores additive Vole v1.19+ VPN state metadata fields', () async {
+    final digest = List.filled(64, 'c').join();
+    final api = WindowsNativeApi.forTest(
+      (_) async => jsonEncode({
+        'success': true,
+        'data': {
+          'status': 'connected',
+          'snapshotToken': 'vole-session-v2:$digest',
+          'controllerHttp': null,
+          'configDigest': 'sha256:test',
+          'physicalEgress': {'interfaceIndex': 12},
+          'cleanedUp': false,
+        },
+        'error': '',
+      }),
+    );
+
+    final state = await api.getVpnStatus();
+    expect(state.status, WindowsVpnStatus.connected);
+    expect(state.snapshotToken, 'vole-session-v2:$digest');
+  });
+
   test(
     'passes network settings, policy, and managed processes in start',
     () async {

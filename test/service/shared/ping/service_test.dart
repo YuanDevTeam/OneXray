@@ -723,6 +723,66 @@ void main() {
       expect(row.delay, PingDelayConstants.unknown);
     }
   });
+
+  test(
+    'normalizes legacy vnext/servers outbound on ping copy without mutating DB',
+    () async {
+      const uuid = '11111111-1111-4111-8111-111111111111';
+      final rawJson = jsonEncode({
+        'outbounds': [
+          {
+            'tag': 'Legacy Node',
+            'protocol': 'vless',
+            'settings': {
+              'vnext': [
+                {
+                  'address': 'legacy.example.test',
+                  'port': 443,
+                  'users': [
+                    {'id': uuid, 'encryption': 'none'},
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      });
+      final encoded = base64Encode(utf8.encode(rawJson));
+      final id = await db.coreConfigDao.insertRow(
+        CoreConfigCompanion.insert(
+          name: 'Legacy Node',
+          type: 'outbound',
+          tags: 'vless',
+          delay: PingDelayConstants.unknown,
+          subId: 0,
+          data: Value(encoded),
+        ),
+      );
+      final seen = <Map<String, dynamic>>[];
+      final service = PingService.forTesting(
+        database: db,
+        runBatch: (sources, _) async {
+          for (final source in sources) {
+            seen.add(jsonDecode(source.xrayJson) as Map<String, dynamic>);
+          }
+          return _successes(sources.length);
+        },
+      );
+
+      await service.pingConfigIds([id]);
+
+      expect(seen, hasLength(1));
+      expect((seen.single['outbounds'] as List).single['settings'], {
+        'address': 'legacy.example.test',
+        'port': 443,
+        'id': uuid,
+        'encryption': 'none',
+      });
+      final row = (await db.coreConfigDao.searchRow(id))!;
+      expect(row.data, encoded);
+      expect(row.delay, 20);
+    },
+  );
 }
 
 List<PingBatchResult> _successes(int count) =>

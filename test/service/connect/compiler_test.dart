@@ -7,6 +7,7 @@ import 'package:onexray/core/model/xray_json.dart';
 import 'package:onexray/core/pigeon/constants.dart';
 import 'package:onexray/service/connect/compiler.dart';
 import 'package:onexray/service/connect/settings.dart';
+import 'package:onexray/service/connect/routing/direct_dns_presets.dart';
 import 'package:onexray/service/connect/routing/region_catalog.dart';
 import 'package:onexray/service/connect/routing/options.dart';
 import 'package:onexray/service/connect/routing/custom/state.dart';
@@ -1375,12 +1376,17 @@ void main() {
         expect(domainRule.containsKey('ip'), false);
         expect(ipRule['ip'], ['geoip:PRIVATE', 'geoip:CN']);
         expect(ipRule.containsKey('domain'), false);
-        expect(
-          (config['dns']['servers'] as List).singleWhere(
-            (server) => server['tag'] == 'app-dns-direct',
-          )['domains'],
-          domainRule['domain'],
-        );
+        final directDnsServers = (config['dns']['servers'] as List)
+            .cast<Map>()
+            .where((server) => server['tag'] == 'app-dns-direct')
+            .toList();
+        expect(directDnsServers.map((server) => server['address']), [
+          'tcp://223.5.5.5',
+          'tcp://223.6.6.6',
+        ]);
+        for (final server in directDnsServers) {
+          expect(server['domains'], domainRule['domain']);
+        }
         expect(plan.nodeTags.values, entries.map((entry) => entry.id));
         expect(entries.first.outbound['tag'], 'Same user tag');
         expect(XrayJson.fromJson(config).toJson(), config);
@@ -2011,17 +2017,72 @@ void main() {
           )['ip'],
           ['geoip:PRIVATE', 'geoip:CN'],
         );
-        expect(
-          directDns
-              ? (config['dns']['servers'] as List).singleWhere(
-                  (server) => server['tag'] == 'app-dns-direct',
-                )['domains']
-              : config['dns']['servers'].last['domains'],
-          directDns ? domains : isNull,
-        );
+        final directDnsServers = (config['dns']['servers'] as List)
+            .cast<Map>()
+            .where((server) => server['tag'] == 'app-dns-direct')
+            .toList();
+        if (directDns) {
+          expect(directDnsServers.map((server) => server['address']), [
+            'tcp://223.5.5.5',
+            'tcp://223.6.6.6',
+          ]);
+          for (final server in directDnsServers) {
+            expect(server['domains'], domains);
+          }
+        } else {
+          expect(directDnsServers, isEmpty);
+          expect(config['dns']['servers'].last['domains'], isNull);
+        }
       }
     }
   });
+
+  test(
+    'Smart automatic Direct DNS tracks directRegions and preserves Custom mode',
+    () {
+      List<String> directAddresses(SmartRoutingSettings smart) {
+        final config = ConnectionCompiler.compile(
+          settings: ConnectionSettings(smart: smart),
+          entries: [node(1)],
+          regions: catalog,
+          options: options(),
+        ).config;
+        return (config['dns']['servers'] as List)
+            .cast<Map>()
+            .where((server) => server['tag'] == 'app-dns-direct')
+            .map((server) => server['address'] as String)
+            .toList();
+      }
+
+      expect(directAddresses(SmartRoutingSettings()), [
+        'tcp://223.5.5.5',
+        'tcp://223.6.6.6',
+      ]);
+      expect(directAddresses(SmartRoutingSettings(directRegions: ['RU'])), [
+        'tcp://77.88.8.8',
+        'tcp://77.88.8.1',
+      ]);
+      expect(
+        directAddresses(SmartRoutingSettings(directRegions: ['CN', 'RU'])),
+        ['tcp://8.8.8.8'],
+      );
+      expect(directAddresses(SmartRoutingSettings(directRegions: [])), [
+        'tcp://8.8.8.8',
+      ]);
+      expect(
+        directAddresses(
+          SmartRoutingSettings(
+            directRegions: ['CN'],
+            directDnsMode: SmartDirectDnsMode.custom,
+            dns: const RoutingDnsSettings(
+              directResolvers: [RoutingDnsResolver(address: 'tcp://1.1.1.1')],
+            ),
+          ),
+        ),
+        ['tcp://1.1.1.1'],
+      );
+    },
+  );
 
   test('Smart omits empty direct rule types', () {
     for (final (smart, expected) in [
@@ -2267,11 +2328,7 @@ void main() {
         {
           'tag': 'xhttp-entry',
           'protocol': 'socks',
-          'settings': {
-            'servers': [
-              {'address': '127.0.0.1', 'port': 12345},
-            ],
-          },
+          'settings': {'address': '127.0.0.1', 'port': 12345},
           'streamSettings': {
             'network': 'xhttp',
             'sockopt': {'tcpMptcp': true},

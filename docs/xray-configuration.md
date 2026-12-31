@@ -62,7 +62,9 @@ Windows 服务直连使用 Microsoft/Bing 分类，同时优先代理 GitHub；�
 ### DNS
 
 智能和常规自定义分别保存代理/直连主 resolver 地址及同出口有序备用列表。
-App 托管的缺省代理和直连 resolver 均为 `tcp://8.8.8.8`，全部使用 VPN 同样采用该缺省代理 resolver。
+App 托管的缺省代理 resolver 与常规自定义直连 resolver 为 `tcp://8.8.8.8`，全部使用 VPN 同样采用该缺省代理 resolver。
+智能路由的直连 DNS 支持 `directDnsMode: automatic|custom`，新建配置默认采用 `automatic`（随所选直连地区自动选择内置验证的地区 TCP DNS 预设，如 `CN` 使用 AliDNS `tcp://223.5.5.5` / `tcp://223.6.6.6`、`RU` 使用 Yandex DNS Basic `tcp://77.88.8.8` / `tcp://77.88.8.1`、`TW` 使用 TWNIC Quad101、`CA` 使用 CIRA Canadian Shield Private、`CZ` 使用 CZ.NIC ODVR；仅当所选直连地区唯一匹配一个地区预设时生效，未选地区、未匹配预设或同时命中多个不同地区预设时均回退 `tcp://8.8.8.8`，与地区勾选顺序无关）。
+切到 `custom` 时使用用户保存的直连 resolver 列表，切换回 `automatic` 不清空已填自定义列表；升级前的旧配置与旧备份若包含显式 `dns.directResolvers` 或 `directDnsAddress` 且缺少 `directDnsMode`，按 `custom` 读取以保留原有地址。
 全局缓存默认开启，相同出口备用默认关闭。智能直连 DNS 关闭保留已填值，运行不派生直连 DNS 匹配。
 使用固定 `app-dns-proxy` / `app-dns-direct` tag 区分出口，DNS 规则来自同一份有序路由规则。
 只投影无 IP/端口/网络/协议/系统/入站等附加条件的 proxy/direct 域名规则，因为查询不掌握后续连接条件。
@@ -112,7 +114,7 @@ App 设置 250 ms 竞速延迟，其余竞速参数由 Core 管理；关闭开�
 运行副本只修改实际打开物理 socket 的代理出站，不改 TLS SNI、HTTP Host 或存储中的节点原文。
 代理链的后续节点继续由上游代理解析，策略落在物理接入；使用 Fragment 时落到最终辅助出站。
 XHTTP 独立下载按实际生效的配置对象处理自己的地址与 socket，`extra` 替换和 `penetrate` 继承沿用 Core 语义；
-XDrive fronting 使用实际物理地址；Google Drive 和 S3 的端点见 [XDrive](#xdrive)。
+XDrive fronting 使用实际物理地址；Google Drive、S3 和 DB 的端点见 [XDrive](#xdrive)。
 普通 direct 出站和无物理拨号的中间链不统一覆盖。
 WireGuard 使用 `peers[].endpoint` 的 host，保留其端口、本机隧道地址与 `remoteDNS`。
 Core 在发送 UDP 前使用 WireGuard 自身的 socket 策略本地解析 peer，即使通过代理链也应用地址族策略与引导 DNS；
@@ -189,14 +191,13 @@ Raw 与提供方保留用户链路，App 不根据 fragment tag 自动接线。
 普通订阅及普通粘贴的节点解析仍经过 libXray 的节点投影，该路径不支持 XDrive；
 JSON 提示与手动配置支持不表示这些解析入口支持相同传输。
 
-S3 backend 使用 `xdriveSettings.service: s3`，`s3` 对象包含 `endpoint`、`region`、`bucket` 和 `pathStyle`。
-`region` 为空时由 Core 使用 `us-east-1`，`pathStyle` 缺省为 true；false 使用 bucket 前置的虚拟主机寻址。
-`secrets` 按 AccessKeyID、SecretAccessKey、可选 SessionToken 排列，`remoteFolder` 是对象键的相对前缀。
-凭据、endpoint、bucket 及 VLESS encryption/mux 的有效性统一交由 libXray，App 不补凭据或复制校验器。
+S3 backend 使用 `xdriveSettings.service: s3`，完整桶 URL（路径式或虚拟主机）位于顶层 `xdriveSettings.endpoint`（旧 `remoteFolder` 为兼容别名）；可选 `s3` 对象包含 `region`（缺省 `us-east-1`）与 `prefix`（对象键前缀）。
+DB backend 使用 `xdriveSettings.service: db`，顶层 `endpoint` 支持 `mysql://`、`postgres://` 与 `redis://` URL，可选 `db` 对象配置连接池、预取与前缀。
+凭据、endpoint 及 VLESS encryption/mux 的有效性统一交由 libXray，App 不补凭据或复制校验器。
 
-Google Drive 和 S3 的普通显式服务器拨号从实际物理端点生成精确 bootstrap DNS。
-有显式 `streamSettings.address` 时优先使用该地址。否则 Google Drive 使用 `oauth2.googleapis.com` 和
-`www.googleapis.com`，S3 使用 endpoint 的 host，虚拟主机寻址时使用 `bucket.endpoint-host`。
+Google Drive、S3 和 DB 的普通显式服务器拨号从实际物理端点生成精确 bootstrap DNS。
+有显式 `streamSettings.address` 时优先使用该地址。否则 Google Drive（`service: google-drive`）使用 `oauth2.googleapis.com` 和
+`www.googleapis.com`，S3 与 DB 从顶层 `endpoint`（为空时回退 `remoteFolder`）提取 host。
 IP 字面量不产生域名引导规则。
 端口、URL 路径、TLS SNI、HTTP Host 和保存的节点原文不改写，链式出站仍由实际物理入口承担拨号策略。
 Raw、提供方和高级模板继续遵循各自边界，不应用全局服务器拨号。
@@ -268,7 +269,7 @@ DNS 无法按进程分流，且 macOS／Linux 进程扫描开销、系统 XPC／
 
 ## 完整配置的 VPN 适配
 
-个人 Raw 与提供方完整配置在深副本上共用 `VpnConfigAdapter`，补齐 VPN 入口与 DNS 链路。
+个人 Raw 与提供方完整配置在深副本上共用 `VpnConfigAdapter`，补齐 VPN 入口与 DNS 链路，并将单元素旧版出站 `settings.vnext[0]`（VLESS/VMess）与 `settings.servers[0]`（Trojan/Shadowsocks/SOCKS/HTTP）扁平化为 Xray-core v26 `settings`；多元素数组、畸形容器或与扁平字段冲突的旧字段保持原样交由 libXray 报错，持久化原文不改写。已有普通节点在运行编译、校验、测速与标准链接导出深副本上应用同一扁平化兼容（导出边界见 [分享与订阅](subscriptions-and-sharing.md)）。
 高级模板不使用这套补充；普通模式继续按自身 DNS 与路由设置编译。
 已有节点、首出站、代理链、业务规则、balancer、observatory 和显式 DNS 保持原有语义，新增辅助出站追加到末尾。
 
@@ -505,7 +506,7 @@ DNS 查询不提示拨号的地址族顺序，保留 UseSystem。XDNS、MASQUE W
 MASQUE/XDrive/XHTTP 的 XMUX 与 VLESS/VMess 的 `multiplex` 各自按路径提示；XDNS resolver 的 TLS/QUIC 与普通 TLS/ECH 复用对应模块提示，限定各自归属。
 XDrive template 提示限定在节点/Raw 的原生传输对象，覆盖认证、操作和重试；`hrefPath/hrefMethod` 只提示在操作对象。
 HTTP 方法仅给常用候选，headers/form、URL、JSON 路径、模板变量和未知字段保持自由编辑，保存及分享不投影嵌套 Map。
-XDrive S3 字段只在对应传输对象提示，`pathStyle` 提示键而不插入字符串形式的布尔值，secrets 不生成凭据候选。
+XDrive S3/DB 字段只在对应传输对象提示，`s3` 提示 `region`/`prefix`，`db` 提示连接池/预取/前缀等键而不插入字符串形式的布尔值，secrets 不生成凭据候选。
 FinalMask 的 TCP Fragment 与 UDP mask 分别按实际路径提示；高级模板只在 Freedom 辅助出站开放相关提示，旧 Freedom 字段仍可编辑。
 sockopt 提示包含 tcpKeepAliveIdle/tcpKeepAliveInterval 与 tcpMptcp。
 Freedom `firewall`（及兼容旧 `finalRules`）提示 `action`、`network`、`port` 和 `ip`，阻断规则还提示 `delay`、`logLevel` 和 `reply`。

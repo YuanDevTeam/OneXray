@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
+import 'package:onexray/service/advanced/xray/geodata/service.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
 import 'package:onexray/service/servers/subscription/reader.dart';
+import 'package:onexray/service/shared/xray/provider_geodata.dart';
 
 const _input = SubscriptionInput(
   name: 'Source',
@@ -670,4 +672,268 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('complete JSON subscriptions flatten legacy vnext/servers for validation and derived nodes while preserving original provider JSON', () async {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    final source = <String, dynamic>{
+      'remarks': 'Legacy Remnawave',
+      'routing': {
+        'rules': [
+          {
+            'domain': ['example.com'],
+            'outboundTag': 'proxy-nl-via-ru-vds16',
+          },
+        ],
+      },
+      'outbounds': [
+        {
+          'tag': 'proxy-nl-via-ru-vds16',
+          'protocol': 'vless',
+          'settings': {
+            'vnext': [
+              {
+                'address': 'nl.example.test',
+                'port': 443,
+                'users': [
+                  {
+                    'id': uuid,
+                    'encryption': 'none',
+                    'flow': 'xtls-rprx-vision',
+                  },
+                ],
+              },
+            ],
+          },
+          'streamSettings': {
+            'network': 'raw',
+            'security': 'reality',
+            'sockopt': {'dialerProxy': 'ru-vds16'},
+          },
+        },
+        {
+          'tag': 'ru-vds16',
+          'protocol': 'vless',
+          'settings': {
+            'vnext': [
+              {
+                'address': 'ru.example.test',
+                'port': 443,
+                'users': [
+                  {'id': uuid, 'encryption': 'none'},
+                ],
+              },
+            ],
+          },
+        },
+        {
+          'tag': 'backup-trojan',
+          'protocol': 'trojan',
+          'settings': {
+            'servers': [
+              {'address': 'tr.example.test', 'port': 443, 'password': 'secret'},
+            ],
+          },
+        },
+        {'tag': 'direct', 'protocol': 'freedom'},
+      ],
+    };
+    final before = jsonEncode(source);
+    Map<String, dynamic>? validation;
+    final result = await _reader(
+      validate: (text) async {
+        validation = jsonDecode(text) as Map<String, dynamic>;
+        return '';
+      },
+    ).read(before, remnawave);
+
+    final validatedOutbounds = (validation!['outbounds'] as List).cast<Map>();
+    expect(validatedOutbounds[0]['tag'], 'proxy-nl-via-ru-vds16');
+    expect(validatedOutbounds[0]['settings'], {
+      'address': 'nl.example.test',
+      'port': 443,
+      'id': uuid,
+      'encryption': 'none',
+      'flow': 'xtls-rprx-vision',
+    });
+    expect(validatedOutbounds[1]['settings'], {
+      'address': 'ru.example.test',
+      'port': 443,
+      'id': uuid,
+      'encryption': 'none',
+    });
+    expect(validatedOutbounds[2]['settings'], {
+      'address': 'tr.example.test',
+      'port': 443,
+      'password': 'secret',
+    });
+
+    final providerRow = result.rows.singleWhere(
+      (row) => row.type.value == CoreConfigType.Remnawave.name,
+    );
+    expect(_saved(providerRow), source);
+    expect(jsonEncode(source), before);
+
+    final derived = result.rows
+        .where((row) => row.type.value == CoreConfigType.outbound.name)
+        .map((row) => (_saved(row)['outbounds'] as List).single as Map)
+        .toList();
+    expect(derived.map((item) => item['tag']), ['ru-vds16', 'backup-trojan']);
+    expect(derived[0]['settings'], {
+      'address': 'ru.example.test',
+      'port': 443,
+      'id': uuid,
+      'encryption': 'none',
+    });
+    expect(derived[1]['settings'], {
+      'address': 'tr.example.test',
+      'port': 443,
+      'password': 'secret',
+    });
+  });
+
+  test(
+    'generic SIP008 JSON subscriptions route to the ordinary node parser',
+    () async {
+      for (final payload in [
+        jsonEncode({
+          'version': 1,
+          'servers': [
+            {
+              'remarks': 'SS Object',
+              'server': 'ss.example.test',
+              'server_port': 8388,
+              'method': 'aes-128-gcm',
+              'password': 'pw',
+            },
+          ],
+        }),
+        jsonEncode([
+          {
+            'remarks': 'SS Array',
+            'server': 'ss.example.test',
+            'server_port': 8388,
+            'method': 'aes-128-gcm',
+            'password': 'pw',
+          },
+        ]),
+      ]) {
+        String? parsedInput;
+        final reader = _reader(
+          validate: (_) async => throw StateError(
+            'SIP008 JSON must not enter complete validation',
+          ),
+          readNodes: (text) async {
+            parsedInput = text;
+            return [
+              CoreConfigCompanion.insert(
+                name: 'SS',
+                type: 'outbound',
+                tags: 'shadowsocks',
+                delay: 9000,
+                subId: 0,
+              ),
+            ];
+          },
+        );
+        final result = await reader.read(payload, _input);
+        expect(parsedInput, payload);
+        expect(result.mode, SubscriptionMode.appManaged);
+        expect(result.count, 1);
+      }
+    },
+  );
+
+  test('Provider GeoData rewrites legacy VLESS vnext reverse sniffing after flattening', () async {
+    const uuid = '11111111-1111-4111-8111-111111111111';
+    final siteFile =
+        'onexray-provider-geosite-${List.filled(64, 'b').join()}.dat';
+    const siteUrl = 'https://assets.example/provider-site.dat';
+    final source = <String, dynamic>{
+      'remarks': 'Legacy VLESS Reverse',
+      'outbounds': [
+        {
+          'tag': 'proxy-vless',
+          'protocol': 'vless',
+          'settings': {
+            'vnext': [
+              {
+                'address': 'vless.example.test',
+                'port': 443,
+                'users': [
+                  {
+                    'id': uuid,
+                    'encryption': 'none',
+                    'reverse': {
+                      'tag': 'rev-portal',
+                      'sniffing': {
+                        'enabled': true,
+                        'domainsExcluded': ['geosite:private'],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        {'tag': 'direct', 'protocol': 'freedom'},
+      ],
+    };
+    final before = jsonEncode(source);
+    final routing = base64Encode(
+      utf8.encode(jsonEncode({'Geositeurl': siteUrl})),
+    );
+    Map<String, dynamic>? validated;
+    final reader = SubscriptionConfigurationReader(
+      geoData: _StubProviderGeoDataService(
+        ProviderGeoDataBinding(geoSiteFile: siteFile, geoSiteUrl: siteUrl),
+      ),
+      decode: (text, {ageSecretKey}) async => text,
+      validate: (text) async {
+        validated = jsonDecode(text) as Map<String, dynamic>;
+        return '';
+      },
+      readNodes: (_) async =>
+          throw StateError('Complete JSON reached the node parser'),
+    );
+    final result = await reader.readAndSave(
+      before,
+      const SubscriptionInput(
+        name: 'Provider',
+        url: 'https://example.com/sub',
+        mode: SubscriptionMode.providerManaged,
+      ),
+      routingHeaders: ['happ://routing/onadd/$routing'],
+      save: (value) async => value,
+      committed: (_) => true,
+    );
+    final proxy = (validated!['outbounds'] as List).cast<Map>().firstWhere(
+      (outbound) => outbound['tag'] == 'proxy-vless',
+    );
+    expect(proxy['settings']['reverse']['sniffing']['domainsExcluded'], [
+      'ext:$siteFile:private',
+    ]);
+    final providerRow = result.rows.singleWhere(
+      (row) => row.type.value == CoreConfigType.Remnawave.name,
+    );
+    expect(_saved(providerRow), source);
+    expect(jsonEncode(source), before);
+  });
+}
+
+final class _StubProviderGeoDataService extends Fake implements GeoDataService {
+  _StubProviderGeoDataService(this.binding);
+
+  final ProviderGeoDataBinding binding;
+
+  @override
+  Future<T> withFiles<T>(Future<T> Function() action) => action();
+
+  @override
+  Future<T> withProviderAssets<T>(
+    ProviderGeoDataUrls urls, {
+    required String scope,
+    required Future<T> Function(ProviderGeoDataBinding binding) action,
+    required bool Function(T result) committed,
+  }) => action(binding);
 }

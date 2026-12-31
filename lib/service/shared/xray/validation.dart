@@ -1,6 +1,7 @@
 import 'package:onexray/core/model/xray_json.dart';
 import 'package:onexray/core/pigeon/constants.dart';
 import 'package:onexray/core/tools/json.dart';
+import 'package:onexray/service/shared/xray/legacy_outbound.dart';
 import 'package:onexray/service/shared/xray/vpn_config.dart';
 
 /// Projects App configurations for libXray instance construction, not startup.
@@ -130,7 +131,7 @@ abstract final class XrayValidation {
   }
 
   static Map<String, dynamic> _outbound(Map<String, dynamic> source) {
-    final outbound = JsonTool.copyMap(source);
+    final outbound = LegacyOutboundCompatibility.normalizeOutbound(source);
     final stream = outbound['streamSettings'];
     if (stream is Map) {
       final sockopt = stream['sockopt'];

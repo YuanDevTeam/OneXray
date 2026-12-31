@@ -15,6 +15,7 @@ import 'package:onexray/service/shared/ping/state.dart';
 import 'package:onexray/service/shared/command_serial_executor.dart';
 import 'package:onexray/service/servers/outbound/map.dart';
 import 'package:onexray/service/servers/outbound/state_db.dart';
+import 'package:onexray/service/shared/xray/legacy_outbound.dart';
 
 class PingService {
   static final PingService _singleton = PingService._internal();
@@ -287,6 +288,7 @@ class PingService {
     }
     try {
       final outbound = readOutboundFromDbData(row);
+      LegacyOutboundCompatibility.normalizeOutboundInPlace(outbound);
       return PingBatchSource(encodeSingleOutbound(outbound));
     } catch (error) {
       ygLogger("Prepare ping source failed: ${row.id}, ${error.runtimeType}");

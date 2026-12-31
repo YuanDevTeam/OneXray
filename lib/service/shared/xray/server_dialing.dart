@@ -106,8 +106,8 @@ abstract final class ManagedServerDialing {
           final xdrive = _map(stream['xdriveSettings']);
           if (xdrive != null) {
             addresses = switch (xdrive['service']) {
-              's3' => _s3Addresses(xdrive),
-              'google-drive' || 'Google Drive' => const [
+              's3' || 'db' => _xdriveEndpointAddresses(xdrive),
+              'google-drive' => const [
                 'oauth2.googleapis.com',
                 'www.googleapis.com',
               ],
@@ -192,16 +192,19 @@ abstract final class ManagedServerDialing {
     return _map(effective?['downloadSettings']);
   }
 
-  /// S3 dials its HTTP endpoint, not the VLESS protocol's logical address.
-  /// Core owns validation; only extract the host for its existing DNS policy.
-  static List<String> _s3Addresses(Map<String, dynamic> xdrive) {
-    final s3 = _map(xdrive['s3']);
-    final endpoint = s3?['endpoint'];
-    final host = endpoint is String ? Uri.tryParse(endpoint)?.host : null;
-    if (host == null || host.isEmpty) return [];
-    if (s3?['pathStyle'] != false) return [host];
-    final bucket = s3?['bucket'];
-    return bucket is String ? ['$bucket.$host'] : [];
+  /// S3 and DB backends dial their configured endpoint URL, not the VLESS
+  /// protocol's logical address. Core owns validation; only extract the host
+  /// for its existing DNS policy (`remoteFolder` remains a legacy alias).
+  static List<String> _xdriveEndpointAddresses(Map<String, dynamic> xdrive) {
+    final primary = xdrive['endpoint'];
+    final legacy = xdrive['remoteFolder'];
+    final raw = primary is String && primary.isNotEmpty
+        ? (legacy is String && legacy.isNotEmpty && legacy != primary
+              ? null
+              : primary)
+        : (legacy is String && legacy.isNotEmpty ? legacy : null);
+    final host = raw == null ? null : Uri.tryParse(raw)?.host;
+    return host == null || host.isEmpty ? const [] : [host];
   }
 
   static String? _domain(String address) {

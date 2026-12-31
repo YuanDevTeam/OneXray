@@ -4,6 +4,7 @@ import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/connect/routing/options_form.dart';
 import 'package:onexray/pages/connect/routing/widgets.dart';
 import 'package:onexray/pages/theme/theme.dart';
+import 'package:onexray/service/connect/routing/direct_dns_presets.dart';
 import 'package:onexray/service/connect/routing/options.dart';
 import 'package:onexray/service/connect/routing/custom/document.dart';
 import 'package:onexray/service/settings/language/locale.dart';
@@ -400,7 +401,10 @@ void main() {
               ),
               RoutingDnsSettingsForm(
                 value: const RoutingDnsSettings(),
-                directEnabled: false,
+                directEnabled: true,
+                directDnsMode: SmartDirectDnsMode.automatic,
+                automaticDirectPreset: DirectDnsPresets.resolve(const ['CN']),
+                onDirectDnsModeChanged: (_) {},
                 onChanged: (_) {},
               ),
               RoutingSniffingSettingsForm(
@@ -417,6 +421,20 @@ void main() {
       final l = AppLocalizations.of(
         tester.element(find.byType(RoutingSelectionSettingsForm)),
       )!;
+      final addressFinder = find.text('tcp://223.5.5.5, tcp://223.6.6.6');
+      final addressText = tester.widget<Text>(addressFinder);
+      final ambientDirection = Directionality.of(tester.element(addressFinder));
+      expect(
+        ambientDirection,
+        locale.languageCode == 'fa' ? TextDirection.rtl : TextDirection.ltr,
+      );
+      expect(addressText.textDirection, TextDirection.ltr);
+      expect(
+        addressText.textAlign,
+        ambientDirection == TextDirection.rtl
+            ? TextAlign.right
+            : TextAlign.left,
+      );
       expect(find.text(l.routingSelectionSingleHint), findsOneWidget);
       await tester.ensureVisible(find.text(l.routingSelectionProbeSettings));
       await tester.tap(find.text(l.routingSelectionProbeSettings));
@@ -445,4 +463,102 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'Smart Direct DNS mode switches between automatic preset summary and custom resolvers',
+    (tester) async {
+      var dns = const RoutingDnsSettings(
+        directResolvers: [RoutingDnsResolver(address: '1.1.1.1')],
+      );
+      var mode = SmartDirectDnsMode.automatic;
+      var preset = DirectDnsPresets.resolve(const ['RU']);
+      await tester.pumpWidget(
+        _app(
+          StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                RoutingDnsSettingsForm(
+                  value: dns,
+                  directEnabled: true,
+                  directDnsMode: mode,
+                  automaticDirectPreset: preset,
+                  onDirectDnsModeChanged: (next) => setState(() => mode = next),
+                  onChanged: (updated) => setState(() => dns = updated),
+                ),
+                TextButton(
+                  onPressed: () => setState(
+                    () => preset = DirectDnsPresets.resolve(const ['CN']),
+                  ),
+                  child: const Text('Switch region'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l = AppLocalizations.of(
+        tester.element(find.byType(RoutingDnsSettingsForm)),
+      )!;
+      expect(
+        find.byKey(const ValueKey('dns-direct-automatic-summary')),
+        findsOneWidget,
+      );
+      expect(find.text('Yandex DNS Basic'), findsOneWidget);
+      expect(find.text('tcp://77.88.8.8, tcp://77.88.8.1'), findsOneWidget);
+      expect(find.text(l.routingDnsDirectAutomaticHint), findsNothing);
+      expect(find.byKey(const ValueKey('dns-direct-0')), findsNothing);
+      final dnsHelp = find.byTooltip('${l.pageHelp} · ${l.routingDnsSettings}');
+      await tester.ensureVisible(dnsHelp);
+      await tester.tap(dnsHelp);
+      await tester.pumpAndSettle();
+      expect(find.text(l.routingDnsDirectAutomaticHint), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      // Region changes update the displayed automatic preset immediately.
+      final switchRegion = find.text('Switch region');
+      await tester.ensureVisible(switchRegion);
+      await tester.tap(switchRegion);
+      await tester.pumpAndSettle();
+      expect(find.text('AliDNS'), findsOneWidget);
+      expect(find.text('tcp://223.5.5.5, tcp://223.6.6.6'), findsOneWidget);
+
+      // Switching to Custom reveals preserved custom resolvers.
+      final modePicker = find.descendant(
+        of: find.byKey(const ValueKey('dns-direct-mode')),
+        matching: find.byType(OutlinedButton),
+      );
+      await tester.ensureVisible(modePicker);
+      await tester.tap(modePicker);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(MenuItemButton, l.routingDnsDirectModeCustom),
+      );
+      await tester.pumpAndSettle();
+      expect(mode, SmartDirectDnsMode.custom);
+      expect(
+        find.byKey(const ValueKey('dns-direct-automatic-summary')),
+        findsNothing,
+      );
+      final customField = find.descendant(
+        of: find.byKey(const ValueKey('dns-direct-0')),
+        matching: find.byType(TextField),
+      );
+      expect(tester.widget<TextField>(customField).controller!.text, '1.1.1.1');
+
+      // Switching back to Automatic restores the preset summary.
+      await tester.ensureVisible(modePicker);
+      await tester.tap(modePicker);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(MenuItemButton, l.routingDnsDirectModeAutomatic),
+      );
+      await tester.pumpAndSettle();
+      expect(mode, SmartDirectDnsMode.automatic);
+      expect(find.text('AliDNS'), findsOneWidget);
+      expect(dns.directAddress, '1.1.1.1');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

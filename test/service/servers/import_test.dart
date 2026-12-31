@@ -126,10 +126,10 @@ void main() {
      "id":"11111111-1111-4111-8111-111111111111","encryption":"none"},
    "mux":{"enabled":true,"concurrency":8},
    "streamSettings":{"network":"xdrive","xdriveSettings":{
-     "service":"s3","remoteFolder":"sessions/test",
+     "service":"s3","endpoint":"https://storage.example/prefix/",
      "secrets":["test-access-key","test-secret-key","test-session-token"],
-     "s3":{"endpoint":"https://storage.example/prefix/","region":"test-region",
-       "bucket":"tunnel","pathStyle":false,"future":{"keep":true}}}},
+     "s3":{"region":"test-region","prefix":"sessions/test",
+       "future":{"keep":true}}}},
    "future":{"values":[1,{"keep":true}]}
  }]}
 ''';
