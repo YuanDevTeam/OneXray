@@ -131,6 +131,12 @@ void main() {
           'settings': {
             'rewriteNetwork': 'tcp',
             'rules': [
+              {
+                'action': 'return',
+                'qType': '64',
+                'domain': ['domain:_dns.resolver.arpa'],
+                'rCode': 3,
+              },
               {'action': 'hijack', 'qType': '1,28'},
               {'action': 'direct'},
             ],
@@ -223,7 +229,7 @@ void main() {
       expect(stored['outbounds'], [{}]);
       expect(stored['dns'], {
         'disableCache': false,
-        'disableFallbackIfMatch': false,
+        'disableFallbackIfMatch': true,
         'servers': [
           {'tag': 'app-dns-proxy', 'address': 'tcp://8.8.8.8'},
           {'tag': 'app-dns-direct', 'address': '9.9.9.9'},

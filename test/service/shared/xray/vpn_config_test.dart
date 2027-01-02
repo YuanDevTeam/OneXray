@@ -39,7 +39,19 @@ void main() {
       final dns = (result['outbounds'] as List).singleWhere(
         (outbound) => outbound['protocol'] == 'dns',
       );
-      expect(dns['settings']['rewriteNetwork'], 'tcp');
+      expect(dns['settings'], {
+        'rewriteNetwork': 'tcp',
+        'rules': [
+          {
+            'action': 'return',
+            'qType': '64',
+            'domain': ['domain:_dns.resolver.arpa'],
+            'rCode': 3,
+          },
+          {'action': 'hijack', 'qType': '1,28'},
+          {'action': 'direct'},
+        ],
+      });
       expect(result['inbounds'].single['tag'], 'tunIn');
       expect(result['routing']['rules'].first, {
         'type': 'field',

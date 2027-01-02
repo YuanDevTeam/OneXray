@@ -236,6 +236,13 @@ void main() {
           .toJson(),
       {'action': 'hijack', 'qType': '1,28'},
     );
+    const ddrRule = {
+      'action': 'return',
+      'qType': '64',
+      'domain': ['domain:_dns.resolver.arpa'],
+      'rCode': 3,
+    };
+    expect(XrayOutboundDnsRule.fromJson(ddrRule).toJson(), ddrRule);
   });
 
   test('managed stream settings preserve FinalMask and socket options', () {

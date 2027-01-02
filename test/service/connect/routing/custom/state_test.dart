@@ -405,6 +405,21 @@ void main() {
           .directDnsAddress,
       'tcp://8.8.8.8',
     );
+    expect(
+      RoutingProfileDocument.parse(jsonEncode(_document()))
+          .state
+          .dns
+          .sameExitOnly,
+      true,
+    );
+    final crossExit = RoutingProfileDocument.parse(
+      jsonEncode({..._document(), 'dns': _storedDns(sameExitOnly: false)}),
+    ).state;
+    expect(crossExit.dns.sameExitOnly, false);
+    expect(
+      jsonDecode(crossExit.encode())['dns'],
+      _storedDns(sameExitOnly: false),
+    );
     for (final (tag, addresses) in [
       ('app-dns-proxy', ['1.1.1.1']),
       ('app-dns-direct', ['1.1.1.1', '9.9.9.9']),
@@ -780,9 +795,10 @@ void _rejectAssets(Object? assets) => _reject({
 Map<String, dynamic> _storedDns({
   String direct = 'tcp://8.8.8.8',
   bool fakeDns = false,
+  bool sameExitOnly = true,
 }) => {
   'disableCache': false,
-  'disableFallbackIfMatch': false,
+  'disableFallbackIfMatch': sameExitOnly,
   'servers': [
     {'tag': 'app-dns-proxy', 'address': 'tcp://8.8.8.8'},
     {'tag': 'app-dns-direct', 'address': direct},

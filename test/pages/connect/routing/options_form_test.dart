@@ -200,7 +200,7 @@ void main() {
         ['tcp://8.8.8.8', 'https://dns.example/dns-query'],
       );
       expect(restored.directAddress, 'tcp://8.8.8.8');
-      expect(restored.sameExitOnly, true);
+      expect(restored.sameExitOnly, false);
       expect(restored.disableCache, true);
       expect(find.byType(TextField), findsNWidgets(3));
       for (final removed in [

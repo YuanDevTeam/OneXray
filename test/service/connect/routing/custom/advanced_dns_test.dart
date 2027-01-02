@@ -46,6 +46,12 @@ void main() {
         final dns = outbounds.singleWhere((o) => o['tag'] == 'dnsOut');
         expect(dns['settings']['rewriteNetwork'], 'tcp');
         expect(dns['settings']['rules'], [
+          {
+            'action': 'return',
+            'qType': '64',
+            'domain': ['domain:_dns.resolver.arpa'],
+            'rCode': 3,
+          },
           {'action': 'hijack', 'qType': '1,28'},
           {'action': 'direct'},
         ]);

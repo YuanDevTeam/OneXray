@@ -2,9 +2,12 @@ import 'package:onexray/core/db/database/enum.dart';
 
 typedef SubscriptionFormatConfirmation = Future<bool> Function(String name);
 
+typedef SubscriptionHwidConfirmation = Future<bool> Function(String name);
+
 typedef SubscriptionInsertOperation = Future<SubscriptionInsertResult> Function(
   SubscriptionInput input, {
   SubscriptionFormatConfirmation? confirmOrdinary,
+  SubscriptionHwidConfirmation? confirmHwid,
 });
 
 final class RemnawaveResponseFormatException extends FormatException {
@@ -49,17 +52,21 @@ final class SubscriptionInput {
   /// Editing an existing source without a mode retains its stored mode.
   final SubscriptionMode? mode;
 
-  SubscriptionInput withHwid(String value) => SubscriptionInput(
-    name: name,
-    url: url,
-    userAgent: userAgent,
-    ageSecretKey: ageSecretKey,
-    agePublicKey: agePublicKey,
-    hwidEnabled: hwidEnabled,
-    hwid: value,
-    panel: panel,
-    mode: mode,
-  );
+  SubscriptionInput withHwid(String value) =>
+      withHwidEnabled(hwidEnabled, hwid: value);
+
+  SubscriptionInput withHwidEnabled(bool value, {String? hwid}) =>
+      SubscriptionInput(
+        name: name,
+        url: url,
+        userAgent: userAgent,
+        ageSecretKey: ageSecretKey,
+        agePublicKey: agePublicKey,
+        hwidEnabled: value,
+        hwid: hwid ?? this.hwid,
+        panel: panel,
+        mode: mode,
+      );
 
   String? get normalizedUserAgent {
     final value = userAgent?.trim();
@@ -107,6 +114,7 @@ final class SubscriptionInsertResult {
     this.error,
     this.geoDataWarning,
     this.affectedRunningVpn = false,
+    this.enabledHwid,
   });
 
   final SubscriptionUpdateResult status;
@@ -115,9 +123,21 @@ final class SubscriptionInsertResult {
   final Object? error;
   final FormatException? geoDataWarning;
   final bool affectedRunningVpn;
+  final String? enabledHwid;
 
   bool get success => status == SubscriptionUpdateResult.success && count > 0;
   bool get shouldPromptRestart => success && affectedRunningVpn;
+
+  SubscriptionInsertResult withEnabledHwid(String? value) =>
+      SubscriptionInsertResult(
+        status: status,
+        subId: subId,
+        count: count,
+        error: error,
+        geoDataWarning: geoDataWarning,
+        affectedRunningVpn: affectedRunningVpn,
+        enabledHwid: value,
+      );
 }
 
 final class SubscriptionNodeReferences {

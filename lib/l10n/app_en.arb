@@ -324,6 +324,17 @@
   "subscriptionHwidTitle": "Send device identifier (HWID)",
   "subscriptionHwidDescription": "Only enable this if your provider requires it. Sends a random identifier unique to this subscription, not hardware information. Turning it off does not remove the provider's device record.",
   "subscriptionHwidRequired": "This provider requires a supported device identifier. Enable HWID for this subscription, or contact your provider if it is already enabled.",
+  "subscriptionHwidPromptTitle": "This provider requires a device identifier",
+  "subscriptionHwidPromptMessage": "OneXray will send a random identifier created for “{name}”. It contains no hardware information. Without it, the provider will not return any servers and the VPN will not work.",
+  "@subscriptionHwidPromptMessage": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "subscriptionHwidPromptAllow": "Allow",
+  "subscriptionHwidPromptDeny": "Don't allow",
   "subscriptionHwidLimitReached": "The provider reported a device limit or registration failure. Manage your devices with the provider or contact their support.",
   "subscriptionHwidRejected": "The provider rejected device verification. Check this subscription's HWID setting or contact your provider.",
   "subscriptionGenerateAgeKey": "Generate Key",
@@ -2326,9 +2337,9 @@
   "@prototypeUseDnsOverTls": {
     "description": "Approved prototype copy: Use DNS over TLS"
   },
-  "prototypeUseDnsOverTlsHint": "Use encrypted DNS for better privacy.",
+  "prototypeUseDnsOverTlsHint": "Sends system DNS directly over port 853 via proxy, bypassing Routing split DNS, Direct DNS, and FakeDNS. To encrypt DNS while keeping split DNS, keep this off and configure DoH resolvers in Routing → DNS instead.",
   "@prototypeUseDnsOverTlsHint": {
-    "description": "Approved prototype copy: Use encrypted DNS for better privacy."
+    "description": "Warning below the Apple Tunnel DNS over TLS switch explaining that it bypasses Routing split DNS, Direct DNS, and FakeDNS."
   },
   "prototypeAutomaticConnectionDisconnection": "Automatic connection and disconnection",
   "@prototypeAutomaticConnectionDisconnection": {

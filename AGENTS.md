@@ -50,11 +50,19 @@ describe shipped behavior; Git history holds retired plans and progress logs.
 - Native bridge changes: inspect `pigeon/message.dart`, `lib/core/pigeon/`,
   Swift/Kotlin consumers and the [libXray API](../libXray/README.md#api).
 
-## Skill configuration
+## Agent skills
 
-- Issue, PR or review work: [issue tracker](docs/agents/issue-tracker.md).
-- Triage: [canonical labels](docs/agents/triage-labels.md).
-- Codebase exploration or domain/ADR work: [domain guidance](docs/agents/domain.md).
+### Issue tracker
+
+GitHub Issues for `YuanDevTeam/OneXray`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout (`GLOSSARY.md` + `docs/adr/`). See `docs/agents/domain.md`.
 
 ## Verification
 

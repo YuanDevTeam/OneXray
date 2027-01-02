@@ -16,6 +16,7 @@ import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/pages/main/navigation.dart';
 import 'package:onexray/pages/servers/import/page.dart';
 import 'package:onexray/pages/servers/subscription/format_confirmation.dart';
+import 'package:onexray/pages/servers/subscription/hwid_confirmation.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/servers/import.dart';
 import 'package:onexray/service/shared/failure.dart';
@@ -265,6 +266,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
   bool _closingFlow = false;
   bool _previewOpen = false;
   final _completedSubscriptions = <String, ServerSubscriptionImport>{};
+  final _batchSubscriptionHwids = <String, String>{};
   AgeKeyType? _linkAgeType;
   String? _hwid;
   String? _hwidUrl;
@@ -631,6 +633,8 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
       final results = await service.importSubscriptions(
         pending,
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
+        confirmHwid: (name) => _confirmHwid(context, name),
+        hwidOverrides: Map.unmodifiable(_batchSubscriptionHwids),
       );
       affectedRunningVpn = results.any(
         (item) => item.result.shouldPromptRestart,
@@ -639,8 +643,10 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         state.subscriptionImportModes,
       );
       for (var index = 0; index < results.length; index++) {
+        final pendingUrl = pending[index].url;
         if (results[index].result.success) {
-          _completedSubscriptions[pending[index].url] = results[index];
+          _batchSubscriptionHwids.remove(pendingUrl);
+          _completedSubscriptions[pendingUrl] = results[index];
           final id = results[index].result.subId;
           modes.remove(id);
           if (id > 0) {
@@ -658,13 +664,18 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
             }
             if (!isPageActive || !context.mounted) return null;
           }
+        } else if (results[index].result.enabledHwid case final hwid?) {
+          _batchSubscriptionHwids[pendingUrl] = hwid;
         }
       }
       emit(
         state.copyWith(
           subscriptionImports: [
             ..._completedSubscriptions.values,
-            ...results.where((item) => !item.result.success),
+            ...results.where(
+              (item) =>
+                  !item.result.success && !failureCancelled(item.result.error),
+            ),
           ],
           subscriptionImportModes: modes,
         ),
@@ -694,8 +705,10 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         return null;
       }
       final subscriptionsOnly = detection.localText.trim().isEmpty;
-      if (subscriptionsOnly &&
-          state.subscriptionImports.any((item) => !item.result.success)) {
+      final hasIncompleteSubscription = detection.subscriptions.any(
+        (link) => !_completedSubscriptions.containsKey(link.url),
+      );
+      if (subscriptionsOnly && hasIncompleteSubscription) {
         // Keep failures visible and the original input available for retry.
         // Closing this input still reports subscriptions already imported.
         emit(state.copyWith(committedResult: result));
@@ -1095,8 +1108,12 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
       final result = await _insertSubscription(
         input,
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
+        confirmHwid: (name) => _confirmHwid(context, name),
       );
       if (!context.mounted) return;
+      if (result.enabledHwid case final hwid?) {
+        _syncDraftHwid(input.url, hwid);
+      }
       if (failureCancelled(result.error)) return;
       final l10n = AppLocalizations.of(context)!;
       if (!result.success) {
@@ -1204,6 +1221,19 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     if (!isPageActive) return false;
     final confirmed = await confirmOrdinarySubscription(context, name);
     return isPageActive && confirmed;
+  }
+
+  Future<bool> _confirmHwid(BuildContext context, String name) async {
+    if (!isPageActive) return false;
+    final allowed = await confirmSubscriptionHwid(context, name);
+    return isPageActive && allowed;
+  }
+
+  void _syncDraftHwid(String consentedUrl, String hwid) {
+    if (!SubscriptionUrl.sameOrigin(consentedUrl, url.text)) return;
+    _hwid = hwid;
+    _hwidUrl = consentedUrl;
+    emit(state.copyWith(hwidEnabled: true, error: null));
   }
 
   Future<void> setPanel(SubscriptionPanel panel) async {

@@ -111,6 +111,7 @@ class SettingRow extends StatelessWidget {
   final bool buttonSemantics;
   final bool showChevron;
   final int titleMaxLines;
+  final int? subtitleMaxLines;
   final int valueMaxLines;
   final double? minHeight;
   final EdgeInsetsGeometry? contentPadding;
@@ -135,6 +136,7 @@ class SettingRow extends StatelessWidget {
     this.buttonSemantics = true,
     this.showChevron = false,
     this.titleMaxLines = 2,
+    this.subtitleMaxLines = 2,
     this.valueMaxLines = 1,
     this.minHeight,
     this.contentPadding,
@@ -289,8 +291,8 @@ class SettingRow extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             subtitle!,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+            maxLines: subtitleMaxLines,
+            overflow: subtitleMaxLines == null ? null : TextOverflow.ellipsis,
             style: effectiveSubtitleStyle,
           ),
         ] else if (subtitleWidget != null) ...[

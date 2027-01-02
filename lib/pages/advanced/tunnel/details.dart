@@ -49,10 +49,7 @@ class TunnelDnsPage extends StatelessWidget {
         return PolicyDetailScaffold(
           title: l.prototypeTunnelDns,
           controller: controller,
-          help: [
-            l.tunnelDnsServerNameHint,
-            if (apple) l.prototypeUseDnsOverTlsHint,
-          ],
+          help: [l.tunnelDnsServerNameHint],
           contentPadding: EdgeInsets.zero,
           body: _bodyPadding(
             context,
@@ -84,6 +81,8 @@ class TunnelDnsPage extends StatelessWidget {
                     section: 'apple',
                     field: 'dnsOverTls',
                     title: l.prototypeUseDnsOverTls,
+                    subtitle: l.prototypeUseDnsOverTlsHint,
+                    subtitleMaxLines: null,
                   ),
                 ],
                 if (dot) ...[

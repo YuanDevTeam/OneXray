@@ -28,7 +28,7 @@ import 'package:onexray/service/settings/language/locale.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/shared/ping/service.dart';
 import 'package:shadcn_ui/shadcn_ui.dart'
-    show ShadOption, ShadTheme, ShadToaster;
+    show ShadButton, ShadOption, ShadTheme, ShadToaster;
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 // ignore: depend_on_referenced_packages
@@ -47,6 +47,7 @@ void main() {
   late int secondSourceId;
   late int firstNodeId;
   late List<String> loadedUrls;
+  bool requireHwidOnAlpha = false;
   Completer<void>? gate;
   var vpnStatus = VpnStatus.disconnected;
   ConnectionRuntime? activeRuntime;
@@ -157,6 +158,7 @@ void main() {
     );
 
     loadedUrls = [];
+    requireHwidOnAlpha = false;
     gate = null;
     subscriptions = SubscriptionService.forTesting(
       database: db,
@@ -165,6 +167,13 @@ void main() {
       loadRows: (input) async {
         loadedUrls.add(input.url);
         if (gate != null) await gate!.future;
+        if (requireHwidOnAlpha &&
+            input.url == 'https://example.test/alpha' &&
+            !input.hwidEnabled) {
+          return const SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.hwidRequired,
+          );
+        }
         return SubscriptionLoadResult(
           status: SubscriptionUpdateResult.success,
           rows: [
@@ -383,6 +392,52 @@ void main() {
       expect(coordinator.state.value.issue, isNull);
       expect(vpnStops, 1);
       expect(vpnStarts, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'single and batch subscription refresh prompt to enable HWID and handle Deny vs Allow',
+    (tester) async {
+      requireHwidOnAlpha = true;
+      final l = await open(tester);
+
+      // Single-source update shows HWID prompt; denying cancels cleanly without an error dialog.
+      await selectSourceFilter(tester, -1, firstSourceId);
+      await tester.tap(updateButton);
+      // The toolbar update button shows a spinner while the dialog is open.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l.subscriptionHwidPromptTitle), findsOneWidget);
+      expect(
+        find.text(l.subscriptionHwidPromptMessage('Alpha sub')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptDeny),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionHwidRequired), findsNothing);
+      expect(
+        (await db.subscriptionDao.searchRow(firstSourceId))!.hwidEnabled,
+        isFalse,
+      );
+
+      // Batch "Update all" prompts for Alpha sub; allowing enables HWID and refreshes both.
+      await selectSourceFilter(tester, firstSourceId, -1);
+      await tester.tap(updateButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l.subscriptionHwidPromptTitle), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptAllow),
+      );
+      await tester.pumpAndSettle();
+      final savedAlpha = (await db.subscriptionDao.searchRow(firstSourceId))!;
+      expect(savedAlpha.hwidEnabled, isTrue);
+      expect(savedAlpha.hwid, isNotNull);
+      expect(find.text('Alpha sub refreshed'), findsOneWidget);
+      expect(find.text('Beta sub refreshed'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

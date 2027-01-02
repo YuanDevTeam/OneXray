@@ -91,6 +91,27 @@ void main() {
     }
   });
 
+  test('sameExitOnly defaults to true and preserves explicit false', () {
+    expect(const RoutingDnsSettings().sameExitOnly, isTrue);
+    expect(RoutingDnsSettings.fromJson({}).sameExitOnly, isTrue);
+    expect(RoutingDnsSettings.fromXrayDns(null).sameExitOnly, isTrue);
+    expect(
+      RoutingDnsSettings.fromJson({'sameExitOnly': false}).sameExitOnly,
+      isFalse,
+    );
+    expect(
+      RoutingDnsSettings.fromXrayDns(
+        XrayDns(
+          disableFallbackIfMatch: false,
+          servers: [
+            XrayDnsServer(tag: RoutingDns.proxyTag, address: 'tcp://8.8.8.8'),
+          ],
+        ),
+      ).sameExitOnly,
+      isFalse,
+    );
+  });
+
   test('ordered proxy exception truncates a broader direct DNS match', () {
     final dns = RoutingDns.compile(
       settings: const RoutingDnsSettings(),
@@ -103,15 +124,32 @@ void main() {
       ],
     );
     final servers = dns.servers!;
+    expect(dns.disableFallbackIfMatch, true);
     expect(servers[0].domains, ['geosite:github']);
     expect(servers[0].tag, RoutingDns.proxyTag);
     expect(servers[0].skipFallback, true);
     expect(servers[0].finalQuery, true);
     expect(servers[1].domains, ['geosite:microsoft', 'geosite:cn']);
     expect(servers[1].tag, RoutingDns.directTag);
-    expect(servers[1].finalQuery, isNull);
+    expect(servers[1].skipFallback, true);
+    expect(servers[1].finalQuery, true);
     expect(servers.last.domains, isNull);
     expect(servers.last.tag, RoutingDns.proxyTag);
+
+    final crossExit = RoutingDns.compile(
+      settings: const RoutingDnsSettings(sameExitOnly: false),
+      rules: [
+        XrayRoutingRule(domain: ['geosite:github'], balancerTag: 'proxy'),
+        XrayRoutingRule(
+          domain: ['geosite:microsoft', 'geosite:cn'],
+          outboundTag: 'direct',
+        ),
+      ],
+    );
+    expect(crossExit.disableFallbackIfMatch, false);
+    expect(crossExit.servers![1].domains, ['geosite:microsoft', 'geosite:cn']);
+    expect(crossExit.servers![1].tag, RoutingDns.directTag);
+    expect(crossExit.servers![1].finalQuery, isNull);
   });
 
   test(
@@ -213,6 +251,8 @@ void main() {
       expect(dns.servers![1].domains, ['geosite:github']);
       expect(dns.servers![1].finalQuery, true);
       expect(dns.servers![2].tag, RoutingDns.directTag);
+      expect(dns.servers![2].domains, ['geosite:cn']);
+      expect(dns.servers![2].finalQuery, true);
       expect(dns.servers![3].address, FakeDns.address);
       expect(dns.servers![3].domains, isNull);
       expect(
@@ -222,6 +262,59 @@ void main() {
       expect(FakeDns.poolsFor(dns), hasLength(2));
     },
   );
+
+  test('direct domains never fall through to FakeDNS when sameExitOnly is off', () {
+    const settings = RoutingDnsSettings(
+      sameExitOnly: false,
+      proxyResolvers: [
+        RoutingDnsResolver(address: 'tcp://8.8.8.8'),
+        RoutingDnsResolver(address: 'tcp://1.1.1.1'),
+      ],
+      directResolvers: [
+        RoutingDnsResolver(address: 'tcp://223.5.5.5'),
+        RoutingDnsResolver(address: 'tcp://223.6.6.6'),
+      ],
+    );
+    final dns = RoutingDns.compile(
+      settings: settings,
+      fakeDns: true,
+      ipv6: true,
+      rules: [
+        XrayRoutingRule(domain: ['geosite:cn'], outboundTag: 'direct'),
+      ],
+    );
+    expect(dns.disableFallbackIfMatch, false);
+    final servers = dns.servers!;
+    // Direct block resolvers (no finalQuery so cross-exit fallback continues).
+    expect(servers[0].tag, RoutingDns.directTag);
+    expect(servers[0].address, 'tcp://223.5.5.5');
+    expect(servers[0].domains, ['geosite:cn']);
+    expect(servers[0].skipFallback, true);
+    expect(servers[0].finalQuery, isNull);
+    expect(servers[1].tag, RoutingDns.directTag);
+    expect(servers[1].address, 'tcp://223.6.6.6');
+    expect(servers[1].domains, ['geosite:cn']);
+    expect(servers[1].skipFallback, true);
+    expect(servers[1].finalQuery, isNull);
+    // Real proxy fallback for the same direct domains terminates before FakeDNS.
+    expect(servers[2].tag, RoutingDns.proxyTag);
+    expect(servers[2].address, 'tcp://8.8.8.8');
+    expect(servers[2].domains, ['geosite:cn']);
+    expect(servers[2].skipFallback, true);
+    expect(servers[2].finalQuery, isNull);
+    expect(servers[3].tag, RoutingDns.proxyTag);
+    expect(servers[3].address, 'tcp://1.1.1.1');
+    expect(servers[3].domains, ['geosite:cn']);
+    expect(servers[3].skipFallback, true);
+    expect(servers[3].finalQuery, true);
+    // Unmatched domains still hit unrestricted FakeDNS first, then real proxy.
+    expect(servers[4].address, FakeDns.address);
+    expect(servers[4].domains, isNull);
+    expect(servers[5].tag, RoutingDns.proxyTag);
+    expect(servers[5].domains, isNull);
+    expect(servers[6].tag, RoutingDns.proxyTag);
+    expect(servers[6].domains, isNull);
+  });
 
   test('disabling direct DNS omits direct domains and resolver overrides', () {
     final dns = RoutingDns.compile(

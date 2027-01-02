@@ -14,8 +14,10 @@ import 'package:onexray/core/network/client.dart';
 import 'package:onexray/core/pigeon/constants.dart';
 import 'package:onexray/service/servers/import.dart';
 import 'package:onexray/service/shared/db/config_writer.dart';
+import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/shared/share/app_link_model.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
+import 'package:onexray/service/servers/subscription/service.dart';
 import 'package:onexray/service/servers/outbound/state_db.dart';
 import 'package:onexray/service/connect/raw/db.dart';
 import 'package:onexray/service/connect/raw/editor.dart';
@@ -593,6 +595,69 @@ void main() {
       expect(detection.localText, json);
     },
   );
+
+  test('repeated URL within one batch reuses opted-in HWID and UUID without re-prompting', () async {
+    final bus = AppEventBus();
+    addTearDown(bus.close);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final received = <SubscriptionInput>[];
+    var prompts = 0;
+    final subscriptions = SubscriptionService.forTesting(
+      database: db,
+      schedulePing: (_) {},
+      loadRows: (input) async {
+        received.add(input);
+        if (!input.hwidEnabled) {
+          return const SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.hwidRequired,
+          );
+        }
+        if (received.length == 2) {
+          return const SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.hwidLimitReached,
+          );
+        }
+        return SubscriptionLoadResult(
+          status: SubscriptionUpdateResult.success,
+          rows: [
+            outboundCompanion({'tag': input.name, 'protocol': 'vless'}),
+          ],
+        );
+      },
+    );
+    final service = ServerImportService(
+      database: db,
+      subscriptions: subscriptions,
+    );
+    final results = await service.importSubscriptions(
+      const [
+        OneXraySubscriptionLink(
+          name: 'First',
+          url: 'https://strict.example/sub',
+        ),
+        OneXraySubscriptionLink(
+          name: 'Second',
+          url: 'https://strict.example/sub',
+        ),
+      ],
+      confirmHwid: (_) async {
+        prompts++;
+        return true;
+      },
+    );
+    expect(prompts, 1);
+    expect(received, hasLength(3));
+    expect(received[0].hwidEnabled, isFalse);
+    expect(received[1].hwidEnabled, isTrue);
+    expect(received[2].hwidEnabled, isTrue);
+    expect(received[1].hwid, isNotNull);
+    expect(received[2].hwid, received[1].hwid);
+    expect(results[0].result.status, SubscriptionUpdateResult.hwidLimitReached);
+    expect(results[0].result.enabledHwid, received[1].hwid);
+    expect(results[1].result.success, isTrue);
+    expect(results[1].result.enabledHwid, received[1].hwid);
+  });
 }
 
 String _configLink(String type, String json) => Uri(

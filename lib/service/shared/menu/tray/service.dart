@@ -78,6 +78,7 @@ final class TrayService {
   )?
   onConfigurationChange;
   SubscriptionFormatConfirmation? onSubscriptionFormatConfirmation;
+  SubscriptionHwidConfirmation? onSubscriptionHwidConfirmation;
   Future<void> Function()? onSubscriptionRefreshRestart;
   TrayMenuData _data = TrayMenuData();
   final _listeners = <StreamSubscription<dynamic>>[];
@@ -522,6 +523,7 @@ final class TrayService {
       if (key == 'updateSubscriptions') {
         final results = await _subscriptions.refreshAll(
           confirmOrdinary: onSubscriptionFormatConfirmation,
+          confirmHwid: onSubscriptionHwidConfirmation,
         );
         await _notice(subscriptionRefreshMessage(l, results));
         needsRestart = results.values.any(
@@ -538,6 +540,7 @@ final class TrayService {
         final result = await _subscriptions.refreshSubscriptionResult(
           source,
           confirmOrdinary: onSubscriptionFormatConfirmation,
+          confirmHwid: onSubscriptionHwidConfirmation,
         );
         await _notice(subscriptionRefreshMessage(l, {source: result}));
         needsRestart = result.shouldPromptRestart;

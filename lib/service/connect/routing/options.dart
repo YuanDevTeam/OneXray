@@ -83,7 +83,7 @@ final class RoutingDnsSettings {
     List<RoutingDnsResolver> proxyResolvers = defaultResolvers,
     List<RoutingDnsResolver> directResolvers = defaultResolvers,
     this.disableCache = false,
-    this.sameExitOnly = false,
+    this.sameExitOnly = true,
     this.nonAddressPolicy = NonAddressDnsPolicy.proxy,
   }) : _proxyResolvers = proxyResolvers,
        _directResolvers = directResolvers;
@@ -103,7 +103,7 @@ final class RoutingDnsSettings {
         proxyResolvers: _resolvers(json['proxyResolvers']),
         directResolvers: _resolvers(json['directResolvers']),
         disableCache: json['disableCache'] as bool? ?? false,
-        sameExitOnly: json['sameExitOnly'] as bool? ?? false,
+        sameExitOnly: json['sameExitOnly'] as bool? ?? true,
         nonAddressPolicy: switch (json['nonAddressPolicy']) {
           null || 'proxy' => NonAddressDnsPolicy.proxy,
           'direct' => NonAddressDnsPolicy.direct,
@@ -174,7 +174,7 @@ final class RoutingDnsSettings {
       proxyResolvers: role(proxyTag),
       directResolvers: role(directTag),
       disableCache: dns?.disableCache ?? false,
-      sameExitOnly: dns?.disableFallbackIfMatch ?? false,
+      sameExitOnly: dns?.disableFallbackIfMatch ?? true,
     );
   }
 

@@ -135,6 +135,7 @@ class ServerImportService {
   static void resumeAfterDataClear() => _imports.resume();
 
   final AppDatabase? _database;
+  final SubscriptionService? _subscriptions;
   final ConfigurationTransferService _transfer;
   final Future<List<CoreConfigCompanion>> Function(String) _parse;
   final Future<String> Function(String) _validate;
@@ -147,6 +148,7 @@ class ServerImportService {
 
   ServerImportService({
     AppDatabase? database,
+    this._subscriptions,
     ConfigurationTransferService? transfer,
     Future<List<CoreConfigCompanion>> Function(String)? parse,
     Future<String> Function(String)? validate,
@@ -214,21 +216,29 @@ class ServerImportService {
   Future<List<ServerSubscriptionImport>> importSubscriptions(
     List<OneXraySubscriptionLink> links, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
+    Map<String, String> hwidOverrides = const {},
   }) => _imports.track(() async {
     final results = <ServerSubscriptionImport>[];
+    final batchHwids = Map<String, String>.of(hwidOverrides);
     for (final link in links) {
       if (_imports.isPaused) break;
       final name = link.name.trim().isEmpty
           ? Uri.parse(link.url).host
           : link.name.trim();
       try {
-        results.add(
-          ServerSubscriptionImport(
-            name,
+        final result =
             await (_subscribe?.call(link) ??
-                _importSubscription(link, confirmOrdinary: confirmOrdinary)),
-          ),
-        );
+                _importSubscription(
+                  link,
+                  confirmOrdinary: confirmOrdinary,
+                  confirmHwid: confirmHwid,
+                  hwid: batchHwids[link.url],
+                ));
+        if (result.enabledHwid case final hwid?) {
+          batchHwids[link.url] = hwid;
+        }
+        results.add(ServerSubscriptionImport(name, result));
       } catch (error) {
         results.add(
           ServerSubscriptionImport(
@@ -236,6 +246,7 @@ class ServerImportService {
             SubscriptionInsertResult(
               status: SubscriptionUpdateResult.writeFailed,
               error: error,
+              enabledHwid: batchHwids[link.url],
             ),
           ),
         );
@@ -244,21 +255,25 @@ class ServerImportService {
     return List.unmodifiable(results);
   });
 
-  static Future<SubscriptionInsertResult> _importSubscription(
+  Future<SubscriptionInsertResult> _importSubscription(
     OneXraySubscriptionLink link, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
+    String? hwid,
   }) async {
     if (!NetClient.isHttpsDownloadUri(Uri.parse(link.url))) {
       return const SubscriptionInsertResult(
         status: SubscriptionUpdateResult.invalidContent,
       );
     }
-    final service = SubscriptionService();
-    for (final row in await AppDatabase().subscriptionDao.allRows) {
+    final db = _database ?? AppDatabase();
+    final service = _subscriptions ?? SubscriptionService();
+    for (final row in await db.subscriptionDao.allRows) {
       if (row.url != link.url) continue;
       final result = await service.refreshSubscriptionResult(
         row,
         confirmOrdinary: confirmOrdinary,
+        confirmHwid: confirmHwid,
       );
       return SubscriptionInsertResult(
         status: result.status,
@@ -293,10 +308,13 @@ class ServerImportService {
         userAgent: link.userAgent,
         ageSecretKey: secretKey,
         agePublicKey: publicKey,
+        hwidEnabled: hwid != null,
+        hwid: hwid,
         panel: link.panel,
         mode: link.mode,
       ),
       confirmOrdinary: confirmOrdinary,
+      confirmHwid: confirmHwid,
     );
   }
 

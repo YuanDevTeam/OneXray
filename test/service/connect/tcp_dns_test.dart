@@ -57,6 +57,12 @@ void main() {
       expect(forwarding['settings'], {
         'rewriteNetwork': 'tcp',
         'rules': [
+          {
+            'action': 'return',
+            'qType': '64',
+            'domain': ['domain:_dns.resolver.arpa'],
+            'rCode': 3,
+          },
           {'action': 'hijack', 'qType': '1,28'},
           {'action': 'direct'},
         ],
@@ -83,7 +89,16 @@ void main() {
         (outbound) => outbound['tag'] == 'dnsOut',
       );
       expect(forwarding['settings']['rewriteNetwork'], 'tcp');
-      expect(forwarding['settings']['rules'].last, {'action': 'direct'});
+      expect(forwarding['settings']['rules'], [
+        {
+          'action': 'return',
+          'qType': '64',
+          'domain': ['domain:_dns.resolver.arpa'],
+          'rCode': 3,
+        },
+        {'action': 'hijack', 'qType': '1,28'},
+        {'action': 'direct'},
+      ]);
       expect(
         forwarding['streamSettings']['sockopt']['dialerProxy'],
         'dns-forward',
