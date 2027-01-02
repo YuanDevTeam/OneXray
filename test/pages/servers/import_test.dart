@@ -31,6 +31,7 @@ import 'package:onexray/service/shared/db/config_writer.dart';
 import 'package:onexray/service/shared/event_bus/service.dart';
 import 'package:onexray/service/shared/share/app_link_model.dart';
 import 'package:onexray/service/servers/subscription/model.dart';
+import 'package:onexray/service/servers/subscription/service.dart';
 import 'package:onexray/service/servers/outbound/state_db.dart';
 import 'package:onexray/service/connect/raw/validator.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -981,6 +982,165 @@ void main() {
       expect(controller.state.hwidEnabled, isTrue);
       expect(controller.state.error, l.subscriptionHwidLimitReached);
       expect(find.text(l.subscriptionHwidPromptTitle), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'allowing HWID after editing the draft to a different origin never enables HWID for the new origin',
+    (tester) async {
+      final firstRequest = Completer<SubscriptionInsertResult>();
+      final inputs = <SubscriptionInput>[];
+      final controller = ServerImportController(
+        loadSubscription: (_) async => null,
+        insertSubscription: (input, {confirmOrdinary}) async {
+          inputs.add(input);
+          if (inputs.length == 1) return firstRequest.future;
+          if (input.url == 'https://provider-a.example/sub') {
+            return const SubscriptionInsertResult(
+              status: SubscriptionUpdateResult.hwidLimitReached,
+            );
+          }
+          return const SubscriptionInsertResult(
+            status: SubscriptionUpdateResult.success,
+            subId: 99,
+            count: 1,
+          );
+        },
+      );
+      addTearDown(controller.close);
+      controller.name.text = 'Provider A';
+      controller.url.text = 'https://provider-a.example/sub';
+      await tester.pumpWidget(
+        _app(
+          ServerImportFormPage(
+            controller: controller,
+            action: ServerImportAction.subscription,
+          ),
+        ),
+      );
+      final context = tester.element(find.byType(ServerImportFormPage));
+      final l = AppLocalizations.of(context)!;
+
+      final firstSubmit = controller.subscribe(context);
+      await tester.pump();
+      // Edit URL to Provider B while Provider A's request is still in flight.
+      controller.url.text = 'https://provider-b.example/sub';
+      firstRequest.complete(
+        const SubscriptionInsertResult(
+          status: SubscriptionUpdateResult.hwidRequired,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l.subscriptionHwidPromptTitle), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptAllow),
+      );
+      await tester.pumpAndSettle();
+      await firstSubmit;
+
+      expect(inputs, hasLength(2));
+      expect(inputs[1].url, 'https://provider-a.example/sub');
+      expect(inputs[1].hwidEnabled, isTrue);
+      expect(inputs[1].hwid, isNotNull);
+      // Provider B's draft must remain opted-out without inheriting A's UUID.
+      expect(controller.state.hwidEnabled, isFalse);
+
+      await controller.subscribe(context);
+      await tester.pumpAndSettle();
+      expect(inputs, hasLength(3));
+      expect(inputs[2].url, 'https://provider-b.example/sub');
+      expect(inputs[2].hwidEnabled, isFalse);
+      expect(inputs[2].hwid, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'batch paste retries reuse opted-in HWID and UUID without prompting again',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      var strictShouldFailWithLimit = true;
+      final strictInputs = <SubscriptionInput>[];
+      final subscriptions = SubscriptionService.forTesting(
+        database: db,
+        schedulePing: (_) {},
+        loadRows: (input) async {
+          if (input.url == 'https://strict.example/sub') {
+            strictInputs.add(input);
+            if (!input.hwidEnabled) {
+              return const SubscriptionLoadResult(
+                status: SubscriptionUpdateResult.hwidRequired,
+              );
+            }
+            if (strictShouldFailWithLimit) {
+              return const SubscriptionLoadResult(
+                status: SubscriptionUpdateResult.hwidLimitReached,
+              );
+            }
+          }
+          return SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.success,
+            rows: [
+              outboundCompanion({'tag': input.name, 'protocol': 'vless'}),
+            ],
+          );
+        },
+      );
+      final controller = ServerImportController(
+        service: ServerImportService(
+          database: db,
+          subscriptions: subscriptions,
+        ),
+        loadSubscription: db.subscriptionDao.searchRow,
+      );
+      addTearDown(controller.close);
+      controller.text.text =
+          'https://ok.example/sub#OK\nhttps://strict.example/sub#Strict';
+      await tester.pumpWidget(
+        _app(
+          ServerImportFormPage(
+            controller: controller,
+            action: ServerImportAction.paste,
+          ),
+        ),
+      );
+      final context = tester.element(find.byType(ServerImportFormPage));
+      final l = AppLocalizations.of(context)!;
+
+      // First batch attempt: OK succeeds, Strict prompts HWID -> Allow -> retry hits device limit.
+      final firstDetect = controller.detect(context, ServerImportAction.paste);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l.subscriptionHwidPromptTitle), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptAllow),
+      );
+      await tester.pumpAndSettle();
+      await firstDetect;
+
+      expect(strictInputs, hasLength(2));
+      expect(strictInputs[0].hwidEnabled, isFalse);
+      expect(strictInputs[1].hwidEnabled, isTrue);
+      final generatedHwid = strictInputs[1].hwid;
+      expect(generatedHwid, isNotNull);
+
+      // Retry batch after freeing a slot: Strict reuses the exact same UUID without prompting again.
+      strictShouldFailWithLimit = false;
+      await controller.detect(context, ServerImportAction.paste);
+      await tester.pumpAndSettle();
+      expect(find.text(l.subscriptionHwidPromptTitle), findsNothing);
+      expect(strictInputs, hasLength(3));
+      expect(strictInputs[2].hwidEnabled, isTrue);
+      expect(strictInputs[2].hwid, generatedHwid);
+      final rows = await db.subscriptionDao.allRows;
+      final savedStrict = rows.singleWhere(
+        (row) => row.url == 'https://strict.example/sub',
+      );
+      expect(savedStrict.hwidEnabled, isTrue);
+      expect(savedStrict.hwid, generatedHwid);
       expect(tester.takeException(), isNull);
     },
   );

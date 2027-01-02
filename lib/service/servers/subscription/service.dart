@@ -231,6 +231,7 @@ class SubscriptionService {
   }) async {
     final problem = SubscriptionValidator.validate(input);
     if (problem != null) return SubscriptionInsertResult(status: problem);
+    String? enabledHwid;
     try {
       if (await _database.subscriptionDao.urlExists(input.url)) {
         return const SubscriptionInsertResult(
@@ -240,6 +241,9 @@ class SubscriptionService {
       var currentInput = input;
       if (currentInput.hwidEnabled && currentInput.hwid == null) {
         currentInput = currentInput.withHwid(createHwid());
+      }
+      if (currentInput.hwidEnabled) {
+        enabledHwid = currentInput.hwid;
       }
       var result = await _loadAndSave(
         currentInput,
@@ -261,6 +265,7 @@ class SubscriptionService {
           true,
           hwid: currentInput.hwid ?? createHwid(),
         );
+        enabledHwid = currentInput.hwid;
         result = await _loadAndSave(
           currentInput,
           confirmOrdinary: confirmOrdinary,
@@ -268,7 +273,7 @@ class SubscriptionService {
           committed: (result) => result.success,
         );
       }
-      return result;
+      return enabledHwid != null ? result.withEnabledHwid(enabledHwid) : result;
     } catch (error, stackTrace) {
       ygLogger(
         'insert subscription failed (${error.runtimeType})\n$stackTrace',
@@ -276,6 +281,7 @@ class SubscriptionService {
       return SubscriptionInsertResult(
         status: SubscriptionUpdateResult.writeFailed,
         error: error,
+        enabledHwid: enabledHwid,
       );
     }
   }
@@ -688,7 +694,16 @@ class SubscriptionService {
       if (current == null || !_sameSource(current, expected)) {
         throw const _SupersededSubscriptionUpdate();
       }
-      final updated = current.copyWith(hwidEnabled: true, hwid: Value(hwid));
+      final updated = current.copyWith(
+        hwidEnabled: true,
+        hwid: Value(hwid),
+        profileUpdateIntervalHours: const Value(null),
+        uploadBytes: const Value(null),
+        downloadBytes: const Value(null),
+        totalBytes: const Value(null),
+        expireTimestamp: const Value(null),
+        userInfoUpdatedAt: const Value(null),
+      );
       if (!await db.subscriptionDao.updateRow(updated)) {
         throw StateError('update subscription failed');
       }

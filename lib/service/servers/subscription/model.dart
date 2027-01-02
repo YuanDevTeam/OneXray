@@ -122,6 +122,7 @@ final class SubscriptionInsertResult {
     this.error,
     this.geoDataWarning,
     this.affectedRunningVpn = false,
+    this.enabledHwid,
   });
 
   final SubscriptionUpdateResult status;
@@ -130,9 +131,21 @@ final class SubscriptionInsertResult {
   final Object? error;
   final FormatException? geoDataWarning;
   final bool affectedRunningVpn;
+  final String? enabledHwid;
 
   bool get success => status == SubscriptionUpdateResult.success && count > 0;
   bool get shouldPromptRestart => success && affectedRunningVpn;
+
+  SubscriptionInsertResult withEnabledHwid(String? value) =>
+      SubscriptionInsertResult(
+        status: status,
+        subId: subId,
+        count: count,
+        error: error,
+        geoDataWarning: geoDataWarning,
+        affectedRunningVpn: affectedRunningVpn,
+        enabledHwid: value,
+      );
 }
 
 final class SubscriptionNodeReferences {

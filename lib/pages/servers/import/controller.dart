@@ -266,6 +266,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
   bool _closingFlow = false;
   bool _previewOpen = false;
   final _completedSubscriptions = <String, ServerSubscriptionImport>{};
+  final _batchSubscriptionHwids = <String, String>{};
   AgeKeyType? _linkAgeType;
   String? _hwid;
   String? _hwidUrl;
@@ -633,6 +634,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         pending,
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
         confirmHwid: (name) => _confirmHwid(context, name),
+        hwidOverrides: Map.unmodifiable(_batchSubscriptionHwids),
       );
       affectedRunningVpn = results.any(
         (item) => item.result.shouldPromptRestart,
@@ -641,8 +643,10 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         state.subscriptionImportModes,
       );
       for (var index = 0; index < results.length; index++) {
+        final pendingUrl = pending[index].url;
         if (results[index].result.success) {
-          _completedSubscriptions[pending[index].url] = results[index];
+          _batchSubscriptionHwids.remove(pendingUrl);
+          _completedSubscriptions[pendingUrl] = results[index];
           final id = results[index].result.subId;
           modes.remove(id);
           if (id > 0) {
@@ -660,6 +664,8 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
             }
             if (!isPageActive || !context.mounted) return null;
           }
+        } else if (results[index].result.enabledHwid case final hwid?) {
+          _batchSubscriptionHwids[pendingUrl] = hwid;
         }
       }
       emit(
@@ -1105,8 +1111,8 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         final allowed = await _confirmHwid(context, currentInput.name);
         if (!context.mounted || !isPageActive) return;
         if (!allowed) return;
-        _enableDraftHwid();
-        currentInput = currentInput.withHwidEnabled(true, hwid: _hwid);
+        final hwid = _enableDraftHwid(currentInput.url);
+        currentInput = currentInput.withHwidEnabled(true, hwid: hwid);
         result = await _insertSubscription(
           currentInput,
           confirmOrdinary: (name) => _confirmOrdinary(context, name),
@@ -1228,13 +1234,14 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     return isPageActive && allowed;
   }
 
-  void _enableDraftHwid() {
-    _hwid ??= SubscriptionService.createHwid();
-    final uri = Uri.tryParse(SubscriptionUrl.normalize(url.text));
-    if (uri != null && NetClient.isHttpsDownloadUri(uri)) {
-      _hwidUrl = url.text;
+  String _enableDraftHwid(String consentedUrl) {
+    if (!SubscriptionUrl.sameOrigin(consentedUrl, url.text)) {
+      return _hwid ?? SubscriptionService.createHwid();
     }
+    final hwid = _hwid ??= SubscriptionService.createHwid();
+    _hwidUrl = consentedUrl;
     emit(state.copyWith(hwidEnabled: true, error: null));
+    return hwid;
   }
 
   Future<void> setPanel(SubscriptionPanel panel) async {

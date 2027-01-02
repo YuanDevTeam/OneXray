@@ -649,6 +649,7 @@ void main() {
     );
     expect(stillRejected.status, SubscriptionUpdateResult.hwidRequired);
     expect(failureCancelled(stillRejected.error), isFalse);
+    expect(stillRejected.enabledHwid, sentHwids[1]);
     expect(promptNames, ['Broken Provider']);
     expect(sentHwids, hasLength(2));
     expect(sentHwids[1], isNotNull);
@@ -692,6 +693,12 @@ void main() {
         name: 'Third Sub',
         url: 'https://third.example/sub',
         timestamp: DateTime.utc(2025),
+        profileUpdateIntervalHours: const Value(12),
+        uploadBytes: const Value(100),
+        downloadBytes: const Value(200),
+        totalBytes: const Value(1000),
+        expireTimestamp: const Value(1800000000),
+        userInfoUpdatedAt: Value(DateTime.utc(2025)),
       ),
     );
     for (final subId in [firstId, secondId, thirdId]) {
@@ -778,7 +785,7 @@ void main() {
     expect(updatedSecond.hwid, 'existing-persisted-uuid');
 
     // Refresh with Allow where retry fails persists hwidEnabled + generated UUID
-    // so the next retry reuses the same identity instead of burning another slot.
+    // and clears stale provider interval/package metadata, while preserving nodes.
     final thirdRow = (await database.subscriptionDao.searchRow(thirdId))!;
     final limitHit = await service.refreshSubscriptionResult(
       thirdRow,
@@ -789,6 +796,12 @@ void main() {
     final persistedThird = (await database.subscriptionDao.searchRow(thirdId))!;
     expect(persistedThird.hwidEnabled, isTrue);
     expect(persistedThird.hwid, isNotNull);
+    expect(persistedThird.profileUpdateIntervalHours, isNull);
+    expect(persistedThird.uploadBytes, isNull);
+    expect(persistedThird.downloadBytes, isNull);
+    expect(persistedThird.totalBytes, isNull);
+    expect(persistedThird.expireTimestamp, isNull);
+    expect(persistedThird.userInfoUpdatedAt, isNull);
     expect(sentByHost['third.example'], [null, persistedThird.hwid]);
     expect(
       (await database.coreConfigDao.allOutboundRowsWithDataBySubId(thirdId))
