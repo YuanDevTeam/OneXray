@@ -65,7 +65,7 @@ Windows 服务直连使用 Microsoft/Bing 分类，同时优先代理 GitHub；�
 App 托管的缺省代理 resolver 与常规自定义直连 resolver 为 `tcp://8.8.8.8`，全部使用 VPN 同样采用该缺省代理 resolver。
 智能路由的直连 DNS 支持 `directDnsMode: automatic|custom`，新建配置默认采用 `automatic`（随所选直连地区自动选择内置验证的地区 TCP DNS 预设，如 `CN` 使用 AliDNS `tcp://223.5.5.5` / `tcp://223.6.6.6`、`RU` 使用 Yandex DNS Basic `tcp://77.88.8.8` / `tcp://77.88.8.1`、`TW` 使用 TWNIC Quad101、`CA` 使用 CIRA Canadian Shield Private、`CZ` 使用 CZ.NIC ODVR；仅当所选直连地区唯一匹配一个地区预设时生效，未选地区、未匹配预设或同时命中多个不同地区预设时均回退 `tcp://8.8.8.8`，与地区勾选顺序无关）。
 切到 `custom` 时使用用户保存的直连 resolver 列表，切换回 `automatic` 不清空已填自定义列表；升级前的旧配置与旧备份若包含显式 `dns.directResolvers` 或 `directDnsAddress` 且缺少 `directDnsMode`，按 `custom` 读取以保留原有地址。
-全局缓存默认开启，相同出口备用默认关闭。智能直连 DNS 关闭保留已填值，运行不派生直连 DNS 匹配。
+全局缓存与相同出口备用均默认开启。智能直连 DNS 关闭保留已填值，运行不派生直连 DNS 匹配。
 使用固定 `app-dns-proxy` / `app-dns-direct` tag 区分出口，DNS 规则来自同一份有序路由规则。
 只投影无 IP/端口/网络/协议/系统/入站等附加条件的 proxy/direct 域名规则，因为查询不掌握后续连接条件。
 代理例外先于宽泛直连分类；代理策略块末尾的真实 resolver 使用 `finalQuery`，不回退到直连 DNS。
@@ -278,7 +278,7 @@ DNS 无法按进程分流，且 macOS／Linux 进程扫描开销、系统 XPC／
 若已有显式单值 `port: 53` 的规则，且 `inboundTag` 缺省、为空列表或包含 `tunIn`，即尊重该 DNS 声明。
 判断接受数字或字符串 53，不推断 network、domain/IP 条件、端口范围、规则优先级或目标协议是否覆盖全部 DNS。
 缺少声明时复用第一个 DNS 出站，或新增一个，再前置限定 `tunIn + TCP/UDP 53` 的规则。
-已有 DNS 出站的设置与目标不改写；新建 DNS 出站劫持 A/AAAA，其它查询类型直连转发，
+已有 DNS 出站的设置与目标不改写；新建 DNS 出站前置 `_dns.resolver.arpa` `SVCB`（`rCode: 3`）拦截并劫持 A/AAAA，其它查询类型直连转发，
 使用 `rewriteNetwork: tcp`，通过专属 `app-vpn-dns-direct` freedom 出站拨号，不依赖用户代理链。
 Raw 新建 DNS 出站使用 `app-vpn-dns`，提供方沿用 `app-remna-dns`；复用无 tag 的 DNS 出站时补上对应 tag。
 这些补充不增加通用代理、DoT 或 TUN catch-all 规则。

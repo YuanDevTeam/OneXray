@@ -541,6 +541,80 @@ void main() {
     expect(restartPrompts, 2);
     expect(notices, hasLength(3));
   });
+
+  test('tray subscription updates forward HWID confirmation for single and batch refreshes', () async {
+    final subId = await db.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Strict Sub',
+        url: 'https://strict.example/sub',
+        timestamp: DateTime.utc(2026),
+      ),
+    );
+    await db.coreConfigDao.insertRow(
+      outboundCompanion({'tag': 'Old Node', 'protocol': 'vless'})
+          .copyWith(subId: Value(subId)),
+    );
+    final notices = <String>[];
+    final prompted = <String>[];
+    var allowHwid = false;
+    final subService = SubscriptionService.forTesting(
+      database: db,
+      schedulePing: (_) {},
+      loadRows: (input) async {
+        if (!input.hwidEnabled) {
+          return const SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.hwidRequired,
+          );
+        }
+        return SubscriptionLoadResult(
+          status: SubscriptionUpdateResult.success,
+          rows: [
+            outboundCompanion({'tag': 'Fresh Node', 'protocol': 'vless'}),
+          ],
+        );
+      },
+    );
+    tray.dispose();
+    final localTray =
+        TrayService.forTesting(
+            database: db,
+            coordinator: coordinator,
+            subscriptions: subService,
+            platform: platform,
+            connect: () async {},
+            notify: (message) async => notices.add(message),
+            showMainWindow: () async {},
+          )
+          ..onSubscriptionHwidConfirmation = (name) async {
+            prompted.add(name);
+            return allowHwid;
+          };
+    addTearDown(localTray.dispose);
+    localTray.init();
+    await pumpEventQueue();
+    await localTray.refreshTrayManager();
+
+    // Single update with Deny cancels silently without notice or enabling HWID.
+    await click(
+      _items(menus.last)
+          .singleWhere((item) => item.key == 'updateSubscription:$subId'),
+    );
+    expect(prompted, ['Strict Sub']);
+    expect(notices, isEmpty);
+    expect((await db.subscriptionDao.searchRow(subId))!.hwidEnabled, isFalse);
+
+    // Batch update with Allow enables HWID, refreshes nodes, and posts notice.
+    allowHwid = true;
+    await click(
+      _items(menus.last)
+          .singleWhere((item) => item.key == 'updateSubscriptions'),
+    );
+    expect(prompted, ['Strict Sub', 'Strict Sub']);
+    expect(notices, hasLength(1));
+    final updated = (await db.subscriptionDao.searchRow(subId))!;
+    expect(updated.hwidEnabled, isTrue);
+    expect(updated.hwid, isNotNull);
+  });
 }
 
 ConnectionRuntime _captureRuntime(bool proxy) => ConnectionRuntime.create(

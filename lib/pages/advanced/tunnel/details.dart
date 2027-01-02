@@ -82,6 +82,7 @@ class TunnelDnsPage extends StatelessWidget {
                     field: 'dnsOverTls',
                     title: l.prototypeUseDnsOverTls,
                     subtitle: l.prototypeUseDnsOverTlsHint,
+                    subtitleMaxLines: null,
                   ),
                 ],
                 if (dot) ...[

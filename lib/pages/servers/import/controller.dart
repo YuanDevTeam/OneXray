@@ -672,7 +672,10 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         state.copyWith(
           subscriptionImports: [
             ..._completedSubscriptions.values,
-            ...results.where((item) => !item.result.success),
+            ...results.where(
+              (item) =>
+                  !item.result.success && !failureCancelled(item.result.error),
+            ),
           ],
           subscriptionImportModes: modes,
         ),
@@ -1100,29 +1103,19 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         }
         return;
       }
-      var currentInput = input;
-      var result = await _insertSubscription(
-        currentInput,
+      final result = await _insertSubscription(
+        input,
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
+        confirmHwid: (name) => _confirmHwid(context, name),
       );
       if (!context.mounted) return;
-      if (!currentInput.hwidEnabled &&
-          result.status == SubscriptionUpdateResult.hwidRequired) {
-        final allowed = await _confirmHwid(context, currentInput.name);
-        if (!context.mounted || !isPageActive) return;
-        if (!allowed) return;
-        final hwid = _enableDraftHwid(currentInput.url);
-        currentInput = currentInput.withHwidEnabled(true, hwid: hwid);
-        result = await _insertSubscription(
-          currentInput,
-          confirmOrdinary: (name) => _confirmOrdinary(context, name),
-        );
-        if (!context.mounted) return;
+      if (result.enabledHwid case final hwid?) {
+        _syncDraftHwid(input.url, hwid);
       }
       if (failureCancelled(result.error)) return;
       final l10n = AppLocalizations.of(context)!;
       if (!result.success) {
-        if (!_showSubscriptionFieldProblem(result.status, currentInput)) {
+        if (!_showSubscriptionFieldProblem(result.status, input)) {
           emit(
             state.copyWith(
               error: subscriptionFailureMessage(
@@ -1234,14 +1227,11 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     return isPageActive && allowed;
   }
 
-  String _enableDraftHwid(String consentedUrl) {
-    if (!SubscriptionUrl.sameOrigin(consentedUrl, url.text)) {
-      return _hwid ?? SubscriptionService.createHwid();
-    }
-    final hwid = _hwid ??= SubscriptionService.createHwid();
+  void _syncDraftHwid(String consentedUrl, String hwid) {
+    if (!SubscriptionUrl.sameOrigin(consentedUrl, url.text)) return;
+    _hwid = hwid;
     _hwidUrl = consentedUrl;
     emit(state.copyWith(hwidEnabled: true, error: null));
-    return hwid;
   }
 
   Future<void> setPanel(SubscriptionPanel panel) async {

@@ -929,16 +929,8 @@ class ServersController extends PageCubit<ServersPageState>
     try {
       await run(context, () async {
         final results = await _subscriptionsService.refreshAll(
-          confirmOrdinary: (name) async {
-            if (!isPageActive || !context.mounted) return false;
-            final confirmed = await confirmOrdinarySubscription(context, name);
-            return isPageActive && confirmed;
-          },
-          confirmHwid: (name) async {
-            if (!isPageActive || !context.mounted) return false;
-            final allowed = await confirmSubscriptionHwid(context, name);
-            return isPageActive && allowed;
-          },
+          confirmOrdinary: (name) => _confirmOrdinary(context, name),
+          confirmHwid: (name) => _confirmHwid(context, name),
         );
         if (!context.mounted) return;
         final l = AppLocalizations.of(context)!;
@@ -995,22 +987,8 @@ class ServersController extends PageCubit<ServersPageState>
             final result = await _subscriptionsService
                 .refreshSubscriptionResult(
                   source,
-                  confirmOrdinary: (name) async {
-                    if (!isPageActive || !context.mounted) return false;
-                    final confirmed = await confirmOrdinarySubscription(
-                      context,
-                      name,
-                    );
-                    return isPageActive && confirmed;
-                  },
-                  confirmHwid: (name) async {
-                    if (!isPageActive || !context.mounted) return false;
-                    final allowed = await confirmSubscriptionHwid(
-                      context,
-                      name,
-                    );
-                    return isPageActive && allowed;
-                  },
+                  confirmOrdinary: (name) => _confirmOrdinary(context, name),
+                  confirmHwid: (name) => _confirmHwid(context, name),
                 );
             if (!context.mounted) return;
             if (failureCancelled(result.error)) return;
@@ -1072,6 +1050,18 @@ class ServersController extends PageCubit<ServersPageState>
       case SourceAction.delete:
         await remove(context, source.name, sourceId: source.id);
     }
+  }
+
+  Future<bool> _confirmOrdinary(BuildContext context, String name) async {
+    if (!isPageActive || !context.mounted) return false;
+    final confirmed = await confirmOrdinarySubscription(context, name);
+    return isPageActive && confirmed;
+  }
+
+  Future<bool> _confirmHwid(BuildContext context, String name) async {
+    if (!isPageActive || !context.mounted) return false;
+    final allowed = await confirmSubscriptionHwid(context, name);
+    return isPageActive && allowed;
   }
 
   Future<void> shareAsset(BuildContext context, SharePageParams params) =>

@@ -145,6 +145,7 @@ class PolicyToggle extends StatelessWidget {
   final String field;
   final String title;
   final String? subtitle;
+  final int? subtitleMaxLines;
   final bool supported;
   final bool? effectiveValue;
   const PolicyToggle({
@@ -154,6 +155,7 @@ class PolicyToggle extends StatelessWidget {
     required this.title,
     this.section,
     this.subtitle,
+    this.subtitleMaxLines = 2,
     this.supported = true,
     this.effectiveValue,
   });
@@ -166,6 +168,7 @@ class PolicyToggle extends StatelessWidget {
       title: title,
       subtitle: subtitle,
       titleMaxLines: 4,
+      subtitleMaxLines: subtitleMaxLines,
       minHeight: mobile ? 56 : 48,
       titleStyle: AppTypography.rowTitle,
       contentPadding: const EdgeInsets.symmetric(vertical: 12),

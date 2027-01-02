@@ -76,6 +76,8 @@ final class _SupersededSubscriptionUpdate implements Exception {
   const _SupersededSubscriptionUpdate();
 }
 
+enum _HwidPromptDecision { allow, deny, unavailable }
+
 final class _PendingSubscriptionRefresh {
   _PendingSubscriptionRefresh(this.confirmOrdinary, this.confirmHwid);
 
@@ -91,10 +93,12 @@ final class _PendingSubscriptionRefresh {
     return confirmation(name);
   }
 
-  Future<bool?> confirmEnableHwid(String name) async {
+  Future<_HwidPromptDecision> confirmEnableHwid(String name) async {
     final confirmation = confirmHwid;
-    if (confirmation == null) return null;
-    return confirmation(name);
+    if (confirmation == null) return _HwidPromptDecision.unavailable;
+    return await confirmation(name)
+        ? _HwidPromptDecision.allow
+        : _HwidPromptDecision.deny;
   }
 }
 
@@ -384,14 +388,7 @@ class SubscriptionService {
           hwid: Value(hwid),
         );
         if (!_sameRequestSource(next, row)) {
-          next = next.copyWith(
-            profileUpdateIntervalHours: const Value(null),
-            uploadBytes: const Value(null),
-            downloadBytes: const Value(null),
-            totalBytes: const Value(null),
-            expireTimestamp: const Value(null),
-            userInfoUpdatedAt: const Value(null),
-          );
+          next = _clearProviderMetadata(next);
         }
         final updated = await _database.subscriptionDao.updateRow(next);
         _ensureCurrent(id, generation);
@@ -581,8 +578,8 @@ class SubscriptionService {
   Future<SubscriptionRefreshResult> _refreshSubscription(
     int id,
     int generation, {
-    SubscriptionFormatConfirmation? confirmOrdinary,
-    Future<bool?> Function(String name)? confirmHwid,
+    required SubscriptionFormatConfirmation confirmOrdinary,
+    required Future<_HwidPromptDecision> Function(String name) confirmHwid,
     DateTime? updatedAt,
   }) async {
     try {
@@ -641,26 +638,28 @@ class SubscriptionService {
       );
       var result = await attempt(baseInput);
       if (!baseInput.hwidEnabled &&
-          result.status == SubscriptionUpdateResult.hwidRequired &&
-          confirmHwid != null) {
+          result.status == SubscriptionUpdateResult.hwidRequired) {
         _ensureCurrent(id, generation);
         final decision = await confirmHwid(subscription.name);
         _ensureCurrent(id, generation);
-        if (decision == true) {
-          final nextHwid = subscription.hwid ?? createHwid();
-          subscription = await _persistEnabledHwid(
-            subscription,
-            nextHwid,
-            generation,
-          );
-          result = await attempt(
-            baseInput.withHwidEnabled(true, hwid: nextHwid),
-          );
-        } else if (decision == false) {
-          return const SubscriptionRefreshResult(
-            status: SubscriptionUpdateResult.hwidRequired,
-            error: AppFailure(FailureCategory.conflict, 'cancelled'),
-          );
+        switch (decision) {
+          case _HwidPromptDecision.allow:
+            final nextHwid = subscription.hwid ?? createHwid();
+            subscription = await _persistEnabledHwid(
+              subscription,
+              nextHwid,
+              generation,
+            );
+            result = await attempt(
+              baseInput.withHwidEnabled(true, hwid: nextHwid),
+            );
+          case _HwidPromptDecision.deny:
+            return const SubscriptionRefreshResult(
+              status: SubscriptionUpdateResult.hwidRequired,
+              error: AppFailure(FailureCategory.conflict, 'cancelled'),
+            );
+          case _HwidPromptDecision.unavailable:
+            break;
         }
       }
       if (schedulePing) _schedulePing(id);
@@ -694,15 +693,8 @@ class SubscriptionService {
       if (current == null || !_sameSource(current, expected)) {
         throw const _SupersededSubscriptionUpdate();
       }
-      final updated = current.copyWith(
-        hwidEnabled: true,
-        hwid: Value(hwid),
-        profileUpdateIntervalHours: const Value(null),
-        uploadBytes: const Value(null),
-        downloadBytes: const Value(null),
-        totalBytes: const Value(null),
-        expireTimestamp: const Value(null),
-        userInfoUpdatedAt: const Value(null),
+      final updated = _clearProviderMetadata(
+        current.copyWith(hwidEnabled: true, hwid: Value(hwid)),
       );
       if (!await db.subscriptionDao.updateRow(updated)) {
         throw StateError('update subscription failed');
@@ -711,6 +703,16 @@ class SubscriptionService {
       return updated;
     });
   }
+
+  static SubscriptionData _clearProviderMetadata(SubscriptionData row) =>
+      row.copyWith(
+        profileUpdateIntervalHours: const Value(null),
+        uploadBytes: const Value(null),
+        downloadBytes: const Value(null),
+        totalBytes: const Value(null),
+        expireTimestamp: const Value(null),
+        userInfoUpdatedAt: const Value(null),
+      );
 
   Future<SubscriptionRefreshResult> _replaceSubscription(
     SubscriptionData expected,

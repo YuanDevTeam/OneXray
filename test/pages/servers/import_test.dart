@@ -783,15 +783,22 @@ void main() {
   testWidgets(
     'first download respects opt-in and failed retries keep the draft HWID',
     (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
       final inputs = <SubscriptionInput>[];
-      final controller = ServerImportController(
-        loadSubscription: (_) async => null,
-        insertSubscription: (input, {confirmOrdinary}) async {
+      final subscriptions = SubscriptionService.forTesting(
+        database: db,
+        schedulePing: (_) {},
+        loadRows: (input) async {
           inputs.add(input);
-          return const SubscriptionInsertResult(
+          return const SubscriptionLoadResult(
             status: SubscriptionUpdateResult.hwidRequired,
           );
         },
+      );
+      final controller = ServerImportController(
+        loadSubscription: (_) async => null,
+        insertSubscription: subscriptions.insertSubscription,
       );
       addTearDown(controller.close);
       controller.name.text = 'Provider';
@@ -868,22 +875,32 @@ void main() {
   testWidgets(
     'allowing HWID in prompt enables draft HWID, retries once, and imports on success',
     (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
       final inputs = <SubscriptionInput>[];
-      final controller = ServerImportController(
-        loadSubscription: (_) async => null,
-        insertSubscription: (input, {confirmOrdinary}) async {
+      final subscriptions = SubscriptionService.forTesting(
+        database: db,
+        schedulePing: (_) {},
+        loadRows: (input) async {
           inputs.add(input);
           if (!input.hwidEnabled) {
-            return const SubscriptionInsertResult(
+            return const SubscriptionLoadResult(
               status: SubscriptionUpdateResult.hwidRequired,
             );
           }
-          return const SubscriptionInsertResult(
+          return SubscriptionLoadResult(
             status: SubscriptionUpdateResult.success,
-            subId: 42,
-            count: 3,
+            rows: [
+              outboundCompanion({'tag': 'Node 1', 'protocol': 'vless'}),
+              outboundCompanion({'tag': 'Node 2', 'protocol': 'vless'}),
+              outboundCompanion({'tag': 'Node 3', 'protocol': 'vless'}),
+            ],
           );
         },
+      );
+      final controller = ServerImportController(
+        loadSubscription: db.subscriptionDao.searchRow,
+        insertSubscription: subscriptions.insertSubscription,
       );
       addTearDown(controller.close);
       controller.name.text = 'Strict Sub';
@@ -929,7 +946,7 @@ void main() {
       expect(inputs[1].hwidEnabled, isTrue);
       expect(inputs[1].hwid, isNotNull);
       expect(controller.state.hwidEnabled, isTrue);
-      expect(popped?.subscriptionId, 42);
+      expect(popped?.subscriptionId, greaterThan(0));
       expect(popped?.count, 3);
       expect(tester.takeException(), isNull);
     },
@@ -938,20 +955,27 @@ void main() {
   testWidgets(
     'allowing HWID keeps draft toggle and UUID when retry fails and never loops',
     (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
       final inputs = <SubscriptionInput>[];
-      final controller = ServerImportController(
-        loadSubscription: (_) async => null,
-        insertSubscription: (input, {confirmOrdinary}) async {
+      final subscriptions = SubscriptionService.forTesting(
+        database: db,
+        schedulePing: (_) {},
+        loadRows: (input) async {
           inputs.add(input);
           if (!input.hwidEnabled) {
-            return const SubscriptionInsertResult(
+            return const SubscriptionLoadResult(
               status: SubscriptionUpdateResult.hwidRequired,
             );
           }
-          return const SubscriptionInsertResult(
+          return const SubscriptionLoadResult(
             status: SubscriptionUpdateResult.hwidLimitReached,
           );
         },
+      );
+      final controller = ServerImportController(
+        loadSubscription: (_) async => null,
+        insertSubscription: subscriptions.insertSubscription,
       );
       addTearDown(controller.close);
       controller.name.text = 'Strict Sub';
@@ -989,24 +1013,32 @@ void main() {
   testWidgets(
     'allowing HWID after editing the draft to a different origin never enables HWID for the new origin',
     (tester) async {
-      final firstRequest = Completer<SubscriptionInsertResult>();
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final firstRequest = Completer<SubscriptionLoadResult>();
       final inputs = <SubscriptionInput>[];
-      final controller = ServerImportController(
-        loadSubscription: (_) async => null,
-        insertSubscription: (input, {confirmOrdinary}) async {
+      final subscriptions = SubscriptionService.forTesting(
+        database: db,
+        schedulePing: (_) {},
+        loadRows: (input) async {
           inputs.add(input);
           if (inputs.length == 1) return firstRequest.future;
           if (input.url == 'https://provider-a.example/sub') {
-            return const SubscriptionInsertResult(
+            return const SubscriptionLoadResult(
               status: SubscriptionUpdateResult.hwidLimitReached,
             );
           }
-          return const SubscriptionInsertResult(
+          return SubscriptionLoadResult(
             status: SubscriptionUpdateResult.success,
-            subId: 99,
-            count: 1,
+            rows: [
+              outboundCompanion({'tag': 'Node B', 'protocol': 'vless'}),
+            ],
           );
         },
+      );
+      final controller = ServerImportController(
+        loadSubscription: db.subscriptionDao.searchRow,
+        insertSubscription: subscriptions.insertSubscription,
       );
       addTearDown(controller.close);
       controller.name.text = 'Provider A';
@@ -1027,7 +1059,7 @@ void main() {
       // Edit URL to Provider B while Provider A's request is still in flight.
       controller.url.text = 'https://provider-b.example/sub';
       firstRequest.complete(
-        const SubscriptionInsertResult(
+        const SubscriptionLoadResult(
           status: SubscriptionUpdateResult.hwidRequired,
         ),
       );
@@ -1145,66 +1177,60 @@ void main() {
     },
   );
 
-  test('repeated URL within one batch reuses opted-in HWID and UUID without re-prompting', () async {
-    final db = AppDatabase.forTesting(NativeDatabase.memory());
-    addTearDown(db.close);
-    final received = <SubscriptionInput>[];
-    var prompts = 0;
-    final subscriptions = SubscriptionService.forTesting(
-      database: db,
-      schedulePing: (_) {},
-      loadRows: (input) async {
-        received.add(input);
-        if (!input.hwidEnabled) {
-          return const SubscriptionLoadResult(
-            status: SubscriptionUpdateResult.hwidRequired,
-          );
-        }
-        if (received.length == 2) {
-          return const SubscriptionLoadResult(
-            status: SubscriptionUpdateResult.hwidLimitReached,
-          );
-        }
-        return SubscriptionLoadResult(
-          status: SubscriptionUpdateResult.success,
-          rows: [
-            outboundCompanion({'tag': input.name, 'protocol': 'vless'}),
-          ],
+  testWidgets(
+    'declining HWID in batch paste cancels cleanly without rendering a red Cancel error',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final subscriptions = SubscriptionService.forTesting(
+        database: db,
+        schedulePing: (_) {},
+        loadRows: (_) async => const SubscriptionLoadResult(
+          status: SubscriptionUpdateResult.hwidRequired,
+        ),
+      );
+      final controller = ServerImportController(
+        service: ServerImportService(
+          database: db,
+          subscriptions: subscriptions,
+        ),
+        loadSubscription: db.subscriptionDao.searchRow,
+      );
+      addTearDown(controller.close);
+      controller.text.text = 'https://strict-a.example/sub#StrictA\nhttps://strict-b.example/sub#StrictB';
+      await tester.pumpWidget(
+        _app(
+          ServerImportFormPage(
+            controller: controller,
+            action: ServerImportAction.paste,
+          ),
+        ),
+      );
+      final context = tester.element(find.byType(ServerImportFormPage));
+      final l = AppLocalizations.of(context)!;
+
+      final detect = controller.detect(context, ServerImportAction.paste);
+      for (final name in ['StrictA', 'StrictB']) {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.text(l.subscriptionHwidPromptMessage(name)),
+          findsOneWidget,
         );
-      },
-    );
-    final service = ServerImportService(
-      database: db,
-      subscriptions: subscriptions,
-    );
-    final results = await service.importSubscriptions(
-      const [
-        OneXraySubscriptionLink(
-          name: 'First',
-          url: 'https://strict.example/sub',
-        ),
-        OneXraySubscriptionLink(
-          name: 'Second',
-          url: 'https://strict.example/sub',
-        ),
-      ],
-      confirmHwid: (_) async {
-        prompts++;
-        return true;
-      },
-    );
-    expect(prompts, 1);
-    expect(received, hasLength(3));
-    expect(received[0].hwidEnabled, isFalse);
-    expect(received[1].hwidEnabled, isTrue);
-    expect(received[2].hwidEnabled, isTrue);
-    expect(received[1].hwid, isNotNull);
-    expect(received[2].hwid, received[1].hwid);
-    expect(results[0].result.status, SubscriptionUpdateResult.hwidLimitReached);
-    expect(results[0].result.enabledHwid, received[1].hwid);
-    expect(results[1].result.success, isTrue);
-    expect(results[1].result.enabledHwid, received[1].hwid);
-  });
+        await tester.tap(
+          find.widgetWithText(ShadButton, l.subscriptionHwidPromptDeny).last,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      await tester.pumpAndSettle();
+      await detect;
+
+      expect(controller.state.subscriptionImports, isEmpty);
+      expect(find.textContaining('StrictA:'), findsNothing);
+      expect(find.textContaining('StrictB:'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Back returns to methods; Cancel closes only the import wizard', (
     tester,
@@ -1571,7 +1597,7 @@ void main() {
             attempts++;
             return status;
           },
-          insertSubscription: (input, {confirmOrdinary}) async {
+          insertSubscription: (input, {confirmOrdinary, confirmHwid}) async {
             attempts++;
             return SubscriptionInsertResult(status: status);
           },
@@ -2022,7 +2048,7 @@ void main() {
             mode: savedMode.name,
             hwidEnabled: false,
           ),
-          insertSubscription: (input, {confirmOrdinary}) async {
+          insertSubscription: (input, {confirmOrdinary, confirmHwid}) async {
             submitted = input;
             return const SubscriptionInsertResult(
               status: SubscriptionUpdateResult.success,
@@ -2116,7 +2142,7 @@ void main() {
       ServerImportResult? imported;
       int? openedSourceId;
       final controller = ServerImportController(
-        insertSubscription: (input, {confirmOrdinary}) async {
+        insertSubscription: (input, {confirmOrdinary, confirmHwid}) async {
           expect(input.url, 'https://example.test/profiles');
           expect(input.mode, SubscriptionMode.providerManaged);
           return const SubscriptionInsertResult(
@@ -2193,7 +2219,7 @@ void main() {
         var parsed = false;
         final controller = ServerImportController(
           loadSubscription: (_) async => null,
-          insertSubscription: (input, {confirmOrdinary}) async {
+          insertSubscription: (input, {confirmOrdinary, confirmHwid}) async {
             expect(confirmOrdinary, isNotNull);
             if (!await confirmOrdinary!(input.name)) {
               return const SubscriptionInsertResult(
@@ -2286,7 +2312,7 @@ void main() {
           submitted = input;
           return SubscriptionUpdateResult.success;
         },
-        insertSubscription: (_, {confirmOrdinary}) async {
+        insertSubscription: (_, {confirmOrdinary, confirmHwid}) async {
           downloads++;
           throw StateError('Editing must not import or download');
         },

@@ -182,6 +182,30 @@ class ContextAlert {
     return confirmed ?? false;
   }
 
+  /// Shows a confirmation dialog only when [context] is mounted on an active,
+  /// current route and still mounted when the dialog closes.
+  static Future<bool> showActiveConfirmDialog(
+    BuildContext context, {
+    required String title,
+    String? content,
+    String? confirmLabel,
+    String? cancelLabel,
+  }) async {
+    if (!context.mounted ||
+        !TickerMode.valuesOf(context).enabled ||
+        !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return false;
+    }
+    final confirmed = await showConfirmDialog(
+      context,
+      title: title,
+      content: content,
+      confirmLabel: confirmLabel,
+      cancelLabel: cancelLabel,
+    );
+    return confirmed && context.mounted;
+  }
+
   static void settingsSaved(BuildContext context, {bool closePage = false}) {
     showToast(context, AppLocalizations.of(context)!.prototypeSettingsSaved);
     if (closePage && ModalRoute.of(context)?.isCurrent == true) context.pop();

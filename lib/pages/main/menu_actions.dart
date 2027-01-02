@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:onexray/l10n/localizations/app_localizations.dart';
 import 'package:onexray/pages/main/navigation.dart';
 import 'package:onexray/pages/servers/subscription/format_confirmation.dart';
+import 'package:onexray/pages/servers/subscription/hwid_confirmation.dart';
 import 'package:onexray/pages/shared/alert.dart';
 import 'package:onexray/pages/shared/connection_action.dart';
 import 'package:onexray/service/connect/coordinator.dart';
@@ -42,6 +43,7 @@ Future<void> handleMobileQuickAction(
         context.goPrimaryRoot(AppPrimaryDestination.servers);
         final results = await SubscriptionService().refreshAll(
           confirmOrdinary: (name) => confirmOrdinarySubscription(context, name),
+          confirmHwid: (name) => confirmSubscriptionHwid(context, name),
         );
         if (context.mounted) {
           final message = subscriptionRefreshMessage(
@@ -110,6 +112,15 @@ Future<bool> confirmTraySubscriptionFormat(
   await AppStartupService().showMainWindow();
   if (!context.mounted) return false;
   return confirmOrdinarySubscription(context, name);
+}
+
+Future<bool> confirmTraySubscriptionHwid(
+  BuildContext context,
+  String name,
+) async {
+  await AppStartupService().showMainWindow();
+  if (!context.mounted) return false;
+  return confirmSubscriptionHwid(context, name);
 }
 
 Future<void> promptTraySubscriptionRefreshRestart(BuildContext context) async {

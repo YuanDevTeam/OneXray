@@ -332,13 +332,14 @@ void main() {
         final l = await _mount(tester, platformController);
         final toggle = find.byKey(const ValueKey('tunnel-dns-over-tls'));
         expect(toggle, findsOneWidget);
-        expect(
-          find.descendant(
-            of: toggle,
-            matching: find.text(l.prototypeUseDnsOverTlsHint),
-          ),
-          findsOneWidget,
+        final warning = find.descendant(
+          of: toggle,
+          matching: find.text(l.prototypeUseDnsOverTlsHint),
         );
+        expect(warning, findsOneWidget);
+        final warningText = tester.widget<Text>(warning);
+        expect(warningText.maxLines, isNull);
+        expect(warningText.overflow, isNull);
         await tester.pumpWidget(const SizedBox());
       }
 
