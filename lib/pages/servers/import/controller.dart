@@ -16,6 +16,7 @@ import 'package:onexray/pages/shared/page_cubit.dart';
 import 'package:onexray/pages/main/navigation.dart';
 import 'package:onexray/pages/servers/import/page.dart';
 import 'package:onexray/pages/servers/subscription/format_confirmation.dart';
+import 'package:onexray/pages/servers/subscription/hwid_confirmation.dart';
 import 'package:onexray/service/connect/coordinator.dart';
 import 'package:onexray/service/servers/import.dart';
 import 'package:onexray/service/shared/failure.dart';
@@ -631,6 +632,7 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
       final results = await service.importSubscriptions(
         pending,
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
+        confirmHwid: (name) => _confirmHwid(context, name),
       );
       affectedRunningVpn = results.any(
         (item) => item.result.shouldPromptRestart,
@@ -1092,15 +1094,29 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         }
         return;
       }
-      final result = await _insertSubscription(
-        input,
+      var currentInput = input;
+      var result = await _insertSubscription(
+        currentInput,
         confirmOrdinary: (name) => _confirmOrdinary(context, name),
       );
       if (!context.mounted) return;
+      if (!currentInput.hwidEnabled &&
+          result.status == SubscriptionUpdateResult.hwidRequired) {
+        final allowed = await _confirmHwid(context, currentInput.name);
+        if (!context.mounted || !isPageActive) return;
+        if (!allowed) return;
+        _enableDraftHwid();
+        currentInput = currentInput.withHwidEnabled(true, hwid: _hwid);
+        result = await _insertSubscription(
+          currentInput,
+          confirmOrdinary: (name) => _confirmOrdinary(context, name),
+        );
+        if (!context.mounted) return;
+      }
       if (failureCancelled(result.error)) return;
       final l10n = AppLocalizations.of(context)!;
       if (!result.success) {
-        if (!_showSubscriptionFieldProblem(result.status, input)) {
+        if (!_showSubscriptionFieldProblem(result.status, currentInput)) {
           emit(
             state.copyWith(
               error: subscriptionFailureMessage(
@@ -1204,6 +1220,21 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
     if (!isPageActive) return false;
     final confirmed = await confirmOrdinarySubscription(context, name);
     return isPageActive && confirmed;
+  }
+
+  Future<bool> _confirmHwid(BuildContext context, String name) async {
+    if (!isPageActive) return false;
+    final allowed = await confirmSubscriptionHwid(context, name);
+    return isPageActive && allowed;
+  }
+
+  void _enableDraftHwid() {
+    _hwid ??= SubscriptionService.createHwid();
+    final uri = Uri.tryParse(SubscriptionUrl.normalize(url.text));
+    if (uri != null && NetClient.isHttpsDownloadUri(uri)) {
+      _hwidUrl = url.text;
+    }
+    emit(state.copyWith(hwidEnabled: true, error: null));
   }
 
   Future<void> setPanel(SubscriptionPanel panel) async {

@@ -804,20 +804,32 @@ void main() {
         ),
       );
       final context = tester.element(find.byType(ServerImportFormPage));
-      await controller.subscribe(context);
+      final l = AppLocalizations.of(context)!;
+      final firstAttempt = controller.subscribe(context);
+      // The form stays busy with a loading spinner while the dialog is open.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l.subscriptionHwidPromptTitle), findsOneWidget);
+      expect(
+        find.text(l.subscriptionHwidPromptMessage('Provider')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptDeny),
+      );
+      await tester.pumpAndSettle();
+      await firstAttempt;
       expect(inputs.single.hwidEnabled, isFalse);
       expect(inputs.single.hwid, isNull);
       expect(controller.state.hwidEnabled, isFalse);
-      expect(
-        controller.state.error,
-        AppLocalizations.of(context)!.subscriptionHwidRequired,
-      );
+      expect(controller.state.error, isNull);
 
       controller.setHwidEnabled(true);
       await controller.subscribe(context);
       final hwid = inputs.last.hwid;
       expect(inputs.last.hwidEnabled, isTrue);
       expect(hwid, isNotNull);
+      expect(controller.state.error, l.subscriptionHwidRequired);
       controller.setHwidEnabled(false);
       controller.setHwidEnabled(true);
       controller.url.text = 'https://provider.example/another-path';
@@ -832,7 +844,15 @@ void main() {
 
       controller.url.text = 'https://different.example/sub';
       expect(controller.state.hwidEnabled, isFalse);
-      await controller.subscribe(context);
+      final newOriginAttempt = controller.subscribe(context);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l.subscriptionHwidPromptTitle), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptDeny),
+      );
+      await tester.pumpAndSettle();
+      await newOriginAttempt;
       expect(inputs.last.hwidEnabled, isFalse);
       expect(inputs.last.hwid, hwid);
       controller.setHwidEnabled(true);
@@ -840,6 +860,127 @@ void main() {
       expect(inputs.last.hwid, hwid);
       expect(controller.state.busy, isFalse);
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'allowing HWID in prompt enables draft HWID, retries once, and imports on success',
+    (tester) async {
+      final inputs = <SubscriptionInput>[];
+      final controller = ServerImportController(
+        loadSubscription: (_) async => null,
+        insertSubscription: (input, {confirmOrdinary}) async {
+          inputs.add(input);
+          if (!input.hwidEnabled) {
+            return const SubscriptionInsertResult(
+              status: SubscriptionUpdateResult.hwidRequired,
+            );
+          }
+          return const SubscriptionInsertResult(
+            status: SubscriptionUpdateResult.success,
+            subId: 42,
+            count: 3,
+          );
+        },
+      );
+      addTearDown(controller.close);
+      controller.name.text = 'Strict Sub';
+      controller.url.text = 'https://strict.example/sub';
+      ServerImportResult? popped;
+      await tester.pumpWidget(
+        _app(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                popped = await Navigator.of(context).push<ServerImportResult>(
+                  MaterialPageRoute(
+                    builder: (_) => ServerImportFormPage(
+                      controller: controller,
+                      action: ServerImportAction.subscription,
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Open form'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open form'));
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ServerImportFormPage));
+      final l = AppLocalizations.of(context)!;
+
+      final submit = controller.subscribe(context);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(l.subscriptionHwidPromptTitle), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptAllow),
+      );
+      await tester.pumpAndSettle();
+      await submit;
+
+      expect(inputs, hasLength(2));
+      expect(inputs[0].hwidEnabled, isFalse);
+      expect(inputs[0].hwid, isNull);
+      expect(inputs[1].hwidEnabled, isTrue);
+      expect(inputs[1].hwid, isNotNull);
+      expect(controller.state.hwidEnabled, isTrue);
+      expect(popped?.subscriptionId, 42);
+      expect(popped?.count, 3);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'allowing HWID keeps draft toggle and UUID when retry fails and never loops',
+    (tester) async {
+      final inputs = <SubscriptionInput>[];
+      final controller = ServerImportController(
+        loadSubscription: (_) async => null,
+        insertSubscription: (input, {confirmOrdinary}) async {
+          inputs.add(input);
+          if (!input.hwidEnabled) {
+            return const SubscriptionInsertResult(
+              status: SubscriptionUpdateResult.hwidRequired,
+            );
+          }
+          return const SubscriptionInsertResult(
+            status: SubscriptionUpdateResult.hwidLimitReached,
+          );
+        },
+      );
+      addTearDown(controller.close);
+      controller.name.text = 'Strict Sub';
+      controller.url.text = 'https://strict.example/sub';
+      await tester.pumpWidget(
+        _app(
+          ServerImportFormPage(
+            controller: controller,
+            action: ServerImportAction.subscription,
+          ),
+        ),
+      );
+      final context = tester.element(find.byType(ServerImportFormPage));
+      final l = AppLocalizations.of(context)!;
+
+      final submit = controller.subscribe(context);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptAllow),
+      );
+      await tester.pumpAndSettle();
+      await submit;
+
+      expect(inputs, hasLength(2));
+      expect(inputs[1].hwidEnabled, isTrue);
+      expect(inputs[1].hwid, isNotNull);
+      expect(controller.state.hwidEnabled, isTrue);
+      expect(controller.state.error, l.subscriptionHwidLimitReached);
+      expect(find.text(l.subscriptionHwidPromptTitle), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

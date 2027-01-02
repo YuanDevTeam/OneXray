@@ -397,11 +397,20 @@ XrayOutboundDnsRule _$XrayOutboundDnsRuleFromJson(Map<String, dynamic> json) =>
     XrayOutboundDnsRule(
       action: json['action'] as String,
       qType: json['qType'] as String?,
+      domain: (json['domain'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList(),
+      rCode: (json['rCode'] as num?)?.toInt(),
     );
 
 Map<String, dynamic> _$XrayOutboundDnsRuleToJson(
   XrayOutboundDnsRule instance,
-) => <String, dynamic>{'action': instance.action, 'qType': ?instance.qType};
+) => <String, dynamic>{
+  'action': instance.action,
+  'qType': ?instance.qType,
+  'domain': ?instance.domain,
+  'rCode': ?instance.rCode,
+};
 
 XrayStreamSettings _$XrayStreamSettingsFromJson(Map<String, dynamic> json) =>
     XrayStreamSettings(

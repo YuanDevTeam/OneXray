@@ -22,6 +22,7 @@ final class AdvancedRoutingProfile implements RoutingConfiguration {
       "settings": {
         "rewriteNetwork": "tcp",
         "rules": [
+          {"action": "return", "qType": "64", "domain": ["domain:_dns.resolver.arpa"], "rCode": 3},
           {"action": "hijack", "qType": "1,28"},
           {"action": "direct"}
         ]

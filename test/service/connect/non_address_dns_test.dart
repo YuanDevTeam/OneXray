@@ -52,6 +52,12 @@ void main() {
             );
             expect(forwarding['settings']['rewriteNetwork'], 'tcp');
             expect(forwarding['settings']['rules'], [
+              {
+                'action': 'return',
+                'qType': '64',
+                'domain': ['domain:_dns.resolver.arpa'],
+                'rCode': 3,
+              },
               {'action': 'hijack', 'qType': '1,28'},
               {
                 'action': policy == NonAddressDnsPolicy.empty

@@ -2,6 +2,8 @@ import 'package:onexray/core/db/database/enum.dart';
 
 typedef SubscriptionFormatConfirmation = Future<bool> Function(String name);
 
+typedef SubscriptionHwidConfirmation = Future<bool> Function(String name);
+
 typedef SubscriptionInsertOperation = Future<SubscriptionInsertResult> Function(
   SubscriptionInput input, {
   SubscriptionFormatConfirmation? confirmOrdinary,
@@ -60,6 +62,19 @@ final class SubscriptionInput {
     panel: panel,
     mode: mode,
   );
+
+  SubscriptionInput withHwidEnabled(bool value, {String? hwid}) =>
+      SubscriptionInput(
+        name: name,
+        url: url,
+        userAgent: userAgent,
+        ageSecretKey: ageSecretKey,
+        agePublicKey: agePublicKey,
+        hwidEnabled: value,
+        hwid: hwid ?? this.hwid,
+        panel: panel,
+        mode: mode,
+      );
 
   String? get normalizedUserAgent {
     final value = userAgent?.trim();

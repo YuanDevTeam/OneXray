@@ -69,8 +69,9 @@ App 托管的缺省代理 resolver 与常规自定义直连 resolver 为 `tcp://
 使用固定 `app-dns-proxy` / `app-dns-direct` tag 区分出口，DNS 规则来自同一份有序路由规则。
 只投影无 IP/端口/网络/协议/系统/入站等附加条件的 proxy/direct 域名规则，因为查询不掌握后续连接条件。
 代理例外先于宽泛直连分类；代理策略块末尾的真实 resolver 使用 `finalQuery`，不回退到直连 DNS。
-直连默认允许失败后尝试代理备用；“备用 DNS 使用相同出口”开启时只尝试本策略 resolver，
-不会在失败后切换其他出口。直连 resolver 不充当未匹配域名的通用备用。
+“备用 DNS 使用相同出口”默认开启（含新建配置与缺省旧配置），直连 DNS 只尝试本策略 resolver，
+不会在失败或空答案后切换代理 DNS 或 FakeDNS；显式关闭时直连失败可回退至真实代理 resolver，
+在开启 FakeDNS 时仍通过显式代理块截断而不进入 FakeDNS。直连 resolver 不充当未匹配域名的通用备用。
 
 普通设置保留 root `disableCache` 全局开关，resolver 只保存地址，其余参数沿用 Core 默认值。
 普通设置不开放 resolver `timeoutMs/disableCache`、`expectedIPs/unexpectedIPs`、
@@ -83,7 +84,7 @@ App 托管的缺省代理 resolver 与常规自定义直连 resolver 为 `tcp://
 按需生成的服务器域名引导 DNS 独立直连，见 [服务器拨号](#服务器拨号)。
 智能与常规自定义各自保存“其它 DNS 查询”策略，缺省为代理，包括旧设置和旧普通分享。
 A/AAAA 始终劫持到内置 DNS；其它记录可选代理、显式直连或返回 NOERROR 空答案。
-App 生成的 `dnsOut` 使用 `settings.rewriteNetwork: tcp`，转发查询转换为 TCP DNS，
+App 生成的 `dnsOut` 使用 `settings.rewriteNetwork: tcp`，前置 `domain:_dns.resolver.arpa` 的 `SVCB`（`qType: 64`）`return`（`rCode: 3` NXDOMAIN）规则以阻止系统通过 RFC 9462 DDR 自动升级脱离 53 端口；其余转发查询转换为 TCP DNS，
 响应按客户端原来的 UDP/TCP 格式返回；仅改写传输网络，保留原目标地址、端口与所选出口。
 返回空答案的策略不因此建立上游连接；该转换也不会使 HTTP 代理支持通用 UDP 或 QUIC。
 代理保留原查询目标，经 `app-dns-forward` loopback 和前置同名入站规则进入已有 `proxy` balancer，
@@ -247,7 +248,7 @@ loopback 的 `settings.inboundTag` 必须与自身 tag 同名，以该标签重�
 它不监听端口、不创建真实入站，转发规则可用同名 `inboundTag` 选择 `proxy` balancer。
 
 模板完整管理 DNS、routing.domainStrategy、rules 顺序与 ruleTag，不隐式补 DNS server、53/853 规则。
-新建模板的默认 Core DNS 为 `tcp://8.8.8.8`，`dnsOut` 劫持 A/AAAA，
+新建模板的默认 Core DNS 为 `tcp://8.8.8.8`，`dnsOut` 前置 `_dns.resolver.arpa` `SVCB`（`rCode: 3`）拦截并劫持 A/AAAA，
 其它记录以 `rewriteNetwork: tcp` 保留原目标转发。`dnsOut` 的 `dialerProxy` 指向 `dns-forward` loopback，
 最前的同名入站标签规则再交给 `proxy` balancer，沿用单节点或多接入节点的代理选路。
 这里 DNS 规则的 `action: direct` 表示转发原查询，出口仍经上述代理链，不是网络直连。

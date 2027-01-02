@@ -98,6 +98,17 @@ abstract final class RoutingDns {
             skipFallback: true,
             finalQuery: !block.direct || options.sameExitOnly,
           ),
+          // When sameExitOnly is off and FakeDNS is on, route direct-domain
+          // fallback to real proxy resolvers and terminate before the
+          // unrestricted FakeDNS server so IPv4-only direct domains never
+          // receive synthetic FakeDNS IPv6 records.
+          if (block.direct && fakeDns && !options.sameExitOnly)
+            ...realServers(
+              direct: false,
+              domains: block.domains,
+              skipFallback: true,
+              finalQuery: true,
+            ),
         ],
         // Keep unused direct resolvers in construction validation, but never
         // let them become the generic fallback for unmatched domains.

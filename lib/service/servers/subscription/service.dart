@@ -77,9 +77,10 @@ final class _SupersededSubscriptionUpdate implements Exception {
 }
 
 final class _PendingSubscriptionRefresh {
-  _PendingSubscriptionRefresh(this.confirmOrdinary);
+  _PendingSubscriptionRefresh(this.confirmOrdinary, this.confirmHwid);
 
   SubscriptionFormatConfirmation? confirmOrdinary;
+  SubscriptionHwidConfirmation? confirmHwid;
   late final Future<SubscriptionRefreshResult> result;
 
   Future<bool> confirm(String name) {
@@ -87,6 +88,12 @@ final class _PendingSubscriptionRefresh {
     if (confirmation == null) {
       throw const RemnawaveResponseFormatException();
     }
+    return confirmation(name);
+  }
+
+  Future<bool?> confirmEnableHwid(String name) async {
+    final confirmation = confirmHwid;
+    if (confirmation == null) return null;
     return confirmation(name);
   }
 }
@@ -137,6 +144,7 @@ class SubscriptionService {
   final _refreshes = <int, _PendingSubscriptionRefresh>{};
   Future<Map<SubscriptionData, SubscriptionRefreshResult>>? _refreshAll;
   SubscriptionFormatConfirmation? _refreshAllConfirmation;
+  SubscriptionHwidConfirmation? _refreshAllHwidConfirmation;
   var _nextGeneration = 0;
   final _downloads = InFlightOperations();
 
@@ -187,17 +195,24 @@ class SubscriptionService {
   Future<SubscriptionInsertResult> insertSubscription(
     SubscriptionInput input, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
   }) => _downloads.track(
-    () => _insertAndProbeSubscription(input, confirmOrdinary: confirmOrdinary),
+    () => _insertAndProbeSubscription(
+      input,
+      confirmOrdinary: confirmOrdinary,
+      confirmHwid: confirmHwid,
+    ),
   );
 
   Future<SubscriptionInsertResult> _insertAndProbeSubscription(
     SubscriptionInput input, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
   }) async {
     final result = await _insertSubscription(
       input,
       confirmOrdinary: confirmOrdinary,
+      confirmHwid: confirmHwid,
     );
 
     if (result.success &&
@@ -212,6 +227,7 @@ class SubscriptionService {
   Future<SubscriptionInsertResult> _insertSubscription(
     SubscriptionInput input, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
   }) async {
     final problem = SubscriptionValidator.validate(input);
     if (problem != null) return SubscriptionInsertResult(status: problem);
@@ -221,15 +237,38 @@ class SubscriptionService {
           status: SubscriptionUpdateResult.duplicateUrl,
         );
       }
-      if (input.hwidEnabled && input.hwid == null) {
-        input = input.withHwid(createHwid());
+      var currentInput = input;
+      if (currentInput.hwidEnabled && currentInput.hwid == null) {
+        currentInput = currentInput.withHwid(createHwid());
       }
-      return await _loadAndSave(
-        input,
+      var result = await _loadAndSave(
+        currentInput,
         confirmOrdinary: confirmOrdinary,
-        save: (loaded) => _saveNew(input, loaded),
+        save: (loaded) => _saveNew(currentInput, loaded),
         committed: (result) => result.success,
       );
+      if (!currentInput.hwidEnabled &&
+          result.status == SubscriptionUpdateResult.hwidRequired &&
+          confirmHwid != null) {
+        final allowed = await confirmHwid(currentInput.name);
+        if (!allowed) {
+          return const SubscriptionInsertResult(
+            status: SubscriptionUpdateResult.hwidRequired,
+            error: AppFailure(FailureCategory.conflict, 'cancelled'),
+          );
+        }
+        currentInput = currentInput.withHwidEnabled(
+          true,
+          hwid: currentInput.hwid ?? createHwid(),
+        );
+        result = await _loadAndSave(
+          currentInput,
+          confirmOrdinary: confirmOrdinary,
+          save: (loaded) => _saveNew(currentInput, loaded),
+          committed: (result) => result.success,
+        );
+      }
+      return result;
     } catch (error, stackTrace) {
       ygLogger(
         'insert subscription failed (${error.runtimeType})\n$stackTrace',
@@ -434,12 +473,21 @@ class SubscriptionService {
   /// whole batch visible to loading/clear-data without waiting for probes.
   Future<Map<SubscriptionData, SubscriptionRefreshResult>> refreshAll({
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
   }) {
     if (confirmOrdinary != null) {
       _refreshAllConfirmation = confirmOrdinary;
       if (_refreshAll != null) {
         for (final pending in _refreshes.values) {
           pending.confirmOrdinary = confirmOrdinary;
+        }
+      }
+    }
+    if (confirmHwid != null) {
+      _refreshAllHwidConfirmation = confirmHwid;
+      if (_refreshAll != null) {
+        for (final pending in _refreshes.values) {
+          pending.confirmHwid = confirmHwid;
         }
       }
     }
@@ -454,6 +502,7 @@ class SubscriptionService {
               results[source] = await refreshSubscriptionResult(
                 source,
                 confirmOrdinary: _refreshAllConfirmation,
+                confirmHwid: _refreshAllHwidConfirmation,
               );
             }
             if (_downloads.isPaused) {
@@ -465,6 +514,7 @@ class SubscriptionService {
         .whenComplete(() {
           _refreshAll = null;
           _refreshAllConfirmation = null;
+          _refreshAllHwidConfirmation = null;
         });
   }
 
@@ -473,21 +523,25 @@ class SubscriptionService {
   Future<SubscriptionRefreshResult> refreshSubscriptionResult(
     SubscriptionData subscription, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
   }) => _downloads.track(
     () => _refreshSubscriptionResult(
       subscription,
       confirmOrdinary: confirmOrdinary,
+      confirmHwid: confirmHwid,
     ),
   );
 
   Future<SubscriptionRefreshResult> _refreshSubscriptionResult(
     SubscriptionData subscription, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
     DateTime? updatedAt,
   }) {
     final pending = _refreshes[subscription.id];
     if (pending != null) {
       if (confirmOrdinary != null) pending.confirmOrdinary = confirmOrdinary;
+      if (confirmHwid != null) pending.confirmHwid = confirmHwid;
       return pending.result;
     }
     if (_generations.containsKey(subscription.id)) {
@@ -500,12 +554,13 @@ class SubscriptionService {
       );
     }
     final generation = _beginUpdate(subscription.id);
-    final refresh = _PendingSubscriptionRefresh(confirmOrdinary);
+    final refresh = _PendingSubscriptionRefresh(confirmOrdinary, confirmHwid);
     refresh.result =
         _refreshSubscription(
           subscription.id,
           generation,
           confirmOrdinary: refresh.confirm,
+          confirmHwid: refresh.confirmEnableHwid,
           updatedAt: updatedAt,
         ).whenComplete(() {
           if (identical(_refreshes[subscription.id], refresh)) {
@@ -521,33 +576,38 @@ class SubscriptionService {
     int id,
     int generation, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    Future<bool?> Function(String name)? confirmHwid,
     DateTime? updatedAt,
   }) async {
     try {
-      final subscription = await _database.subscriptionDao.searchRow(id);
+      final initial = await _database.subscriptionDao.searchRow(id);
       _ensureCurrent(id, generation);
-      if (subscription == null) {
+      if (initial == null) {
         return const SubscriptionRefreshResult(
           status: SubscriptionUpdateResult.notFound,
         );
       }
+      var subscription = initial;
       var schedulePing = false;
-      final result = await _loadAndSave(
-        SubscriptionInput(
-          name: subscription.name,
-          url: subscription.url,
-          userAgent: subscription.userAgent,
-          ageSecretKey: subscription.ageSecretKey,
-          agePublicKey: subscription.agePublicKey,
-          hwidEnabled: subscription.hwidEnabled,
-          hwid: subscription.hwid,
-          panel:
-              SubscriptionPanel.fromString(subscription.panel) ??
-              (throw const FormatException('Unsupported subscription panel')),
-          mode:
-              SubscriptionMode.fromString(subscription.mode) ??
-              (throw const FormatException('Unsupported subscription mode')),
-        ),
+      final baseInput = SubscriptionInput(
+        name: subscription.name,
+        url: subscription.url,
+        userAgent: subscription.userAgent,
+        ageSecretKey: subscription.ageSecretKey,
+        agePublicKey: subscription.agePublicKey,
+        hwidEnabled: subscription.hwidEnabled,
+        hwid: subscription.hwid,
+        panel:
+            SubscriptionPanel.fromString(subscription.panel) ??
+            (throw const FormatException('Unsupported subscription panel')),
+        mode:
+            SubscriptionMode.fromString(subscription.mode) ??
+            (throw const FormatException('Unsupported subscription mode')),
+      );
+      Future<SubscriptionRefreshResult> attempt(
+        SubscriptionInput attemptInput,
+      ) => _loadAndSave(
+        attemptInput,
         confirmOrdinary: confirmOrdinary,
         save: (loaded) async {
           _ensureCurrent(id, generation);
@@ -573,6 +633,30 @@ class SubscriptionService {
         },
         committed: (result) => result.success,
       );
+      var result = await attempt(baseInput);
+      if (!baseInput.hwidEnabled &&
+          result.status == SubscriptionUpdateResult.hwidRequired &&
+          confirmHwid != null) {
+        _ensureCurrent(id, generation);
+        final decision = await confirmHwid(subscription.name);
+        _ensureCurrent(id, generation);
+        if (decision == true) {
+          final nextHwid = subscription.hwid ?? createHwid();
+          subscription = await _persistEnabledHwid(
+            subscription,
+            nextHwid,
+            generation,
+          );
+          result = await attempt(
+            baseInput.withHwidEnabled(true, hwid: nextHwid),
+          );
+        } else if (decision == false) {
+          return const SubscriptionRefreshResult(
+            status: SubscriptionUpdateResult.hwidRequired,
+            error: AppFailure(FailureCategory.conflict, 'cancelled'),
+          );
+        }
+      }
       if (schedulePing) _schedulePing(id);
       return result;
     } on _SupersededSubscriptionUpdate {
@@ -589,6 +673,28 @@ class SubscriptionService {
         error: error,
       );
     }
+  }
+
+  Future<SubscriptionData> _persistEnabledHwid(
+    SubscriptionData expected,
+    String hwid,
+    int generation,
+  ) async {
+    final db = _database;
+    _ensureCurrent(expected.id, generation);
+    return db.transaction(() async {
+      _ensureCurrent(expected.id, generation);
+      final current = await db.subscriptionDao.searchRow(expected.id);
+      if (current == null || !_sameSource(current, expected)) {
+        throw const _SupersededSubscriptionUpdate();
+      }
+      final updated = current.copyWith(hwidEnabled: true, hwid: Value(hwid));
+      if (!await db.subscriptionDao.updateRow(updated)) {
+        throw StateError('update subscription failed');
+      }
+      _ensureCurrent(expected.id, generation);
+      return updated;
+    });
   }
 
   Future<SubscriptionRefreshResult> _replaceSubscription(

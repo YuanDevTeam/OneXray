@@ -316,6 +316,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'Apple Tunnel DNS displays inline DoT split-DNS bypass warning and omits it on non-Apple platforms',
+    (tester) async {
+      for (final platform in [
+        ConnectionPlatform.ios,
+        ConnectionPlatform.macos,
+      ]) {
+        final platformService = _DnsService(coordinator, platform: platform);
+        final platformController = PolicyEditorController(
+          draft: PolicyEditorDraft(platformService.configuration),
+          service: platformService,
+        );
+        addTearDown(platformController.close);
+        final l = await _mount(tester, platformController);
+        final toggle = find.byKey(const ValueKey('tunnel-dns-over-tls'));
+        expect(toggle, findsOneWidget);
+        expect(
+          find.descendant(
+            of: toggle,
+            matching: find.text(l.prototypeUseDnsOverTlsHint),
+          ),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox());
+      }
+
+      final androidService = _DnsService(
+        coordinator,
+        platform: ConnectionPlatform.android,
+      );
+      final androidController = PolicyEditorController(
+        draft: PolicyEditorDraft(androidService.configuration),
+        service: androidService,
+      );
+      addTearDown(androidController.close);
+      final l = await _mount(tester, androidController);
+      expect(find.byKey(const ValueKey('tunnel-dns-over-tls')), findsNothing);
+      expect(find.text(l.prototypeUseDnsOverTlsHint), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('closing the page cancels a pending DNS focus reveal', (
     tester,
   ) async {
@@ -333,8 +376,10 @@ void main() {
 }
 
 class _DnsService extends PolicyEditorService {
-  _DnsService(ConnectionCoordinator coordinator)
-    : super(coordinator: coordinator, platform: ConnectionPlatform.ios);
+  _DnsService(
+    ConnectionCoordinator coordinator, {
+    super.platform = ConnectionPlatform.ios,
+  }) : super(coordinator: coordinator);
 
   ConnectionConfiguration configuration = ConnectionConfiguration();
   Object? failure;

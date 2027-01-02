@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:onexray/core/db/database/database.dart';
 import 'package:onexray/core/db/database/enum.dart';
+import 'package:onexray/core/errors/failure.dart';
 import 'package:onexray/core/network/client.dart';
 import 'package:onexray/core/pigeon/messages.g.dart';
 import 'package:onexray/l10n/localizations/app_localizations_en.dart';
@@ -558,6 +559,271 @@ void main() {
     final hwidJsonFailure = await service.refreshSubscriptionResult(row);
     expect(hwidJsonFailure.status, SubscriptionUpdateResult.hwidRejected);
     expect(hwidJsonFailure.error, isNull);
+  });
+
+  test('insertSubscription prompts to enable HWID on hwidRequired, retries once on Allow, and cancels on Deny', () async {
+    final sentHwids = <String?>[];
+    var alwaysReject = false;
+    final client = Dio()
+      ..httpClientAdapter = _ResponseAdapter((options) {
+        final hwid = options.headers['x-hwid'] as String?;
+        sentHwids.add(hwid);
+        if (alwaysReject || hwid == null) {
+          return ResponseBody.fromString(
+            '',
+            403,
+            headers: {
+              'x-hwid-not-supported': ['true'],
+            },
+          );
+        }
+        return ResponseBody.fromString('ok', 200);
+      });
+    addTearDown(client.close);
+    final reader = SubscriptionConfigurationReader(
+      decode: (text, {String? ageSecretKey}) async => text,
+      readNodes: (_) async => [
+        outboundCompanion({'tag': 'Allowed Node', 'protocol': 'vless'}),
+      ],
+    );
+    final service = SubscriptionService.forTesting(
+      database: database,
+      client: NetClient.forTesting(client),
+      configurationReader: reader,
+      schedulePing: (_) {},
+    );
+
+    // Deny leaves DB empty and returns cancelled without retrying.
+    final promptNames = <String>[];
+    final denied = await service.insertSubscription(
+      const SubscriptionInput(
+        name: 'Strict Provider',
+        url: 'https://strict.example/sub',
+      ),
+      confirmHwid: (name) async {
+        promptNames.add(name);
+        return false;
+      },
+    );
+    expect(denied.status, SubscriptionUpdateResult.hwidRequired);
+    expect(failureCancelled(denied.error), isTrue);
+    expect(promptNames, ['Strict Provider']);
+    expect(sentHwids, [null]);
+    expect(await database.subscriptionDao.allRows, isEmpty);
+
+    // Allow enables HWID, generates UUID, retries once, and persists hwidEnabled + hwid.
+    sentHwids.clear();
+    promptNames.clear();
+    final allowed = await service.insertSubscription(
+      const SubscriptionInput(
+        name: 'Strict Provider',
+        url: 'https://strict.example/sub',
+      ),
+      confirmHwid: (name) async {
+        promptNames.add(name);
+        return true;
+      },
+    );
+    expect(allowed.success, isTrue);
+    expect(promptNames, ['Strict Provider']);
+    expect(sentHwids, hasLength(2));
+    expect(sentHwids[0], isNull);
+    expect(sentHwids[1], isNotNull);
+    final saved = (await database.subscriptionDao.searchRow(allowed.subId))!;
+    expect(saved.hwidEnabled, isTrue);
+    expect(saved.hwid, sentHwids[1]);
+
+    // Retry that still returns hwidRequired does not prompt a second time.
+    alwaysReject = true;
+    sentHwids.clear();
+    promptNames.clear();
+    final stillRejected = await service.insertSubscription(
+      const SubscriptionInput(
+        name: 'Broken Provider',
+        url: 'https://broken.example/sub',
+      ),
+      confirmHwid: (name) async {
+        promptNames.add(name);
+        return true;
+      },
+    );
+    expect(stillRejected.status, SubscriptionUpdateResult.hwidRequired);
+    expect(failureCancelled(stillRejected.error), isFalse);
+    expect(promptNames, ['Broken Provider']);
+    expect(sentHwids, hasLength(2));
+    expect(sentHwids[1], isNotNull);
+
+    // Already enabled HWID never prompts.
+    promptNames.clear();
+    final preEnabled = await service.insertSubscription(
+      const SubscriptionInput(
+        name: 'Enabled Provider',
+        url: 'https://enabled.example/sub',
+        hwidEnabled: true,
+      ),
+      confirmHwid: (name) async {
+        promptNames.add(name);
+        return true;
+      },
+    );
+    expect(preEnabled.status, SubscriptionUpdateResult.hwidRequired);
+    expect(promptNames, isEmpty);
+  });
+
+  test('refreshSubscriptionResult and refreshAll respect HWID consent, reuse existing UUID, and keep generated UUID across failed retries', () async {
+    final firstId = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'First Sub',
+        url: 'https://first.example/sub',
+        timestamp: DateTime.utc(2025),
+      ),
+    );
+    final secondId = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Second Sub',
+        url: 'https://second.example/sub',
+        hwidEnabled: const Value(false),
+        hwid: const Value('existing-persisted-uuid'),
+        timestamp: DateTime.utc(2025),
+      ),
+    );
+    final thirdId = await database.subscriptionDao.insertRow(
+      SubscriptionCompanion.insert(
+        name: 'Third Sub',
+        url: 'https://third.example/sub',
+        timestamp: DateTime.utc(2025),
+      ),
+    );
+    for (final subId in [firstId, secondId, thirdId]) {
+      await database.coreConfigDao.insertRow(
+        outboundCompanion({'tag': 'Old $subId', 'protocol': 'socks'})
+            .copyWith(subId: Value(subId)),
+      );
+    }
+
+    var thirdShouldHitLimit = true;
+    final sentByHost = <String, List<String?>>{};
+    final client = Dio()
+      ..httpClientAdapter = _ResponseAdapter((options) {
+        final hwid = options.headers['x-hwid'] as String?;
+        sentByHost.putIfAbsent(options.uri.host, () => []).add(hwid);
+        if (hwid == null) {
+          return ResponseBody.fromString(
+            '',
+            403,
+            headers: {
+              'x-hwid-not-supported': ['true'],
+            },
+          );
+        }
+        if (options.uri.host == 'third.example' && thirdShouldHitLimit) {
+          return ResponseBody.fromString(
+            '',
+            403,
+            headers: {
+              'x-hwid-max-devices-reached': ['true'],
+            },
+          );
+        }
+        return ResponseBody.fromString('ok', 200);
+      });
+    addTearDown(client.close);
+    final reader = SubscriptionConfigurationReader(
+      decode: (text, {String? ageSecretKey}) async => text,
+      readNodes: (_) async => [
+        outboundCompanion({'tag': 'Fresh Node', 'protocol': 'vless'}),
+      ],
+    );
+    final service = SubscriptionService.forTesting(
+      database: database,
+      client: NetClient.forTesting(client),
+      configurationReader: reader,
+      schedulePing: (_) {},
+    );
+
+    // Background refresh (no confirmHwid) never prompts or mutates DB.
+    final firstRow = (await database.subscriptionDao.searchRow(firstId))!;
+    final background = await service.refreshSubscriptionResult(firstRow);
+    expect(background.status, SubscriptionUpdateResult.hwidRequired);
+    expect(background.error, isNull);
+    expect(
+      (await database.subscriptionDao.searchRow(firstId))!.hwidEnabled,
+      isFalse,
+    );
+    expect((await database.subscriptionDao.searchRow(firstId))!.hwid, isNull);
+
+    // Refresh with Deny cancels cleanly and keeps DB untouched.
+    final denied = await service.refreshSubscriptionResult(
+      firstRow,
+      confirmHwid: (_) async => false,
+    );
+    expect(denied.status, SubscriptionUpdateResult.hwidRequired);
+    expect(failureCancelled(denied.error), isTrue);
+    expect(
+      (await database.subscriptionDao.searchRow(firstId))!.hwidEnabled,
+      isFalse,
+    );
+    expect((await database.subscriptionDao.searchRow(firstId))!.hwid, isNull);
+
+    // Refresh with Allow on subscription with existing disabled HWID reuses the exact same UUID.
+    final secondRow = (await database.subscriptionDao.searchRow(secondId))!;
+    final reused = await service.refreshSubscriptionResult(
+      secondRow,
+      confirmHwid: (_) async => true,
+    );
+    expect(reused.success, isTrue);
+    expect(sentByHost['second.example'], [null, 'existing-persisted-uuid']);
+    final updatedSecond = (await database.subscriptionDao.searchRow(secondId))!;
+    expect(updatedSecond.hwidEnabled, isTrue);
+    expect(updatedSecond.hwid, 'existing-persisted-uuid');
+
+    // Refresh with Allow where retry fails persists hwidEnabled + generated UUID
+    // so the next retry reuses the same identity instead of burning another slot.
+    final thirdRow = (await database.subscriptionDao.searchRow(thirdId))!;
+    final limitHit = await service.refreshSubscriptionResult(
+      thirdRow,
+      confirmHwid: (_) async => true,
+    );
+    expect(limitHit.status, SubscriptionUpdateResult.hwidLimitReached);
+    expect(failureCancelled(limitHit.error), isFalse);
+    final persistedThird = (await database.subscriptionDao.searchRow(thirdId))!;
+    expect(persistedThird.hwidEnabled, isTrue);
+    expect(persistedThird.hwid, isNotNull);
+    expect(sentByHost['third.example'], [null, persistedThird.hwid]);
+    expect(
+      (await database.coreConfigDao.allOutboundRowsWithDataBySubId(thirdId))
+          .single
+          .name,
+      'Old $thirdId',
+    );
+
+    // Retrying after freeing a slot sends the exact saved HWID without prompting again.
+    thirdShouldHitLimit = false;
+    var promptedAgain = false;
+    final recovered = await service.refreshSubscriptionResult(
+      persistedThird,
+      confirmHwid: (_) async {
+        promptedAgain = true;
+        return true;
+      },
+    );
+    expect(recovered.success, isTrue);
+    expect(promptedAgain, isFalse);
+    expect(sentByHost['third.example']!.last, persistedThird.hwid);
+
+    // refreshAll passes confirmHwid for the remaining disabled subscription.
+    final prompted = <String>[];
+    final allResults = await service.refreshAll(
+      confirmHwid: (name) async {
+        prompted.add(name);
+        return true;
+      },
+    );
+    expect(prompted, ['First Sub']);
+    expect(allResults.values.every((r) => r.success), isTrue);
+    final updatedFirst = (await database.subscriptionDao.searchRow(firstId))!;
+    expect(updatedFirst.hwidEnabled, isTrue);
+    expect(updatedFirst.hwid, isNotNull);
   });
 }
 

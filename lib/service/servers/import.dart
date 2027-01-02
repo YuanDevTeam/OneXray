@@ -214,6 +214,7 @@ class ServerImportService {
   Future<List<ServerSubscriptionImport>> importSubscriptions(
     List<OneXraySubscriptionLink> links, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
   }) => _imports.track(() async {
     final results = <ServerSubscriptionImport>[];
     for (final link in links) {
@@ -226,7 +227,11 @@ class ServerImportService {
           ServerSubscriptionImport(
             name,
             await (_subscribe?.call(link) ??
-                _importSubscription(link, confirmOrdinary: confirmOrdinary)),
+                _importSubscription(
+                  link,
+                  confirmOrdinary: confirmOrdinary,
+                  confirmHwid: confirmHwid,
+                )),
           ),
         );
       } catch (error) {
@@ -247,6 +252,7 @@ class ServerImportService {
   static Future<SubscriptionInsertResult> _importSubscription(
     OneXraySubscriptionLink link, {
     SubscriptionFormatConfirmation? confirmOrdinary,
+    SubscriptionHwidConfirmation? confirmHwid,
   }) async {
     if (!NetClient.isHttpsDownloadUri(Uri.parse(link.url))) {
       return const SubscriptionInsertResult(
@@ -259,6 +265,7 @@ class ServerImportService {
       final result = await service.refreshSubscriptionResult(
         row,
         confirmOrdinary: confirmOrdinary,
+        confirmHwid: confirmHwid,
       );
       return SubscriptionInsertResult(
         status: result.status,
@@ -297,6 +304,7 @@ class ServerImportService {
         mode: link.mode,
       ),
       confirmOrdinary: confirmOrdinary,
+      confirmHwid: confirmHwid,
     );
   }
 

@@ -418,8 +418,15 @@ final class XrayOutbound {
 class XrayOutboundDnsRule {
   final String action;
   final String? qType;
+  final List<String>? domain;
+  final int? rCode;
 
-  const XrayOutboundDnsRule({required this.action, this.qType});
+  const XrayOutboundDnsRule({
+    required this.action,
+    this.qType,
+    this.domain,
+    this.rCode,
+  });
 
   factory XrayOutboundDnsRule.fromJson(Map<String, dynamic> json) =>
       _$XrayOutboundDnsRuleFromJson(json);

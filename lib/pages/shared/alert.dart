@@ -80,9 +80,11 @@ class ContextAlert {
     required String title,
     String? content,
     String? confirmLabel,
+    String? cancelLabel,
   }) async {
     final l = AppLocalizations.of(context)!;
     final confirmText = confirmLabel ?? l.buttonOK;
+    final cancelText = cancelLabel ?? l.buttonCancel;
     final confirmed = await _showDialog<bool>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: .45),
@@ -95,7 +97,7 @@ class ContextAlert {
           final width = math.min(520.0, math.max(0.0, viewportWidth - 32));
           final vertical =
               viewportWidth < 560 ||
-              _actionWidth(ctx, l.buttonCancel, outline: true) +
+              _actionWidth(ctx, cancelText, outline: true) +
                       _actionWidth(ctx, confirmText) +
                       10 >
                   width - 48;
@@ -161,7 +163,7 @@ class ContextAlert {
             actions: [
               _dialogAction(
                 ctx,
-                l.buttonCancel,
+                cancelText,
                 () => Navigator.of(ctx).pop(false),
                 outline: true,
                 expanded: vertical,

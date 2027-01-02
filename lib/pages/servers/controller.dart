@@ -22,6 +22,7 @@ import 'package:onexray/pages/shared/share/params.dart';
 import 'package:onexray/pages/main/navigation.dart';
 import 'package:onexray/pages/shared/alert.dart';
 import 'package:onexray/pages/servers/subscription/format_confirmation.dart';
+import 'package:onexray/pages/servers/subscription/hwid_confirmation.dart';
 import 'package:onexray/pages/servers/raw_copy_dialog.dart';
 import 'package:onexray/pages/servers/sources.dart';
 import 'package:onexray/pages/servers/subscription/params.dart';
@@ -933,6 +934,11 @@ class ServersController extends PageCubit<ServersPageState>
             final confirmed = await confirmOrdinarySubscription(context, name);
             return isPageActive && confirmed;
           },
+          confirmHwid: (name) async {
+            if (!isPageActive || !context.mounted) return false;
+            final allowed = await confirmSubscriptionHwid(context, name);
+            return isPageActive && allowed;
+          },
         );
         if (!context.mounted) return;
         final l = AppLocalizations.of(context)!;
@@ -996,6 +1002,14 @@ class ServersController extends PageCubit<ServersPageState>
                       name,
                     );
                     return isPageActive && confirmed;
+                  },
+                  confirmHwid: (name) async {
+                    if (!isPageActive || !context.mounted) return false;
+                    final allowed = await confirmSubscriptionHwid(
+                      context,
+                      name,
+                    );
+                    return isPageActive && allowed;
                   },
                 );
             if (!context.mounted) return;
