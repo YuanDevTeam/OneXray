@@ -2337,7 +2337,7 @@
   "@prototypeUseDnsOverTls": {
     "description": "Approved prototype copy: Use DNS over TLS"
   },
-  "prototypeUseDnsOverTlsHint": "Sends system DNS directly over port 853 via proxy, bypassing Routing split DNS, Direct DNS, and FakeDNS. To encrypt DNS while keeping split DNS, keep this off and configure DoH/DoT resolvers in Routing → DNS instead.",
+  "prototypeUseDnsOverTlsHint": "Sends system DNS directly over port 853 via proxy, bypassing Routing split DNS, Direct DNS, and FakeDNS. To encrypt DNS while keeping split DNS, keep this off and configure DoH resolvers in Routing → DNS instead.",
   "@prototypeUseDnsOverTlsHint": {
     "description": "Warning below the Apple Tunnel DNS over TLS switch explaining that it bypasses Routing split DNS, Direct DNS, and FakeDNS."
   },

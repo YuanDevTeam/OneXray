@@ -808,7 +808,7 @@
     "prototypeAllowDeviceCommunication": "اجازهٔ ارتباط دستگاه‌ها",
     "prototypeAllowDeviceCommunicationHint": "اجازهٔ ارتباط میان این دستگاه و دستگاه‌های نزدیک.",
     "prototypeUseDnsOverTls": "استفاده از DNS over TLS",
-    "prototypeUseDnsOverTlsHint": "پرس‌وجوهای DNS سیستم را مستقیماً از طریق پورت 853 و پروکسی ارسال می‌کند و DNS تفکیک‌شده، DNS مستقیم و FakeDNS در مسیریابی را دور می‌زند. برای رمزنگاری DNS با حفظ تفکیک، این گزینه را خاموش نگه دارید و سرورهای DoH/DoT را در «مسیریابی ← DNS» تنظیم کنید.",
+    "prototypeUseDnsOverTlsHint": "پرس‌وجوهای DNS سیستم را مستقیماً از طریق پورت 853 و پروکسی ارسال می‌کند و DNS تفکیک‌شده، DNS مستقیم و FakeDNS در مسیریابی را دور می‌زند. برای رمزنگاری DNS با حفظ تفکیک، این گزینه را خاموش نگه دارید و سرورهای DoH را در «مسیریابی ← DNS» تنظیم کنید.",
     "prototypeAutomaticConnectionDisconnection": "اتصال و قطع خودکار",
     "prototypeAlwaysOn": "همیشه روشن",
     "prototypeAlwaysOnHint": "با فعالیت شبکه در هر شبکه‌ای، VPN خودکار متصل شود.",

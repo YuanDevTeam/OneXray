@@ -808,7 +808,7 @@
   "prototypeAllowDeviceCommunication": "Разрешить связь с устройствами",
   "prototypeAllowDeviceCommunicationHint": "Разрешить связь этого устройства с устройствами рядом.",
   "prototypeUseDnsOverTls": "Использовать DNS over TLS",
-  "prototypeUseDnsOverTlsHint": "Отправляет системный DNS напрямую через порт 853 по прокси в обход раздельного DNS, прямого DNS и FakeDNS в маршрутизации. Чтобы шифровать DNS с сохранением разделения, оставьте этот параметр выключенным и настройте DoH/DoT-серверы в разделе «Маршрутизация → DNS».",
+  "prototypeUseDnsOverTlsHint": "Отправляет системный DNS напрямую через порт 853 по прокси в обход раздельного DNS, прямого DNS и FakeDNS в маршрутизации. Чтобы шифровать DNS с сохранением разделения, оставьте этот параметр выключенным и настройте DoH-серверы в разделе «Маршрутизация → DNS».",
   "prototypeAutomaticConnectionDisconnection": "Автоподключение и отключение",
   "prototypeAlwaysOn": "Всегда включён",
   "prototypeAlwaysOnHint": "Автоматически подключать VPN при сетевой активности в любой сети.",

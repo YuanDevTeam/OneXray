@@ -705,8 +705,10 @@ class ServerImportController extends PageCubit<ServerImportPageState> {
         return null;
       }
       final subscriptionsOnly = detection.localText.trim().isEmpty;
-      if (subscriptionsOnly &&
-          state.subscriptionImports.any((item) => !item.result.success)) {
+      final hasIncompleteSubscription = detection.subscriptions.any(
+        (link) => !_completedSubscriptions.containsKey(link.url),
+      );
+      if (subscriptionsOnly && hasIncompleteSubscription) {
         // Keep failures visible and the original input available for retry.
         // Closing this input still reports subscriptions already imported.
         emit(state.copyWith(committedResult: result));

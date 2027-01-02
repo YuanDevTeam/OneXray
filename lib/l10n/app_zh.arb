@@ -808,7 +808,7 @@
   "prototypeAllowDeviceCommunication": "允许设备通信",
   "prototypeAllowDeviceCommunicationHint": "允许此设备与附近设备通信。",
   "prototypeUseDnsOverTls": "使用 DNS over TLS",
-  "prototypeUseDnsOverTlsHint": "开启后系统 DNS 将经端口 853 直接走代理，绕过路由中的分流 DNS、直连 DNS 与 FakeDNS。如需在保留分流的前提下加密 DNS，请保持关闭并在「路由 → DNS」中配置 DoH/DoT 服务器。",
+  "prototypeUseDnsOverTlsHint": "开启后系统 DNS 将经端口 853 直接走代理，绕过路由中的分流 DNS、直连 DNS 与 FakeDNS。如需在保留分流的前提下加密 DNS，请保持关闭并在「路由 → DNS」中配置 DoH 服务器。",
   "prototypeAutomaticConnectionDisconnection": "自动连接与断开",
   "prototypeAlwaysOn": "始终开启",
   "prototypeAlwaysOnHint": "在任意网络下，有网络访问时自动连接 VPN。",

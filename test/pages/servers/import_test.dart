@@ -1232,6 +1232,115 @@ void main() {
     },
   );
 
+  testWidgets(
+    'partial batch paste with declined HWID stays open, preserves committed result, and completes on retry',
+    (tester) async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      var okLoads = 0;
+      final subscriptions = SubscriptionService.forTesting(
+        database: db,
+        schedulePing: (_) {},
+        loadRows: (input) async {
+          if (input.url == 'https://strict.example/sub' && !input.hwidEnabled) {
+            return const SubscriptionLoadResult(
+              status: SubscriptionUpdateResult.hwidRequired,
+            );
+          }
+          if (input.url == 'https://ok.example/sub') {
+            okLoads++;
+          }
+          return SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.success,
+            rows: [
+              outboundCompanion({'tag': input.name, 'protocol': 'vless'}),
+            ],
+          );
+        },
+      );
+      final controller = ServerImportController(
+        service: ServerImportService(
+          database: db,
+          subscriptions: subscriptions,
+        ),
+        loadSubscription: db.subscriptionDao.searchRow,
+      );
+      addTearDown(controller.close);
+      controller.text.text =
+          'https://ok.example/sub#OK\nhttps://strict.example/sub#Strict';
+      ServerImportResult? poppedResult;
+      await tester.pumpWidget(
+        _app(
+          Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                poppedResult = await Navigator.of(context)
+                    .push<ServerImportResult>(
+                      MaterialPageRoute(
+                        builder: (_) => ServerImportFormPage(
+                          controller: controller,
+                          action: ServerImportAction.paste,
+                        ),
+                      ),
+                    );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(ServerImportFormPage));
+      final l = AppLocalizations.of(context)!;
+
+      // First submit: OK succeeds, Strict prompts HWID -> Deny.
+      await tester.tap(
+        find.widgetWithText(FilledButton, l.prototypeImportLinks),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.text(l.subscriptionHwidPromptMessage('Strict')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptDeny).last,
+      );
+      await tester.pumpAndSettle();
+
+      // The form stays open with OK recorded and no red cancellation error for Strict.
+      expect(find.byType(ServerImportFormPage), findsOneWidget);
+      expect(poppedResult, isNull);
+      expect(okLoads, 1);
+      expect(controller.state.committedResult?.subscriptionCount, 1);
+      expect(controller.state.subscriptionImports, hasLength(1));
+      expect(controller.state.subscriptionImports.single.name, 'OK');
+      expect(find.textContaining('Strict:'), findsNothing);
+
+      // Retry: OK is skipped, Strict prompts again -> Allow completes and pops.
+      await tester.tap(
+        find.widgetWithText(FilledButton, l.prototypeImportLinks),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.text(l.subscriptionHwidPromptMessage('Strict')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.widgetWithText(ShadButton, l.subscriptionHwidPromptAllow).last,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ServerImportFormPage), findsNothing);
+      expect(okLoads, 1);
+      expect(poppedResult?.subscriptionCount, 2);
+      expect(poppedResult?.count, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Back returns to methods; Cancel closes only the import wizard', (
     tester,
   ) async {
