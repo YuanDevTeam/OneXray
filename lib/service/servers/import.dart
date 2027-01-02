@@ -220,24 +220,25 @@ class ServerImportService {
     Map<String, String> hwidOverrides = const {},
   }) => _imports.track(() async {
     final results = <ServerSubscriptionImport>[];
+    final batchHwids = Map<String, String>.of(hwidOverrides);
     for (final link in links) {
       if (_imports.isPaused) break;
       final name = link.name.trim().isEmpty
           ? Uri.parse(link.url).host
           : link.name.trim();
       try {
-        results.add(
-          ServerSubscriptionImport(
-            name,
+        final result =
             await (_subscribe?.call(link) ??
                 _importSubscription(
                   link,
                   confirmOrdinary: confirmOrdinary,
                   confirmHwid: confirmHwid,
-                  hwid: hwidOverrides[link.url],
-                )),
-          ),
-        );
+                  hwid: batchHwids[link.url],
+                ));
+        if (result.enabledHwid case final hwid?) {
+          batchHwids[link.url] = hwid;
+        }
+        results.add(ServerSubscriptionImport(name, result));
       } catch (error) {
         results.add(
           ServerSubscriptionImport(
@@ -245,7 +246,7 @@ class ServerImportService {
             SubscriptionInsertResult(
               status: SubscriptionUpdateResult.writeFailed,
               error: error,
-              enabledHwid: hwidOverrides[link.url],
+              enabledHwid: batchHwids[link.url],
             ),
           ),
         );

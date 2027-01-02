@@ -1145,6 +1145,67 @@ void main() {
     },
   );
 
+  test('repeated URL within one batch reuses opted-in HWID and UUID without re-prompting', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final received = <SubscriptionInput>[];
+    var prompts = 0;
+    final subscriptions = SubscriptionService.forTesting(
+      database: db,
+      schedulePing: (_) {},
+      loadRows: (input) async {
+        received.add(input);
+        if (!input.hwidEnabled) {
+          return const SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.hwidRequired,
+          );
+        }
+        if (received.length == 2) {
+          return const SubscriptionLoadResult(
+            status: SubscriptionUpdateResult.hwidLimitReached,
+          );
+        }
+        return SubscriptionLoadResult(
+          status: SubscriptionUpdateResult.success,
+          rows: [
+            outboundCompanion({'tag': input.name, 'protocol': 'vless'}),
+          ],
+        );
+      },
+    );
+    final service = ServerImportService(
+      database: db,
+      subscriptions: subscriptions,
+    );
+    final results = await service.importSubscriptions(
+      const [
+        OneXraySubscriptionLink(
+          name: 'First',
+          url: 'https://strict.example/sub',
+        ),
+        OneXraySubscriptionLink(
+          name: 'Second',
+          url: 'https://strict.example/sub',
+        ),
+      ],
+      confirmHwid: (_) async {
+        prompts++;
+        return true;
+      },
+    );
+    expect(prompts, 1);
+    expect(received, hasLength(3));
+    expect(received[0].hwidEnabled, isFalse);
+    expect(received[1].hwidEnabled, isTrue);
+    expect(received[2].hwidEnabled, isTrue);
+    expect(received[1].hwid, isNotNull);
+    expect(received[2].hwid, received[1].hwid);
+    expect(results[0].result.status, SubscriptionUpdateResult.hwidLimitReached);
+    expect(results[0].result.enabledHwid, received[1].hwid);
+    expect(results[1].result.success, isTrue);
+    expect(results[1].result.enabledHwid, received[1].hwid);
+  });
+
   testWidgets('Back returns to methods; Cancel closes only the import wizard', (
     tester,
   ) async {
